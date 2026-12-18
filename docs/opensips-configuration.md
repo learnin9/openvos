@@ -4,6 +4,17 @@
 
 **日常运营通过后台改数据，变更 SIP 处理流程才发布脚本。** OpenVOS 使用 OpenSIPS 4.x。第 1 至 3 节以 4.0.x 稳定版为基线，第 4 节保留旧版演练记录，第 5 节列出 4.x 验收步骤。
 
+## 推荐部署环境
+
+**优先在 Debian 12（Bookworm）或 Debian 13（Trixie）上部署 OpenSIPS 4.x 和 RTPengine MR26。** 两个发行版的默认仓库分别提供 RTPengine 10.5 和 12.5 系列。安装前在目标节点检查系统和候选包版本。
+
+```sh
+cat /etc/os-release
+apt-cache policy rtpengine-daemon
+```
+
+若候选版本不属于 MR26，选择适配该 Debian 发行版的 MR26 软件包，或基于 SIPwise 的 `mr26.*` 标签在目标发行版上构建。安装后运行 `rtpengine --version`，记录完整版本和来源。若启用内核转发，还需核对运行内核与 RTPengine 内核模块的兼容性。
+
 ## 1. 配置文件边界
 
 建议正式部署使用固定入口 `/etc/opensips/opensips.cfg`。入口本身只按顺序包含片段，便于审查运行中的版本。以下是建议布局，尚未部署到系统目录。
@@ -84,7 +95,7 @@ include_file "routes/relay.cfg"
 
 ## 5. 后续演练与验收
 
-建议沿用 WSL2，使用一个客户 PBX、一台注册话机和两个模拟运营商 A、B。均使用隔离测试地址，不接实际运营商。以下各项均待验证。
+优先在 Debian 12 或 Debian 13 上联调，按发行版分别记录结果。使用一个客户 PBX、一台注册话机和两个模拟运营商 A、B。均使用隔离测试地址，不接实际运营商。以下各项均待验证。
 
 ### OpenSIPS 4.x 基础验收
 
@@ -99,7 +110,7 @@ include_file "routes/relay.cfg"
 | --- | --- | --- |
 | 1 | MariaDB 与 Digest 认证 | 正确凭据可注册和发起新呼叫，错误凭据、禁用话机与失效注册均按策略拒绝 |
 | 2 | 双向固定 IP 中继和动态路由 | 客户 PBX、话机均可呼出，运营商可按 DID 分别呼入两类目标。未知来源和未匹配 DID 不得转入出局路由 |
-| 3 | RTPengine 及跨网络媒体 | 两端持续双向通音，取消、正常挂断和强拆均释放媒体。记录 WSL 网络模式和实际通告地址 |
+| 3 | RTPengine MR26 及跨网络媒体 | 确认媒体经中继双向通音，取消、正常挂断和强拆均释放媒体。记录 Debian 版本、内核版本、转发模式和实际通告地址 |
 | 4 | CDR 与后付费 | 未接通不收费，计费边界正确，重复事件只产生一笔应收 |
 | 5 | 预付费与异常恢复 | 共享账户并发时冻结总额不超过余额，续额失败后按已授权期限结束，核对 BYE、最后一个 RTP 包和结算金额 |
 
@@ -117,3 +128,4 @@ include_file "routes/relay.cfg"
 - [OpenSIPS 4.0 路由重载限制](https://docs.opensips.org/manual/4-0/interface-coremi/)与 [Unix socket 管理接口](https://docs.opensips.org/manual/4-0/modules/mi_datagram/)。
 - [来源授权与地址重载](https://docs.opensips.org/manual/4-0/modules/permissions/)、[动态路由与网关查询](https://docs.opensips.org/manual/4-0/modules/drouting/)、[会话跟踪](https://docs.opensips.org/manual/4-0/modules/dialog/)。
 - [OpenSIPS 4.0 官方软件包](https://apt.opensips.org/packages.html?v=4.0)。
+- [SIPwise RTPengine 版本标签](https://github.com/sipwise/rtpengine/tags)及 Debian 的 [Bookworm 软件包](https://packages.debian.org/bookworm/rtpengine-daemon)和 [Trixie 软件包](https://packages.debian.org/trixie/rtpengine-daemon)。

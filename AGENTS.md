@@ -2,6 +2,8 @@
 
 项目统一称为“OpenVOS 系统”，可执行文件和业务库均命名为 `openvos`。
 
+部署与联调优先使用 Debian 12（Bookworm）或 Debian 13（Trixie），媒体中继推荐 RTPengine MR26 系列。按[部署说明](docs/opensips-configuration.md#推荐部署环境)核对实际版本。
+
 仅使用 OpenSIPS 4.x。当前以 4.0.x 稳定版为基线，配置、模块、管理接口（MI）和原生 SQL 脚本须与目标版本匹配。
 
 仓库处于目录评审阶段，源码目录仅含 `.gitkeep`。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
