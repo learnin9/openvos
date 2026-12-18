@@ -1,6 +1,6 @@
 # OpenVOS 系统首版技术评估
 
-评估日期 2026-12-18 · 方案评审阶段。已在 WSL2 完成配置与基础 SIP 信令演练，尚未开发产品或验证完整业务链路。
+评估日期 2026-12-18 · 方案评审阶段。OpenVOS 采用 OpenSIPS 4.x，尚未在该版本上验证基础 SIP 信令或完整业务链路。
 
 ## 1. 结论与范围
 
@@ -12,7 +12,7 @@
 | SIP 注册 | 话机以账号、密码向平台注册，能拨出和接听。中继无需 REGISTER |
 | 路由 | 呼入按来源中继和被叫号码指向 PBX 或话机，呼出按账户和号码前缀指向指定运营商中继 |
 | 计费 | 首版同时支持预付费和后付费，共用费率、话单与账务流水 |
-| 技术栈 | OpenSIPS、MariaDB、Go + Gin + GORM + Zap、React + Next.js + Tailwind CSS + HeroUI |
+| 技术栈 | OpenSIPS 4.x、MariaDB、Go + Gin + GORM + Zap、React + Next.js + Tailwind CSS + HeroUI |
 
 **建议的精简边界**为单站点、单币种、每个账户选择一种付费模式、每个号码同一时间一个注册目标、每条规则一个目的地。暂缓上游注册型中继、并振、自动择价、套餐、代理分账、录音、IVR、转码及复杂报表。若上游要求隐藏拓扑或独立维护两段 SIP 会话，再评估相应的 SBC 或 B2BUA 能力。
 
@@ -20,7 +20,7 @@
 
 | 组件 | 首版职责与选择理由 |
 | --- | --- |
-| OpenSIPS 3.6.x LTS | 处理 SIP 事务、鉴权、注册、路由、会话定时及原始话单。官方维护期至 2028-05-21，部署时锁定已验证补丁版 |
+| OpenSIPS 4.x | 处理 SIP 事务、鉴权、注册、路由、会话定时及原始话单。首轮验证采用 4.0.x 稳定版，部署时锁定通过验收的补丁版本及配套模块 |
 | RTPengine（建议增加） | 中继 RTP 媒体，处理跨 NAT 的双向语音，支持额度用尽时停止转发。建议所有预付费通话强制经过它，纯内网直连只用于对照验证 |
 | Go + Gin | 一个服务内分开管理 API、通话授权与结算任务。OpenSIPS 只在需要授权时调用内部接口，续额由后台任务提前办理。浏览器和管理页面不参与呼叫 |
 | GORM + MariaDB | 建议 MariaDB 11.4 LTS、InnoDB。Go 使用 GORM 的 MySQL 驱动，OpenSIPS 使用 `db_mysql`。用事务和唯一约束保证账务一致性 |
@@ -76,7 +76,7 @@
 
 **续额负载估算**：稳态下每秒续额请求数约等于持续通话的预付费路数除以每次新增授权秒数。假设有 600 路持续通话，每次续 6 秒约需 100 次/秒，每次续 60 秒约需 10 次/秒。后者占用更多共享余额，可能导致同一客户的新呼叫被拒。计费周期与授权窗口应分开设置。以上未计入新呼叫、结束、重试及同一时刻集中到期的峰值。
 
-**待验证的控制路径**：在 OpenSIPS 创建带 `B` 标志的对话，用 `dlg_on_answer`、`$DLG_timeout` 和 `dlg_on_timeout` 管理期限。Go 可借助私网 MI 的 `dlg_push_var` 提前写入已获批的累计秒数。到期回调按累计授权减已用时长决定是否延长，不在定时器回调里等待远程扣款。需验证多次续额、乱序、晚到通知、会话内重协商、强拆时 CDR 和媒体清理都符合预期。
+**待验证的控制路径**包括在 OpenSIPS 创建带 `B` 标志的对话，用 `dlg_on_answer`、`$DLG_timeout` 和 `dlg_on_timeout` 管理期限。Go 可借助私网 MI 的 `dialog:push_var` 提前写入已获批的累计秒数。到期回调按累计授权减已用时长决定是否延长，不在定时器回调里等待远程扣款。需验证多次续额、乱序、晚到通知、会话内重协商、强拆时 CDR 和媒体清理都符合预期。
 
 发送 BYE、停止转发媒体、上游停止计费是三个不同时间点。秒级定时、自发 BYE 丢失或进程崩溃都可能形成差额。必须测量误差并比对上游话单。若要求节点失效时仍能严格限时，需要独立的媒体超时或上游限时机制，并验证故障接管。单节点方案无法承诺故障下零超支。
 
@@ -84,7 +84,7 @@
 
 - **原生数据**：按 OpenSIPS 对应版本脚本维护认证、注册位置、可信地址、动态路由及原始话单。Go 仅写明确归属的配置列，不对这些表执行 GORM AutoMigrate，不直接改运行中的注册位置。
 - **业务数据**：账户、终端与中继归属、DID、费率版本、计费会话、资金冻结、结算流水归 Go 管理。建议同一 MariaDB 实例内分库授权。原生 `acc` 表缺少业务身份和费率版本，需通过扩展字段或关联表持久化。
-- **发布配置**：保存后按模块触发 `address_reload`、`dr_reload` 等命令，并核对生效结果。失败显示待生效，保留上个可用版本。MI 仅在受控内部网络开放，浏览器不直接访问。
+- **发布配置**时按模块触发 `permissions:address_reload`、`drouting:reload` 等命令，并核对生效结果。失败显示待生效，保留上个可用版本。MI 仅在受控内部网络开放，浏览器不直接访问。
 - **防重复与补偿**：初始事务生成稳定的平台会话 ID，SIP 重传复用原授权。冻结按会话和授权序号唯一，最终结算按会话唯一。原始 Call-ID 仅辅助关联。定期核对活动会话、未结冻结和 CDR，缺失结束证据时标记待核查，避免盲目解冻或全额扣款。
 - **可靠性**：Go 授权和数据库进入新呼叫关键路径，需设置超时与独立连接池预算。管理页面故障不得影响通话，授权不可用时付费新呼叫拒绝，已有通话仍允许正常挂断。监控授权延迟、续额失败、超时拆线、滞留冻结及未结话单。
 
@@ -92,15 +92,15 @@
 
 **配置文件定义处理流程，MariaDB 保存可运营的数据。** 管理员修改中继、开通话机、设置 DID、调整费率均通过 Go API 完成。管理后台不拼接 OpenSIPS 脚本，不接受可执行的路由片段，也不为每个客户生成一个文件。
 
-[OpenSIPS 配置管理与 WSL2 演练](./opensips-configuration.md)收录了配置目录、Go 与 MariaDB 的数据分工、各类变更的生效方式、失败回退、本机复跑命令和路由切换验收步骤。
+[OpenSIPS 配置管理与 WSL2 演练](./opensips-configuration.md)收录了配置目录、Go 与 MariaDB 的数据分工、各类变更的生效方式、失败回退和 4.x 验收步骤。
 
 | 变更 | 建议处理 |
 | --- | --- |
-| 中继来源、呼出网关与路由 | 更新 MariaDB 后按需调用 `address_reload`、`dr_reload`，核验后标记生效 |
-| 兼容的路由脚本 | 先执行 `opensips -C`，再尝试 `reload_routes` |
+| 中继来源、呼出网关与路由 | 更新 MariaDB 后按需调用 `permissions:address_reload`、`drouting:reload`，核验后标记生效 |
+| 兼容的路由脚本 | 先执行 `opensips -C`，再尝试 `core:reload_routes` |
 | 监听地址、模块加载和初始化参数 | 等待存量通话结束后安排重启 |
 
-**已验证的范围**为 Ubuntu 26.04.1 LTS 上的 OpenSIPS 3.6.10 本地信令。模拟通话期间切换 OPTIONS 应答标记成功，错误脚本被拒绝，原对话仍能正常挂断。MariaDB 动态路由切换、Digest、RTP 和计费尚未验证。
+**4.x 验收前置步骤**包括配置检查、注册与注销、通话中重载、错误配置回退和原对话正常挂断。历史演练仅供设计用例时参考。
 
 ## 7. 开发决策前的验证计划
 
@@ -123,7 +123,7 @@
 
 - [仓库内 VOS3000 中文手册](./VOS3000_Chinese_Manual_2.1.9.07_%28VOS3000.Com%29-vos300021907.pdf)，按印刷页码参阅第 5–6、24、29–30、52–53、80–81、112–113、230、233、247–248 页。仅提取接入、路由及计费场景。
 - [OpenSIPS 版本维护周期](https://opensips.org/About/AvailableVersions)、[MariaDB 维护周期](https://mariadb.org/about/#maintenance-policy)、[GORM 数据库连接](https://gorm.io/docs/connecting_to_the_database.html)。
-- OpenSIPS 3.6 的 [permissions](https://docs.opensips.org/manual/3-6/modules/permissions/)、[registrar](https://docs.opensips.org/manual/3-6/modules/registrar/)、[drouting](https://docs.opensips.org/manual/3-6/modules/drouting/)、[RTPengine](https://docs.opensips.org/manual/3-6/modules/rtpengine/)。
-- 通话与计费依据包括 [dialog](https://docs.opensips.org/manual/3-6/modules/dialog/)、[rest_client](https://docs.opensips.org/manual/3-6/modules/rest_client/)、[acc](https://docs.opensips.org/manual/3-6/modules/acc/)、[原生话单表](https://github.com/OpenSIPS/opensips/blob/3.6/scripts/mysql/acc-create.sql)、[CGRateS](https://docs.opensips.org/manual/3-6/modules/cgrates/)。
+- OpenSIPS 4.0 的 [permissions](https://docs.opensips.org/manual/4-0/modules/permissions/)、[registrar](https://docs.opensips.org/manual/4-0/modules/registrar/)、[drouting](https://docs.opensips.org/manual/4-0/modules/drouting/)、[RTPengine](https://docs.opensips.org/manual/4-0/modules/rtpengine/)。
+- 通话与计费依据包括 [dialog](https://docs.opensips.org/manual/4-0/modules/dialog/)、[rest_client](https://docs.opensips.org/manual/4-0/modules/rest_client/)、[acc](https://docs.opensips.org/manual/4-0/modules/acc/)、[原生话单表](https://github.com/OpenSIPS/opensips/blob/4.0/scripts/mysql/acc-create.sql)、[CGRateS](https://docs.opensips.org/manual/4-0/modules/cgrates/)。
 - [HeroUI 依赖要求](https://heroui.com/en/docs/react/getting-started/quick-start)和 [Next.js 集成](https://heroui.com/en/docs/react/getting-started/frameworks)。
-- [OpenSIPS 3.6 核心 MI 命令及重载限制](https://docs.opensips.org/manual/3-6/interface-coremi/)、[Unix socket 管理接口](https://docs.opensips.org/manual/3-6/modules/mi_datagram/)、[Ubuntu Resolute 官方软件包](https://apt.opensips.org/dists/resolute/)。
+- [OpenSIPS 4.0 核心 MI 命令及重载限制](https://docs.opensips.org/manual/4-0/interface-coremi/)、[Unix socket 管理接口](https://docs.opensips.org/manual/4-0/modules/mi_datagram/)、[OpenSIPS 4.0 软件包](https://apt.opensips.org/packages.html?v=4.0)。

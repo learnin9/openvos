@@ -2,6 +2,8 @@
 
 项目统一称为“OpenVOS 系统”，可执行文件和业务库均命名为 `openvos`。
 
+仅使用 OpenSIPS 4.x。当前以 4.0.x 稳定版为基线，配置、模块、管理接口（MI）和原生 SQL 脚本须与目标版本匹配。
+
 仓库处于目录评审阶段，源码目录仅含 `.gitkeep`。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
 
 ## 模块与目录
@@ -16,7 +18,7 @@
 目前没有 `go.mod`、`package.json` 或应用启动脚本。按发布方案，Next.js 静态导出到 `frontend/out/`，再复制到 `backend/internal/webui/dist/` 供 Go 嵌入。两个产物目录都不要提交。
 
 - 提交前在仓库根目录运行 `git diff --check` 检查未暂存改动，用 `git diff --cached --check` 检查已暂存改动中的空白错误。
-- 准备好与目标节点版本、模块一致的 OpenSIPS 环境后，运行 `opensips -C -f "/path/to/opensips.cfg"` 检查配置。请替换为本地入口文件路径。
+- 先用 `opensips -V` 确认并记录 4.x 版本，再用 `opensips -C -f "/path/to/opensips.cfg"` 检查配置。请替换为本地入口文件路径。
 
 ## 代码风格与命名
 
@@ -26,7 +28,7 @@
 
 目前没有自动化测试套件或覆盖率门槛。初始化 Go 模块后，使用标准库 `testing`，将 `*_test.go` 与被测代码放在同一目录，在 `backend/` 运行 `go test ./...`。计费测试应覆盖并发冻结和重复结算，确认同一通话只扣款一次。
 
-信令变更请参考 [WSL2 演练第 4 节](docs/opensips-configuration.md#4-wsl2-演练记录)。复跑脚本仅保存在原机器的 WSL 缓存中。使用隔离端点，确认错误重载后仍返回 `200 LabV2`，原通话可正常挂断，最终输出 `PASS`。
+信令变更按[验收计划](docs/opensips-configuration.md#5-后续演练与验收)在隔离的 4.x 环境验证。记录模块版本、MI 返回值和实际 SIP 响应。旧版演练结果不能作为 4.x 验收依据。
 
 ## 提交与拉取请求
 

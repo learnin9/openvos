@@ -2,7 +2,7 @@
 
 2026-12-18 · [返回首版技术评估](./technical-assessment.md)
 
-**日常运营通过后台改数据，变更 SIP 处理流程才发布脚本。** 本文第 1 至 3 节为建议方案，第 4 节记录已完成的本地信令演练，第 5 节列出待验证的业务场景。
+**日常运营通过后台改数据，变更 SIP 处理流程才发布脚本。** OpenVOS 使用 OpenSIPS 4.x。第 1 至 3 节以 4.0.x 稳定版为基线，第 4 节保留旧版演练记录，第 5 节列出 4.x 验收步骤。
 
 ## 1. 配置文件边界
 
@@ -54,14 +54,14 @@ include_file "routes/relay.cfg"
 
 | 操作 | 数据来源与生效方式 | 核验方法 |
 | --- | --- | --- |
-| 新增或调整固定 IP 中继来源 | Go 更新 `address`，调用 `address_reload` | 核对 `address_dump` 与来源匹配 |
-| 更改呼出前缀、优先级或网关目标 | Go 更新 `dr_rules`、`dr_gateways`，调用 `dr_reload` | 用 `dr_number_routing` 核对路由组、前缀和候选网关 |
+| 新增或调整固定 IP 中继来源 | Go 更新 `address`，调用 `permissions:address_reload` | 核对 `permissions:address_dump` 与来源匹配 |
+| 更改呼出前缀、优先级或网关目标 | Go 更新 `dr_rules`、`dr_gateways`，调用 `drouting:reload` | 用 `drouting:number_routing` 核对路由组、前缀和候选网关 |
 | 修改呼入 DID 指向 | 按来源中继和完整号码查业务表，首版建议按次查询 | 新来话命中预期 PBX 或注册目标 |
 | 新增话机、禁用账户、修改费率 | 新鉴权或授权时读生效数据，Go 固化本次费率版本 | 验证新呼叫。停用话机还需拒绝向其发起的新呼入，旧 Contact 可能仍在 |
-| 调整兼容的路由脚本 | 在相同二进制、模块和节点参数下先执行 `opensips -C -f "/path/to/opensips.cfg"`，通过后才尝试 MI 的 `reload_routes` | 核对新逻辑、正在进行的会话及日志。模块初始化约束可能导致拒绝重载 |
+| 调整兼容的路由脚本 | 在相同二进制、模块和节点参数下先执行 `opensips -C -f "/path/to/opensips.cfg"`，通过后才尝试 MI 的 `core:reload_routes` | 核对新逻辑、正在进行的会话及日志。模块初始化约束可能导致拒绝重载 |
 | 修改监听地址、模块加载、进程数、初始化参数 | 计划重启，先停止分配新呼叫、等待已有通话结束 | 重新检查监听、依赖、注册与呼叫。单节点存在维护窗口 |
 
-例如把客户甲的 `010` 出口从运营商 A 切到 B，只更新该组动态路由并进行 `dr_reload`。无需写配置文件或重启进程。若同时调整来源授权和出口，数据库事务与多条 MI 命令无法原子完成。建议先准备并核验新出口，最后放开来源权限。撤销时先禁用入口，再撤销出口。
+例如把客户甲的 `010` 出口从运营商 A 切到 B，只更新该组动态路由并进行 `drouting:reload`。无需写配置文件或重启进程。若同时调整来源授权和出口，数据库事务与多条 MI 命令无法原子完成。建议先准备并核验新出口，最后放开来源权限。撤销时先禁用入口，再撤销出口。
 
 **发布失败处理**：记录期望版本、每个模块的执行结果和最近成功版本。部分成功时先限制受影响的新呼叫，恢复上一版数据并重载已变更的模块，核验后再开放。脚本重载失败时也要恢复磁盘上的有效版本，避免下次重启加载坏文件。运行中的会话可能执行新版本回调，不能随意删除或改名已有回调。
 
@@ -69,7 +69,7 @@ include_file "routes/relay.cfg"
 
 ## 4. WSL2 演练记录
 
-2026-12-18 在 Windows 的 `Ubuntu-26.04` 发行版中运行，系统为 Ubuntu 26.04.1 LTS x86_64。使用 OpenSIPS 官方 Resolute 3.6 稳定仓库的 `3.6.10-1` 包，校验 InRelease 签名、索引及软件包 SHA-256 后在普通用户缓存目录解包。未全局安装、修改系统配置或连接生产线路。
+**历史记录，仅供对照。** 下表结果不计入 4.x 验收。2026-12-18 在 Windows 的 `Ubuntu-26.04` 发行版中运行，系统为 Ubuntu 26.04.1 LTS x86_64。使用 OpenSIPS 官方 Resolute 3.6 稳定仓库的 `3.6.10-1` 包，校验 InRelease 签名、索引及软件包 SHA-256 后在普通用户缓存目录解包。未全局安装、修改系统配置或连接生产线路。
 
 | 演练 | 实际观察 |
 | --- | --- |
@@ -80,24 +80,20 @@ include_file "routes/relay.cfg"
 | 错误配置 | 实验中故意提交语法错误，静态检查失败，MI 重载也返回 500。原 LabV2 继续响应，随后还原文件 |
 | 结束通话 | 原对话的 BYE 获得 200，对话从状态 4 变为 5。测试进程正常退出 |
 
-### 本机复跑
-
-同一台机器可从 PowerShell 复跑。脚本保存在此次演练的 WSL 用户缓存中，每次新建运行目录，使用随机回环 UDP 端口和私有 Unix socket。缓存被清理后需重新准备环境。
-
-先查找演练脚本，确认来源后将第二条命令中的路径替换为实际路径。
-
-```powershell
-wsl.exe -d "Ubuntu-26.04" --exec find "/home/bob/.cache" -maxdepth 2 -name "signaling.py"
-wsl.exe -d "Ubuntu-26.04" --exec python3 "/path/to/signaling.py"
-```
-
-预期输出包含 `200 LabV1`、`200 LabV2`、故意触发的 `reload failed` 和最终的 `PASS`。错误测试后应继续看到 `200 LabV2`，原对话按正常流程挂断。
-
-本轮只允许本机测试端点，使用内存位置表，无 Digest 认证、SDP 或 RTP。成功重载仅证明此次兼容改动可行。尚未证明跨主机网络、全量路由切换、数据库重载、媒体或计费正确性。下一轮建议在 WSL 内隔离运行 MariaDB，先验证改出口后新呼叫走 B、原呼叫仍经 A 正常挂断。Ubuntu 当前软件源提供 MariaDB 11.8，若沿用建议的 11.4 基线需单独固定版本。
+当时只使用本机测试端点和内存位置表，未覆盖 Digest 认证、SDP、RTP 或计费。原脚本仅存于旧环境缓存。
 
 ## 5. 后续演练与验收
 
 建议沿用 WSL2，使用一个客户 PBX、一台注册话机和两个模拟运营商 A、B。均使用隔离测试地址，不接实际运营商。以下各项均待验证。
+
+### OpenSIPS 4.x 基础验收
+
+1. 运行 `opensips -V`，记录 4.0.x 的具体版本。准备同版本模块、配置模板和官方建表脚本，使用独立测试库。
+2. 用实际入口路径执行 `opensips -C -f "/path/to/opensips.cfg"`。检查通过后启动测试节点，通过 MI 的 `core:version` 和 `core:which` 核对运行版本及已加载的命令。
+3. 验证注册、Contact 查询及注销。保持模拟通话，更新 OPTIONS 应答标记，检查通过后调用 `core:reload_routes`，确认新请求返回新标记且原对话 ID 不变。
+4. 在隔离环境验证错误脚本被拒绝，确认上一版仍响应，原通话的 BYE 收到 200。还原有效脚本后再开展业务验证。
+
+### 业务验收
 
 | 顺序 | 演练 | 通过条件 |
 | --- | --- | --- |
@@ -110,7 +106,7 @@ wsl.exe -d "Ubuntu-26.04" --exec python3 "/path/to/signaling.py"
 ### 路由切换用例
 
 1. 为客户甲配置 `010` 走 A、`0` 走 B。拨打 `010` 开头的测试号码，记录第一通呼叫的 Call-ID、对话 ID 和实际出口，保持接通。
-2. 仅把 `010` 的出口改为 B，提交后执行 `dr_reload`，通过 `dr_number_routing` 核验候选网关。
+2. 仅把 `010` 的出口改为 B，提交后执行 `drouting:reload`，通过 `drouting:number_routing` 核验候选网关。
 3. 使用相同账户再次呼叫同一号码，确认第二通 INVITE 到达 B。挂断第一通，确认 BYE 仍送达 A 且收到 200。核对两通呼叫使用不同的会话 ID。
 4. 在隔离环境模拟发布失败，检查后台不会显示“已生效”。恢复旧配置并重新核验，确认下一通呼叫回到 A。
 
@@ -118,6 +114,6 @@ wsl.exe -d "Ubuntu-26.04" --exec python3 "/path/to/signaling.py"
 
 ## 6. 参考资料
 
-- [OpenSIPS 3.6 路由重载限制](https://docs.opensips.org/manual/3-6/interface-coremi/)与 [Unix socket 管理接口](https://docs.opensips.org/manual/3-6/modules/mi_datagram/)。
-- [来源授权与地址重载](https://docs.opensips.org/manual/3-6/modules/permissions/)、[动态路由与网关查询](https://docs.opensips.org/manual/3-6/modules/drouting/)、[会话跟踪](https://docs.opensips.org/manual/3-6/modules/dialog/)。
-- [Ubuntu 26.04 Resolute 的 OpenSIPS 软件包](https://apt.opensips.org/dists/resolute/)。
+- [OpenSIPS 4.0 路由重载限制](https://docs.opensips.org/manual/4-0/interface-coremi/)与 [Unix socket 管理接口](https://docs.opensips.org/manual/4-0/modules/mi_datagram/)。
+- [来源授权与地址重载](https://docs.opensips.org/manual/4-0/modules/permissions/)、[动态路由与网关查询](https://docs.opensips.org/manual/4-0/modules/drouting/)、[会话跟踪](https://docs.opensips.org/manual/4-0/modules/dialog/)。
+- [OpenSIPS 4.0 官方软件包](https://apt.opensips.org/packages.html?v=4.0)。
