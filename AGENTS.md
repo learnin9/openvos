@@ -1,0 +1,31 @@
+# Repository Guidelines
+
+仓库处于目录评审阶段，源码目录仅含 `.gitkeep`。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
+
+## 模块与目录
+
+- Go 程序入口规划在 `backend/cmd/freevos/`。`backend/internal/` 下的 `api` 处理 HTTP 请求，`account`、`telephony` 和 `billing` 分别处理账户、路由和计费规则。
+- Next.js 页面、共享组件和工具分别放在 `frontend/src/` 下的 `app/`、`components/` 和 `lib/`。公共资源放在 `frontend/public/`。
+- SIP 路由脚本放在 `opensips/routes/`，Go 集成代码放在 `backend/internal/opensips/`，媒体服务配置放在 `rtpengine/`。
+- `database/opensips/` 对应 OpenSIPS 原生表，禁止用 GORM 自动迁移。业务库目录当前为 `database/openvos/`，README 暂称 `database/freevos/`。新增迁移前先统一命名。
+
+## 构建与本地检查
+
+目前没有 `go.mod`、`package.json` 或应用启动脚本。按发布方案，Next.js 静态导出到 `frontend/out/`，再复制到 `backend/internal/webui/dist/` 供 Go 嵌入。两个产物目录都不要提交。
+
+- 提交前在仓库根目录运行 `git diff --check` 检查未暂存改动，用 `git diff --cached --check` 检查已暂存改动中的空白错误。
+- 准备好与目标节点版本、模块一致的 OpenSIPS 环境后，运行 `opensips -C -f "/path/to/opensips.cfg"` 检查配置。请替换为本地入口文件路径。
+
+## 代码风格与命名
+
+文档沿用简体中文。新增 Go 代码用 `gofmt` 格式化，使用制表符缩进、简短小写包名和驼峰式标识符，例如 `billing` 和 `ReserveBalance`。前端尚未配置格式化或静态检查工具。
+
+## 测试与验收
+
+目前没有自动化测试套件或覆盖率门槛。初始化 Go 模块后，使用标准库 `testing`，将 `*_test.go` 与被测代码放在同一目录，在 `backend/` 运行 `go test ./...`。计费测试应覆盖并发冻结和重复结算，确认同一通话只扣款一次。
+
+信令变更请参考 [WSL2 演练第 4 节](docs/opensips-configuration.md#4-wsl2-演练记录)。复跑脚本仅保存在原机器的 WSL 缓存中。使用隔离端点，确认错误重载后仍返回 `200 LabV2`，原通话可正常挂断，最终输出 `PASS`。
+
+## 提交与拉取请求
+
+历史提交多用简短中文摘要，如“目录更新”。建议写明模块和动作，如“补充计费重复结算用例”。拉取请求请说明变更目的、影响范围、验证结果及未验证项。有相关议题时附链接，界面改动附截图，路由变更说明回退步骤。
