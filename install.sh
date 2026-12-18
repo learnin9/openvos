@@ -118,7 +118,7 @@ opensips -V
 opensips -C -f /etc/opensips/opensips.cfg
 rtpengine --version
 
-echo "3/4 初始化 MariaDB 与 OpenSIPS 原生表"
+echo "3/4 准备 MariaDB，首次初始化时设置 root 密码并导入双库 SQL"
 systemctl enable --now mariadb
 bash database/init.sh ensure
 

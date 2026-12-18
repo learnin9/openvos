@@ -13,6 +13,8 @@ bash install.sh --check
 bash install.sh --install
 ```
 
+首次初始化双库时，按中文提示输入两次 MariaDB root 新密码，输入不回显。确认一致后脚本会替换原密码，用新密码登录并导入 SQL。已完成的部署重跑时保留密码。请使用交互式终端，远程执行时分配终端（如 `ssh -t`）。
+
 已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。Go 管理端、前端及计费仍处于设计阶段。
 
 ## 推荐运行环境

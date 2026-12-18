@@ -22,7 +22,9 @@ bash install.sh --install
 | OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装使用项目回环路由 |
 | RTPengine | 新装默认安装当前内核头文件、DKMS、nftables 和 `rtpengine` 元包。启用严格内核模板，检查模块、表 0 与 nftables 规则。仅做用户态联调可改用 `bash install.sh --install --userspace`，只安装媒体守护进程和用户态模板 |
 | 已有服务 | 已安装的 OpenSIPS 与 RTPengine 不写入项目模板，不主动切换媒体模式。缺少包但存在同名程序或配置目录时停止。不要用此脚本升级已有服务 |
-| MariaDB | 使用 [database/init.sh](../database/init.sh) 的 `ensure` 模式。仅在目标库和账号都不存在时创建。按顺序导入配套的 7 份原生 SQL 和 `001_access.sql`，生成本机账号并验证登录。管理员需要能从本机 Unix socket 登录 |
+| MariaDB | 使用 [database/init.sh](../database/init.sh) 的 `ensure` 模式。仅在目标库和账号都不存在时进入首次初始化。先用本机 Unix socket 维护账号改密，再以新密码通过 TCP 登录并导入 7 份原生 SQL 和 `001_access.sql`，生成本机应用账号并验证登录 |
+
+**第 3 步需要交互式终端。** 首次初始化会用中文提示两次输入 MariaDB root 新密码。输入不回显，空密码或两次不一致时重新输入。确认后会替换已有的数据库 root 密码，请同步更新依赖旧密码的维护任务。详见[密码与登录验证](./database.md#密码与登录验证)。
 
 **重复执行**时，脚本用 `/root/openvos-db.XXXXXXXX/001_access.ok` 识别已完成的部署，验证原账号登录、原生表和版本记录、业务表访问，再跳过导入。不要移动或公开这个私有目录。缺少完成标记、多个标记、账号冲突或部分导入时停止，保留现场，按[数据库指南](./database.md)核对。脚本不自动清库、补齐残缺表、轮换密码或回滚 APT 和 DDL。
 

@@ -21,7 +21,9 @@ done
 mariadb-admin ping --silent || { cat /tmp/mariadb.log; exit 1; }
 
 bash /database/init.sh check
-bash /database/init.sh init
+if bash /database/init.sh ensure </dev/null >/tmp/no-tty.log 2>&1; then exit 1; fi
+grep -q '交互式终端' /tmp/no-tty.log
+python3 -B /devtools/db-password.py
 bash /database/init.sh ensure
 if bash /database/init.sh init >/tmp/retry.log 2>&1; then exit 1; fi
 grep -q '发现已有数据库或账号' /tmp/retry.log
