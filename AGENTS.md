@@ -2,11 +2,11 @@
 
 项目统一称为“OpenVOS 系统”，可执行文件和业务库均命名为 `openvos`。
 
-部署与联调优先使用 Debian 12（Bookworm）或 Debian 13（Trixie），媒体中继推荐 RTPengine MR26 系列。按[部署说明](docs/opensips-configuration.md#推荐部署环境)核对实际版本。
+部署与联调使用 [Debian 13 软件包](docs/debian13.md)。OpenSIPS 使用官方仓库，RTPengine 使用 Debian 仓库。项目维护配置与路由，上游源码不随仓库分发。
 
 仅使用 OpenSIPS 4.x。当前以 4.0.x 稳定版为基线，配置、模块、管理接口（MI）和原生 SQL 脚本须与目标版本匹配。
 
-仓库处于目录评审阶段，源码目录仅含 `.gitkeep`。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
+Go 和前端仍在设计阶段，已有 SIP 和媒体回环测试。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
 
 ## 模块与目录
 
@@ -28,7 +28,7 @@
 
 ## 测试与验收
 
-目前没有自动化测试套件或覆盖率门槛。初始化 Go 模块后，使用标准库 `testing`，将 `*_test.go` 与被测代码放在同一目录，在 `backend/` 运行 `go test ./...`。计费测试应覆盖并发冻结和重复结算，确认同一通话只扣款一次。
+在仓库根目录运行 `bash dev/test.sh` 验证用户态回环，内核转发另在 Debian 宿主机验收。初始化 Go 模块后，使用标准库 `testing`，将 `*_test.go` 与被测代码放在同一目录，在 `backend/` 运行 `go test ./...`。计费测试应覆盖并发冻结和重复结算，确认同一通话只扣款一次。
 
 信令变更按[验收计划](docs/opensips-configuration.md#5-后续演练与验收)在隔离的 4.x 环境验证。记录模块版本、MI 返回值和实际 SIP 响应。旧版演练结果不能作为 4.x 验收依据。
 

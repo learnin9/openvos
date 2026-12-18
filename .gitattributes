@@ -1,5 +1,3 @@
-third_party/opensips/** -text
-third_party/rtpengine/** -text
 dev/** text eol=lf
 opensips/**/*.cfg text eol=lf
 rtpengine/*.conf text eol=lf

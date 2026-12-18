@@ -15,8 +15,8 @@ PROXY = (IP, 5060)
 PHONE = "sip:1001@127.0.0.1"
 CONTACT = PHONE + ":5064"
 CALL = "openvos-lab"
-SIP = "/build/opensips/opensips"
-RTP = "/build/rtpengine/daemon/rtpengine"
+SIP = "opensips"
+RTP = "rtpengine"
 CFG = Path("/tmp/opensips/opensips.cfg")
 
 
@@ -251,7 +251,7 @@ def main():
         raise RuntimeError("测试需要启用 Python 断言")
     shutil.copytree("/cfg", CFG.parent)
     print("Debian", Path("/etc/debian_version").read_text().strip())
-    for command, version in (([SIP, "-V"], "opensips 4.0.3"), ([RTP, "--version"], "mr26.3.1.7")):
+    for command, version in (([SIP, "-V"], "opensips 4.0."), ([RTP, "--version"], "12.5.")):
         output = subprocess.check_output(command, stderr=subprocess.STDOUT, text=True)
         print(output.splitlines()[0])
         assert version in output
@@ -262,7 +262,7 @@ def main():
         stack.enter_context(service(SIP, "-F", "-w", CFG.parent, "-f", CFG))
         version = wait_ready(lambda: mi("core:version"))
         print("core:version", version)
-        assert "4.0.3" in version["Server"]
+        assert "OpenSIPS (4.0." in version["Server"]
         commands = mi("core:which")
         nodes = mi("rtpengine:show")
         print("core:which", len(commands), "rtpengine:show", nodes)
