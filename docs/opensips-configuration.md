@@ -36,7 +36,7 @@ include_file "routes/relay.cfg"
 
 ## 2. Go 后台和 MariaDB 的职责
 
-建议同一 MariaDB 实例分为 `opensips` 和 `freevos` 两个逻辑库。下表为候选表名及职责，尚未创建数据库。原生表使用对应版本的 OpenSIPS 建表脚本，GORM 只迁移项目自有表。
+建议同一 MariaDB 实例分为 `opensips` 和 `openvos` 两个逻辑库。下表为候选表名及职责，尚未创建数据库。原生表使用对应版本的 OpenSIPS 建表脚本，GORM 只迁移项目自有表。
 
 | 业务 | Go 管理的业务数据 | OpenSIPS 使用的数据 |
 | --- | --- | --- |
@@ -84,8 +84,11 @@ include_file "routes/relay.cfg"
 
 同一台机器可从 PowerShell 复跑。脚本保存在此次演练的 WSL 用户缓存中，每次新建运行目录，使用随机回环 UDP 端口和私有 Unix socket。缓存被清理后需重新准备环境。
 
+先查找演练脚本，确认来源后将第二条命令中的路径替换为实际路径。
+
 ```powershell
-wsl.exe -d "Ubuntu-26.04" --exec python3 "/home/bob/.cache/freevos-lab.WKMa4p/signaling.py"
+wsl.exe -d "Ubuntu-26.04" --exec find "/home/bob/.cache" -maxdepth 2 -name "signaling.py"
+wsl.exe -d "Ubuntu-26.04" --exec python3 "/path/to/signaling.py"
 ```
 
 预期输出包含 `200 LabV1`、`200 LabV2`、故意触发的 `reload failed` 和最终的 `PASS`。错误测试后应继续看到 `200 LabV2`，原对话按正常流程挂断。

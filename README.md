@@ -1,4 +1,4 @@
-# FreeVOS3000
+# OpenVOS 系统
 
 SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼出路由、预付费和后付费是首版目标。
 
@@ -7,12 +7,12 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 ## 仓库结构
 
 ```text
-FreeVOS3000/
+OpenVOS3000/
 ├── opensips/                 OpenSIPS 入口配置、节点模板和模块参数
 │   └── routes/               注册鉴权、呼入呼出、计费回调与转发脚本
 ├── rtpengine/                RTPengine 网卡、媒体端口和控制接口配置模板
 ├── backend/                  Go 模块根目录
-│   ├── cmd/freevos/          单一可执行程序入口
+│   ├── cmd/openvos/          单一可执行程序入口
 │   └── internal/
 │       ├── api/              Gin 管理 API 和内部通话授权接口
 │       ├── account/          客户账户、话机归属和启停状态
@@ -28,7 +28,7 @@ FreeVOS3000/
 │       └── lib/              API 客户端和通用工具
 ├── database/
 │   ├── opensips/             官方建表脚本的版本说明与项目扩展
-│   └── freevos/              业务库迁移脚本
+│   └── openvos/              业务库迁移脚本
 └── docs/                     技术评估和演练记录
 ```
 
@@ -36,12 +36,12 @@ FreeVOS3000/
 
 ## 管理端单二进制发布
 
-前后端源码分开维护。发布时将管理界面、Go API 和计费逻辑打包为一个 `freevos` 可执行文件。OpenSIPS、RTPengine 和数据库仍独立运行。
+前后端源码分开维护。发布时将管理界面、Go API 和计费逻辑打包为一个 `openvos` 可执行文件。OpenSIPS、RTPengine 和数据库仍独立运行。
 
 ```text
 frontend/ → Next.js 静态导出 → frontend/out/
                                     ↓ 构建时复制
-backend/internal/webui/dist/ → go:embed → Go 编译 → freevos
+backend/internal/webui/dist/ → go:embed → Go 编译 → openvos
 ```
 
 1. Next.js 使用 `output: 'export'`。页面通过同源 `/api/` 读取实时数据。账户、话单等动态详情使用静态页面加查询参数，避免依赖请求时的服务端渲染或构建时枚举业务 ID。

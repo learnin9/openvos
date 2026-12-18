@@ -1,13 +1,15 @@
 # Repository Guidelines
 
+项目统一称为“OpenVOS 系统”，可执行文件和业务库均命名为 `openvos`。
+
 仓库处于目录评审阶段，源码目录仅含 `.gitkeep`。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
 
 ## 模块与目录
 
-- Go 程序入口规划在 `backend/cmd/freevos/`。`backend/internal/` 下的 `api` 处理 HTTP 请求，`account`、`telephony` 和 `billing` 分别处理账户、路由和计费规则。
+- Go 程序入口规划在 `backend/cmd/openvos/`。`backend/internal/` 下的 `api` 处理 HTTP 请求，`account`、`telephony` 和 `billing` 分别处理账户、路由和计费规则。
 - Next.js 页面、共享组件和工具分别放在 `frontend/src/` 下的 `app/`、`components/` 和 `lib/`。公共资源放在 `frontend/public/`。
 - SIP 路由脚本放在 `opensips/routes/`，Go 集成代码放在 `backend/internal/opensips/`，媒体服务配置放在 `rtpengine/`。
-- `database/opensips/` 对应 OpenSIPS 原生表，禁止用 GORM 自动迁移。业务库目录当前为 `database/openvos/`，README 暂称 `database/freevos/`。新增迁移前先统一命名。
+- `database/opensips/` 对应 OpenSIPS 原生表，禁止用 GORM 自动迁移。业务库迁移脚本放在 `database/openvos/`。
 
 ## 构建与本地检查
 
