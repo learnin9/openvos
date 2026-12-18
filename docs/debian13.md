@@ -1,10 +1,42 @@
 # Debian 13 安装与配置
 
-[返回 OpenVOS 系统](../README.md) · [业务路由与验收](./opensips-configuration.md)
+[返回 OpenVOS 系统](../README.md) · [下一步准备 MariaDB](./database.md) · [业务路由与验收](./opensips-configuration.md)
 
 适用于 Debian 13（Trixie）amd64，OpenSIPS 和 RTPengine 部署在同一台主机。命令在仓库根目录用 root 执行。只想跑回环测试可直接看[第 5 节](#5-隔离回环测试)。已有机器找不到 `.ko`，先看[第 4 节](#4-排查内核转发)，无需先重装。
 
 安装软件包可能自动启动服务，RTPengine 启用内核转发时还会管理 nftables 规则。以下步骤用于隔离的新节点。已有业务节点应先排空通话、备份配置和防火墙规则，再安排变更。示例仅允许本机回环，无 Digest 鉴权、真实中继授权和计费。
+
+## 自动安装基础服务
+
+在运行 systemd 的 Debian 13 amd64 主机上使用 [install.sh](../install.sh)。脚本使用仓库内的配置、授权与业务 SQL，请保留完整目录。以下命令在仓库根目录以 root 执行。已用包管理器安装并启动 OpenSIPS、RTPengine 的服务器也用同一入口。
+
+```sh
+bash install.sh --check
+bash install.sh --install
+```
+
+不带参数等同于 `--check`，只查看环境、已有版本、项目文件及服务状态。安装模式会更新 APT 索引、补齐软件包、写入新装配置、启用服务和创建数据库。新装前先核对服务器用途。已有业务应先备份并安排维护窗口，APT 安装依赖时可能触发服务重启。
+
+| 环节 | 行为 |
+| --- | --- |
+| OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装使用项目回环路由 |
+| RTPengine | 新装默认安装当前内核头文件、DKMS、nftables 和 `rtpengine` 元包。启用严格内核模板，检查模块、表 0 与 nftables 规则。仅做用户态联调可改用 `bash install.sh --install --userspace`，只安装媒体守护进程和用户态模板 |
+| 已有服务 | 已安装的 OpenSIPS 与 RTPengine 不写入项目模板，不主动切换媒体模式。缺少包但存在同名程序或配置目录时停止。不要用此脚本升级已有服务 |
+| MariaDB | 使用 [database/init.sh](../database/init.sh) 的 `ensure` 模式。仅在目标库和账号都不存在时创建。按顺序导入配套的 7 份原生 SQL 和 `001_access.sql`，生成本机账号并验证登录。管理员需要能从本机 Unix socket 登录 |
+
+**重复执行**时，脚本用 `/root/openvos-db.XXXXXXXX/001_access.ok` 识别已完成的部署，验证原账号登录、原生表和版本记录、业务表访问，再跳过导入。不要移动或公开这个私有目录。缺少完成标记、多个标记、账号冲突或部分导入时停止，保留现场，按[数据库指南](./database.md)核对。脚本不自动清库、补齐残缺表、轮换密码或回滚 APT 和 DDL。
+
+安装结束后检查 `systemctl status mariadb rtpengine-daemon opensips --no-pager`。新装服务只提供本机回环测试，数据库准备完成后仍需单独接入鉴权、注册持久化、业务路由和计费。已有节点按原配置工作。验证真实媒体是否进入内核见[第 4 节](#4-排查内核转发)。
+
+### 安装验收记录
+
+2026-12-18，在两台临时 Debian 13 amd64 虚拟机上分别验证默认内核模式和用户态模式。内核为 `6.12.122+deb13-cloud-amd64`，软件包为 OpenSIPS `4.0.3-1`、RTPengine `12.5.1.31-1+deb13u1`、MariaDB `1:11.8.9+ds-0+deb13u1`。
+
+- 三个 systemd 服务均为 active，原生库 13 张表，业务库 5 张表。重复安装后主进程 PID、入口和模块配置、媒体配置及两个客户端凭据文件的校验值不变。
+- 两种模式均验证回环注册、双向 PCMU、BYE、CANCEL 和注销。测试使用临时加长的媒体用例，保持安装后的路由配置不变。
+- 默认安装成功加载 `xt_RTPENGINE`，nftables 检查通过。通话中间隔一秒两次读取 `/proc/rtpengine/0/list`，双向计数均从 154 增至 194 包，错误为 0。结束后列表为空。此结果不覆盖跨 NAT、并发容量或目标服务器的内核签名策略。
+
+以下第 1 至 3 节为手动安装与配置参考。自动安装成功后无需再执行，尤其不要用回环模板替换已有节点配置。
 
 ## 1. 安装 OpenSIPS 4.0
 
@@ -188,7 +220,7 @@ Windows PowerShell 可运行 `wsl.exe -d "Ubuntu-26.04" -u root -- bash "dev/tes
 | Debian 13.8 amd64 软件包 | OpenSIPS `4.0.3-1`，RTPengine `12.5.1.31-1+deb13u1`。配置检查返回 0，MI 列出 71 个命令，媒体节点可用 |
 | 用户态回环 | 未知来源 403，注册前后查询 404 → 200，INVITE、ACK、双向 PCMU、通话中重载、BYE、CANCEL/487、媒体释放及注销通过。故意破坏脚本后检查返回 255、MI 返回 500，原路由仍生效 |
 | 单独的 Debian 容器构建 DKMS | 使用 `linux-headers-amd64` 为 `6.12.122+deb13-amd64` 生成 `/lib/modules/6.12.122+deb13-amd64/updates/dkms/xt_RTPENGINE.ko.xz`，DKMS 显示 installed。精简容器缺少 OpenSSL，未验证签名 |
-| 验收边界 | 运行内核为 WSL2 `6.18.58.1-microsoft-standard-WSL2`。无权限管理 nftables，未加载 Debian 模块。单独跳过规则管理后，严格模板因无法创建表 0 按预期退出。宿主机 systemd 启动、内核转发、跨 NAT 与业务鉴权计费待验证 |
+| 容器验收边界 | 运行内核为 WSL2 `6.18.58.1-microsoft-standard-WSL2`。无权限管理 nftables，未加载 Debian 模块。单独跳过规则管理后，严格模板因无法创建表 0 按预期退出。独立 Debian 虚拟机的 systemd 和内核转发结果见[安装验收记录](#安装验收记录) |
 
 历史源码实验曾使用 RTPengine MR26 和用户态转发。这里的结果来自 Debian 软件包，不能用来推断其他版本的内核行为。
 

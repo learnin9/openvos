@@ -24,7 +24,7 @@
 | OpenSIPS 4.x | 处理 SIP 事务、鉴权、注册、路由、会话定时及原始话单。首轮验证采用 4.0.x 稳定版，部署时锁定通过验收的补丁版本及配套模块 |
 | RTPengine | 中继 RTP 媒体，处理跨 NAT 的双向语音，支持额度用尽时停止转发。建议所有预付费通话强制经过它，纯内网直连只用于对照验证 |
 | Go + Gin | 一个服务内分开管理 API、通话授权与结算任务。OpenSIPS 只在需要授权时调用内部接口，续额由后台任务提前办理。浏览器和管理页面不参与呼叫 |
-| GORM + MariaDB | 建议 MariaDB 11.4 LTS、InnoDB。Go 使用 GORM 的 MySQL 驱动，OpenSIPS 使用 `db_mysql`。用事务和唯一约束保证账务一致性 |
+| GORM + MariaDB | 使用 [Debian 13 同机 MariaDB 11.8](./database.md) 和 InnoDB。Go 计划使用 GORM 的 MySQL 驱动，OpenSIPS 使用 `db_mysql`。用事务和唯一约束保证账务一致性 |
 | Zap | 按平台会话 ID 关联授权、路由、接听、续额、结束、结算。隐藏口令、鉴权头和非必要号码信息。账务以数据库为准 |
 | React + Next.js | 建议使用 App Router、React 19、Tailwind CSS 4 和 HeroUI 3。页面通过 Gin 管理业务，Next.js 不另写一套计费或鉴权逻辑 |
 

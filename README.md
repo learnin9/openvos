@@ -4,7 +4,16 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 
 **[Debian 13 安装与配置](./docs/debian13.md)** · [排查 RTPengine 内核转发](./docs/debian13.md#4-排查内核转发) · [隔离回环测试](./docs/debian13.md#5-隔离回环测试)
 
-OpenSIPS 和 RTPengine 通过 APT 独立安装。仓库维护配置、路由和回环测试。Go 管理端、前端、数据库及计费仍处于设计阶段。
+## 安装基础服务
+
+在 Debian 13 amd64 主机的仓库根目录以 root 执行。先只读检查，再安装 OpenSIPS 4.0.x、RTPengine 和 MariaDB 11.8，并自动导入双库 SQL。
+
+```sh
+bash install.sh --check
+bash install.sh --install
+```
+
+已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。Go 管理端、前端及计费仍处于设计阶段。
 
 ## 推荐运行环境
 
@@ -15,6 +24,7 @@ OpenSIPS 和 RTPengine 通过 APT 独立安装。仓库维护配置、路由和�
 
 ```text
 OpenVOS3000/
+├── install.sh                Debian 13 基础服务与双库安装入口
 ├── dev/                      Debian 13 软件包镜像与隔离联调入口
 ├── opensips/                 OpenSIPS 入口配置、节点模板和模块参数
 │   └── routes/               回环注册、呼叫分流与媒体转发脚本
@@ -35,7 +45,8 @@ OpenVOS3000/
 │       ├── components/       共享界面组件
 │       └── lib/              API 客户端和通用工具
 ├── database/
-│   ├── opensips/             官方建表脚本的版本说明与项目扩展
+│   ├── init.sh               新装检查、官方 SQL 导入、业务迁移和账号初始化
+│   ├── opensips/             OpenSIPS 原生表访问授权
 │   └── openvos/              业务库迁移脚本
 └── docs/                     技术评估和演练记录
 ```
@@ -60,9 +71,9 @@ backend/internal/webui/dist/ → go:embed → Go 编译 → openvos
 
 ## 数据库与配置边界
 
-沿用技术评估中的 MariaDB 基线，使用 MySQL 协议。若目标环境指定 Oracle MySQL，需单独验证建表脚本、驱动及计费事务兼容性。目录按数据归属划分，两套逻辑库可使用同一实例。
+采用 Debian 13 自带的 MariaDB 11.8，同机部署 `opensips` 和 `openvos` 两个逻辑库。新装前执行 `bash database/init.sh check` 只读检查。开发机运行 `bash dev/test-db.sh` 可在一次性容器验证建库、授权及 SIP 来源规则。
 
 - OpenSIPS 原生表跟随对应版本的官方脚本，Go 不对原生表执行自动迁移。
-- 业务库由项目维护。调整中继、路由和费率通过后台写库，按需调用 OpenSIPS 管理接口并核验生效状态。
+- 业务库首个迁移覆盖账户、话机、中继和呼入呼出规则。配置同步、鉴权和计费由后续业务实现。
 
 详见[首版技术评估](./docs/technical-assessment.md)与 [OpenSIPS 配置管理及 WSL2 演练](./docs/opensips-configuration.md)。

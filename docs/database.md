@@ -1,0 +1,105 @@
+# Debian 13 同机 MariaDB 初始化
+
+[OpenVOS 系统](../README.md) · [OpenSIPS 部署](./debian13.md) · [配置与发布](./opensips-configuration.md)
+
+适用于 OpenSIPS 4.0.x 和 MariaDB 11.8 在同一台 Debian 13 服务器、两个目标库尚未创建的环境。RTPengine 无需访问这两个库。脚本只建库、建表和授权，不修改运行中的服务配置，不创建示例话机，也不会让现有 SIP 路由自动切换到数据库。
+
+使用[基础服务安装入口](./debian13.md#自动安装基础服务)时会自动执行 `bash database/init.sh ensure`。新装完成后保存 `001_access.ok` 标记，重跑只核验已识别的部署。已有库且缺少标记时停止，不会推测数据库归属。自动安装成功后可直接看第 3 节。以下步骤用于单独安装数据库。
+
+## 1. 确认版本与软件包
+
+在服务器的仓库根目录以 root 操作。先看已安装版本和 APT 模拟结果，避免在业务期间顺带升级或重启 OpenSIPS。
+
+```sh
+opensips -V
+dpkg-query -W opensips
+apt-get update
+apt-cache policy mariadb-server opensips opensips-mysql-module opensips-mysql-dbschema
+v=$(dpkg-query -W -f='${Version}' opensips)
+apt-get -s install mariadb-server mariadb-client openssl \
+  "opensips-mysql-module=$v" "opensips-mysql-dbschema=$v"
+```
+
+确认 OpenSIPS 主包、驱动和 SQL 脚本版本完全相同。若 APT 缺对应版本，先核对 [4.0-releases 软件源](./debian13.md#1-安装-opensips-40)。不要用不同版本的脚本替代。已有 MariaDB 实例应先检查数据库归属和备份，避免覆盖既有部署。
+
+```sh
+apt-get install mariadb-server mariadb-client openssl \
+  "opensips-mysql-module=$v" "opensips-mysql-dbschema=$v"
+systemctl enable --now mariadb
+mariadb --protocol=socket -e "SELECT VERSION(), @@bind_address, @@port, @@socket, @@read_only"
+```
+
+管理员通过 `/run/mysqld/mysqld.sock` 登录。两个应用账号通过 TCP 连接 `127.0.0.1:3306`。脚本按 Debian 默认 IPv4 回环监听检查，不需要对外开放 3306。若已有实例监听其他地址，先核查现有客户端，切勿直接修改绑定导致断连。
+
+## 2. 先检查，再初始化
+
+```sh
+bash database/init.sh check
+```
+
+不带参数同样只读。检查服务和软件包版本、脚本文件、监听与可写状态、同名库和账号。若已有 `opensips` 或 `openvos` 库，或任意来源主机已有同名用户，脚本停止。已有库需要备份并比对 `opensips.version` 和业务迁移记录，另行制定增量方案。
+
+**仅在确认是全新部署后执行一次**，不要使用 `bash -x`。下列命令会创建两个数据库和两个本机账号。
+
+```sh
+bash database/init.sh init
+```
+
+- [初始化脚本](../database/init.sh) 先重复检查，再依次创建 InnoDB 表、生成两个独立的随机密码、分配权限并实测两个账号登录。两个库使用 `utf8mb4_bin`，字符比较区分大小写。话机域名在写入和查询前应统一为小写。
+- 终端只显示随机生成的 `/root/openvos-db.XXXXXXXX` 目录路径。目录权限 0700，客户端文件权限 0600。将凭据交给受控的密钥管理或独立的私有配置，勿提交 Git。不要改变整个目录的权限让服务读取另一个账号的密码。
+- MariaDB DDL 隐式提交。失败时保留凭据目录、错误和已建对象，由管理员核查后补齐或从备份恢复。脚本无清库、重置密码和自动覆盖逻辑。已完成安装的日常核对使用下节命令。
+
+## 3. 核对结果
+
+将路径替换为上一步实际输出的目录。以下命令只读，不需要在命令行写口令。
+
+```sh
+secrets=/root/openvos-db.XXXXXXXX
+mariadb --defaults-file="$secrets/opensips.cnf" \
+  -e "SELECT CURRENT_USER(); SELECT * FROM opensips.version ORDER BY table_name"
+mariadb --defaults-file="$secrets/openvos.cnf" \
+  -e "SELECT CURRENT_USER(); SHOW TABLES FROM openvos; SHOW GRANTS"
+mariadb --protocol=socket -e "SELECT table_schema, engine, COUNT(*) AS n
+  FROM information_schema.tables WHERE table_schema IN ('opensips','openvos')
+  GROUP BY table_schema, engine"
+```
+
+OpenSIPS 4.0.3 实测原生库 13 张表（含 `version` 自身，12 条版本记录），业务库 5 张表。其他补丁版本以对应包的 SQL 为准。不要对外分享授权输出或认证字段。
+
+### 原生库 opensips
+
+按顺序使用 `/usr/share/opensips/mysql/` 下官方的 `*-create.sql`。保留原始定义，不由 GORM 自动迁移。
+
+| 脚本 | 表 |
+| --- | --- |
+| `standard` | `version` |
+| `auth_db` | `subscriber`、`uri` |
+| `usrloc` | `location` |
+| `permissions` | `address` |
+| `drouting` | `dr_gateways`、`dr_rules`、`dr_carriers`、`dr_groups`、`dr_partitions` |
+| `dialog` | `dialog` |
+| `acc` | `acc`、`missed_calls` |
+
+[原生表授权](../database/opensips/grants.sql) 区分运行与管理身份。`opensips` 可读鉴权和路由数据、维护注册和对话、写原始话单，不能访问业务库。`openvos` 可维护业务表和指定原生配置，读取注册与原始话单，不能查询话机密码摘要、写位置或建表。仅为当前单机、单分区设计授权，启用其他模块前还需逐项核对权限。
+
+### 业务库 openvos
+
+[001_access.sql](../database/openvos/001_access.sql) 为首个接入迁移。账户、话机和规则默认停用，中继两个方向默认关闭。
+
+| 表 | 约束和用途 |
+| --- | --- |
+| `accounts` | 唯一账户编码，选择预付费或后付费 |
+| `extensions` | 绑定账户，用户名和域名组合唯一，与原生话机对应，业务表不存密码 |
+| `trunks` | 客户中继必须绑定账户，运营商中继不绑定账户。来源 IP、端口与协议组合唯一，送话地址独立配置 |
+| `inbound_routes` | 来源中继和完整 DID 联合唯一，只能指定本账户的一台话机或一条客户中继 |
+| `outbound_routes` | 同一账户、数字前缀和优先级组合唯一，保留前导零 |
+
+首版按单个本地监听入口、纯数字规范化号码设计。发布端还需校验运营商中继角色、方向权限和启停状态，并同步原生表与 MI。当前没有自动同步。计费仅记录账户付费模式，费率、冻结、流水、结算及原始话单关联待单独设计和测试。
+
+## 4. 隔离验证与后续接入
+
+在可使用 Docker 的 Linux 或 WSL 终端运行 `bash dev/test-db.sh`。构建使用 Debian 和 OpenSIPS 官方软件源。测试在无外网、无宿主端口映射的临时容器执行，数据库目录挂载 tmpfs，结束后自动销毁。测试账号及样例数据只用于容器内验证。
+
+Debian 13 amd64、MariaDB 11.8.9、OpenSIPS 4.0.3 实测通过新装、重复执行保护、权限拒绝、归属约束、路由冲突和原始话单写入读取。测试还用 `db_mysql` 和 `permissions` 真实读取 `address`，回环 UDP 5062 的 OPTIONS 得到 200，5064 得到 403。
+
+服务器完成初始化后，先在隔离配置中验证 Digest 注册、注销与位置查询，再接入中继和路由。当前仓库 [回环配置](../opensips/modules.cfg) 仍使用内存位置表。不要直接替换在用服务器配置。

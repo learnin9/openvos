@@ -1,3 +1,6 @@
 dev/** text eol=lf
+install.sh text eol=lf
+database/**/*.sh text eol=lf
+database/**/*.sql text eol=lf
 opensips/**/*.cfg text eol=lf
 rtpengine/*.conf text eol=lf
