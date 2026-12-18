@@ -2,7 +2,9 @@
 
 SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼出路由、预付费和后付费是首版目标。
 
-**当前处于目录评审阶段。** 各源码目录只放置空的 `.gitkeep`，尚无可构建的应用。以下均为建议布局。
+**已接入 OpenSIPS 4.0.3 和 RTPengine mr26.3.1.7 源码。** 两个服务可在 WSL 的 Debian 13 容器内编译并进行回环联调。Go 管理端、前端、数据库及计费仍处于设计阶段。
+
+在仓库根目录的 WSL 终端运行 `bash dev/test.sh`，需要可访问 Docker 的用户。详见[源码版本、Windows 命令和测试记录](./docs/source-lab.md)。实验配置仅供隔离测试。
 
 ## 推荐运行环境
 
@@ -11,12 +13,14 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 - SIP 信令采用 **OpenSIPS 4.x**，首轮验证使用 4.0.x 稳定版。配置、模块、管理接口和原生建表脚本均以目标版本为准。
 - 媒体中继推荐 **RTPengine MR26 系列**。Debian 12、13 默认仓库中的版本低于 MR26，部署前请[核对软件来源和版本](./docs/opensips-configuration.md#推荐部署环境)。
 
-上述组合尚待实测。旧版 WSL2 演练仅作历史记录。
+已在 Debian 13.8 容器验证基础信令和用户态媒体。Debian 12、跨网络通话和生产部署仍待验证。
 
 ## 仓库结构
 
 ```text
 OpenVOS3000/
+├── third_party/              上游 opensips/ 和 rtpengine/ 完整源码及许可
+├── dev/                      Debian 编译环境、单元测试与隔离联调入口
 ├── opensips/                 OpenSIPS 入口配置、节点模板和模块参数
 │   └── routes/               注册鉴权、呼入呼出、计费回调与转发脚本
 ├── rtpengine/                RTPengine 网卡、媒体端口和控制接口配置模板
@@ -41,7 +45,7 @@ OpenVOS3000/
 └── docs/                     技术评估和演练记录
 ```
 
-顶层 `opensips/` 和 `rtpengine/` 存放本项目维护的服务配置与脚本。第三方服务通过独立软件包部署。`backend/internal/opensips/` 只放 Go 与 OpenSIPS 交互的代码。Gin 负责接口，业务包处理规则，GORM 访问数据库，Zap 记录日志。
+顶层 `opensips/` 和 `rtpengine/` 存放本项目维护的服务配置与脚本。两个服务分别编译为独立进程。`backend/internal/opensips/` 只放 Go 与 OpenSIPS 交互的代码。按设计，Gin 负责接口，业务包处理规则，GORM 访问数据库，Zap 记录日志。
 
 ## 管理端单二进制发布
 
