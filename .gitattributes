@@ -1,5 +1,6 @@
 dev/** text eol=lf
 install.sh text eol=lf
+install.bat text eol=crlf
 database/**/*.sh text eol=lf
 database/**/*.sql text eol=lf
 opensips/**/*.cfg text eol=lf

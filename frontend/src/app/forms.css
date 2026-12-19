@@ -1,0 +1,22 @@
+dialog { margin: auto; border: none; padding: 0; color: var(--ink); width: min(480px, 94vw); max-height: 92dvh; border-radius: 16px; box-shadow: 0 16px 64px #13253c33; }
+dialog::backdrop { background: #091c3580; }
+form { background: white; padding: 20px 24px 24px; display: grid; gap: 16px; }
+form h2 { font-size: 20px; font-weight: 600; }
+form label, legend { display: grid; font-weight: 500; gap: 6px; }
+form input:not([type=checkbox]), form select { width: 100%; min-width: 0; height: 44px; border-radius: 8px; border: 1px solid #cbd5df; padding: 0 10px; font-weight: 400; background: white; }
+form fieldset, form label { min-width: 0; }
+form p { color: var(--muted); font-size: 13px; }
+form footer { justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.check, .checks label, .checks { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.checks { gap: 22px; }
+form input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.endpoint { display: grid; grid-template-columns: minmax(0,1fr) 86px 84px; gap: 7px; padding-top: 6px; }
+.result, [role=alert] { padding: 12px; border-radius: 9px; background: #e1f5ed; color: #075443; overflow-wrap: anywhere; }
+[role=alert] { background: #fff1ee; color: #9d3028; }
+.workspace > [role=alert] { margin-top: 18px; }
+[role=alert] button { text-decoration: underline; }
+@media (max-width: 480px) {
+  form { padding: 14px; }
+  .endpoint { grid-template-columns: 1fr 1fr; }
+  .endpoint input:first-child { grid-column: span 2; }
+}

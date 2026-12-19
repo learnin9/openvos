@@ -1,0 +1,62 @@
+#!/bin/bash
+# 仅使用无外网、无端口映射的一次性 MariaDB 和 OpenSIPS 实例。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+binary=$(realpath "${1:-.local/openvos}")
+runner=$(realpath "${2:-.local/management.test}")
+test -f "$binary"
+test -f "$runner"
+docker run --rm -i --network none --tmpfs /var/lib/mysql \
+    -v "$PWD/database:/database:ro" -v "$PWD/dev:/devtools:ro" \
+    -v "$PWD/opensips:/templates:ro" -v "$binary:/usr/local/bin/openvos:ro" \
+    -v "$runner:/usr/local/bin/management.test:ro" \
+    openvos-db:trixie bash -seu <<'TEST'
+set -o pipefail
+umask 077
+install -d -o nobody /run/mysqld
+mariadb-install-db --no-defaults --datadir=/var/lib/mysql --user=nobody --skip-test-db >/tmp/init.log 2>&1
+mariadbd --no-defaults --datadir=/var/lib/mysql --user=nobody --bind-address=127.0.0.1 \
+    --socket=/run/mysqld/mysqld.sock --pid-file=/run/mysqld/server.pid 2>/tmp/db.log &
+for _ in {1..100}; do
+    if mariadb-admin ping --silent 2>/dev/null; then break; fi
+    sleep 0.1
+done
+python3 -B /devtools/db-password.py
+bash /database/init.sh ensure
+secrets=(/root/openvos-db.*)
+# 模拟旧版缺少封禁截止字段，启动时须保留已有失败计数并补列。
+mariadb openvos <<'SQL'
+CREATE TABLE admin_login_ips (
+    ip VARCHAR(45) PRIMARY KEY,
+    failures TINYINT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+INSERT INTO admin_login_ips VALUES ('192.0.2.10', 2);
+SQL
+# 模拟已有原生订户，验证冲突时新话机也会回滚。
+mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
+sed "s/@DB_PASSWORD@/$(sed -n 's/^password=//p' "$secrets/opensips.cnf")/g" /templates/registration.cfg.in >/tmp/registration.cfg
+chown opensips /tmp/registration.cfg
+opensips -V
+runuser -u opensips -- opensips -C -f /tmp/registration.cfg
+cat >/tmp/openvos.toml <<TOML
+[admin]
+port=8080
+[database]
+address="127.0.0.1:3306"
+user="openvos"
+password="$(sed -n 's/^password=//p' "$secrets/openvos.cnf")"
+[log]
+file="/tmp/manager.json"
+level="info"
+max_size_mb=1
+max_backups=2
+max_age_days=1
+TOML
+python3 -B /devtools/management.py --startup
+[[ $(mariadb -BN openvos -e "SELECT failures+blocked_until FROM admin_login_ips WHERE ip='192.0.2.10'") == 2 ]]
+management.test -test.run '^TestManagement$' -test.v -integration
+python3 -B /devtools/management.py --restart
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM admin_users WHERE username='admin' AND must_change=0 AND LENGTH(password_hash)=60") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts") == 1 ]]
+echo "业务库启动迁移、首登改密、封禁重启保留与管理联调通过"
+TEST

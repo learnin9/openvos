@@ -1,0 +1,32 @@
+# 配置缺失时由 OpenVOS 生成。
+[admin]
+# 留空时监听所有网卡，仅本机访问可填写 "127.0.0.1"。
+listen_host = ""
+port = 8080
+# 仅当反代会覆盖外部传入的 X-Forwarded-For 时填写其 IP 或 CIDR。
+trusted_proxies = []
+secure_cookie = false
+
+[database]
+address = "127.0.0.1:3306"
+# 同一 MariaDB 实例中的业务库和 OpenSIPS 原生库。
+name = "openvos"
+opensips_name = "opensips"
+# 默认使用数据库初始化创建的应用账号，可填写已授权的其他 MariaDB 账号。
+user = "openvos"
+# 填写上述账号的密码。
+password = ""
+# 每个 OpenVOS 进程的连接池上限，两个库共用。
+max_open_conns = 24
+max_idle_conns = 6
+# 连接时间以秒计，0 表示不设对应时间限制。
+conn_max_lifetime_seconds = 300
+conn_max_idle_time_seconds = 0
+
+[log]
+file = "logs/openvos.log"
+level = "info"
+max_size_mb = 50
+max_backups = 7
+max_age_days = 30
+compress = true

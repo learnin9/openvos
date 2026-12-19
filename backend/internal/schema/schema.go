@@ -1,0 +1,65 @@
+// Package schema 在监听 HTTP 前检查业务库，禁止在这里注册 OpenSIPS 原生表。
+package schema
+
+import (
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"openvos/internal/account"
+	"openvos/internal/auth"
+	"openvos/internal/telephony"
+)
+
+// Ensure 让首次启动和后续升级共用同一路径，避免并发启动重复建表或初始化密码。
+func Ensure(db *gorm.DB) error {
+	return db.Connection(func(conn *gorm.DB) error {
+		// 固定同一条物理连接持有锁，每条语句使用独立的 GORM 查询状态。
+		conn = conn.Session(&gorm.Session{NewDB: true})
+		var locked int
+		if err := conn.Raw("SELECT GET_LOCK('openvos.schema', 15)").Scan(&locked).Error; err != nil {
+			return err
+		}
+		if locked != 1 {
+			return errors.New("等待业务库初始化超时")
+		}
+		defer conn.Exec("SELECT RELEASE_LOCK('openvos.schema')")
+
+		// 初始五张表含组合外键、INET6 和 CHECK 约束。保持已有列定义，只补缺列。
+		for _, model := range []any{&account.Account{}, &telephony.Extension{}, &telephony.Trunk{}, &telephony.InboundRoute{}, &telephony.OutboundRoute{}} {
+			if err := addColumns(conn, model); err != nil {
+				return err
+			}
+		}
+		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
+			return fmt.Errorf("认证表迁移失败，%w", err)
+		}
+		return auth.Initialize(conn)
+	})
+}
+
+func addColumns(db *gorm.DB, model any) error {
+	stmt := &gorm.Statement{DB: db}
+	if err := stmt.Parse(model); err != nil {
+		return err
+	}
+	m := db.Migrator()
+	columns, err := m.ColumnTypes(model)
+	if err != nil {
+		return fmt.Errorf("检查业务表 %s 失败，%w", stmt.Table, err)
+	}
+	existing := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		existing[column.Name()] = true
+	}
+	for _, field := range stmt.Schema.Fields {
+		if field.IgnoreMigration || field.DBName == "" || existing[field.DBName] {
+			continue
+		}
+		if err := m.AddColumn(model, field.Name); err != nil {
+			return fmt.Errorf("补充字段 %s.%s 失败，%w", stmt.Table, field.DBName, err)
+		}
+	}
+	return nil
+}

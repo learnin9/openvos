@@ -90,6 +90,10 @@ conflicts=$(query "SELECT CONCAT('数据库 ', SCHEMA_NAME) FROM information_sch
     UNION ALL SELECT CONCAT('账号 ',User,'@',Host) FROM mysql.user
     WHERE User IN ('opensips','openvos')")
 tables=(accounts extensions trunks inbound_routes outbound_routes)
+grant_business() {
+    # GORM 只维护业务库。原生库继续按 grants.sql 逐表授权。
+    query "GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX ON openvos.* TO 'openvos'@'127.0.0.1'"
+}
 verify() {
     local table
     local sip=(mariadb --defaults-file="$secrets/opensips.cnf" -BN)
@@ -116,6 +120,7 @@ if [[ -n $conflicts ]]; then
         if [[ ${#markers[@]} == 1 && -f ${markers[0]} ]]; then
             secrets=${markers[0]%/*}
             verify
+            grant_business
             echo "已核验双库，跳过导入，保留账号和凭据 $secrets"
             exit 0
         fi
@@ -152,9 +157,7 @@ SQL
 done
 unset password
 db < opensips/grants.sql
-for table in "${tables[@]}"; do
-    query "GRANT SELECT, INSERT, UPDATE, DELETE ON openvos.$table TO 'openvos'@'127.0.0.1'"
-done
+grant_business
 
 verify
 unset root_password

@@ -1,0 +1,91 @@
+package api
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
+
+	"openvos/internal/auth"
+	"openvos/internal/config"
+)
+
+func TestManagementBoundary(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var cfg config.Config
+	db, err := gorm.Open(mysql.New(mysql.Config{SkipInitializeWithVersion: true}), &gorm.Config{
+		DisableAutomaticPing: true,
+		DryRun:               true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, _ := db.DB()
+	defer pool.Close()
+	s := server{db: db, log: zap.NewNop(), guard: auth.NewGuard()}
+	handler := s.router(cfg)
+	version, err := auth.CurrentPasswordVersion(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _ := s.guard.Issue("192.0.2.1", auth.SessionState{PasswordVersion: version})
+	for _, test := range []struct {
+		method, path, body string
+		auth, foreign      bool
+		want               int
+	}{
+		{"GET", "/api/access", "", false, false, 401},
+		{"POST", "/api/accounts", "{}", true, true, 403},
+		{"POST", "/api/accounts", `{"code":"test","name":"甲","billingMode":"other"}`, true, false, 400},
+		{"POST", "/api/accounts", `{"ignored":1}`, true, false, 400},
+		{"POST", "/api/accounts", `{}{}`, true, false, 400},
+		{"POST", "/api/extensions", `{"password":"short"}`, true, false, 400},
+		{"PATCH", "/accounts/1", `{"enabled":true}`, true, false, 404},
+		{"PATCH", "/api/trunks/1", `{"enabled":true}`, true, false, 400},
+		{"PATCH", "/api/unknown/1", `{"enabled":true}`, true, false, 404},
+	} {
+		req := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-OpenVOS", "1")
+		if test.auth {
+			req.Header.Set("Cookie", cookieName+"="+token)
+		}
+		if test.foreign {
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != test.want {
+			t.Errorf("%s %s: got %d, want %d", test.method, test.path, w.Code, test.want)
+		}
+	}
+}
+
+func TestRegistrationRejectsNonlocalRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := server{log: zap.NewNop()}
+	handler := s.router(config.Config{})
+	for _, tc := range []struct {
+		peer      string
+		forwarded string
+	}{
+		{peer: "192.0.2.1:10000"},
+		{peer: "192.0.2.1:10000", forwarded: "127.0.0.1"},
+		{peer: "127.0.0.1:10000", forwarded: "192.0.2.1"},
+	} {
+		req := httptest.NewRequest("GET", "/internal/register/sip.test/1001", nil)
+		req.RemoteAddr = tc.peer
+		if tc.forwarded != "" {
+			req.Header.Set("X-Forwarded-For", tc.forwarded)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != 403 {
+			t.Errorf("内部接口对 %s 返回 %d，预期 403", tc.peer, w.Code)
+		}
+	}
+}

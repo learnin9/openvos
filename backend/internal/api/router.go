@@ -1,0 +1,99 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"openvos/internal/account"
+	"openvos/internal/auth"
+	"openvos/internal/config"
+	"openvos/internal/opensips"
+	"openvos/internal/telephony"
+	"openvos/internal/webui"
+)
+
+type server struct {
+	db               *gorm.DB
+	log              *zap.Logger
+	guard            *auth.Guard
+	secure           bool
+	opensipsDatabase string
+}
+
+func New(db *gorm.DB, log *zap.Logger, cfg config.Config) http.Handler {
+	s := server{db: db, log: log, guard: auth.NewGuard(), secure: cfg.Admin.SecureCookie}
+	return s.router(cfg)
+}
+
+func (s server) router(cfg config.Config) http.Handler {
+	s.opensipsDatabase = cfg.Database.OpenSIPSName
+	r := gin.New()
+	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	if err := r.SetTrustedProxies(cfg.Admin.TrustedProxies); err != nil {
+		panic("管理端代理地址无效")
+	}
+	r.Use(func(c *gin.Context) {
+		start := time.Now()
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
+		c.Header("Cache-Control", "no-store")
+		c.Next()
+		s.log.Info("HTTP", zap.String("method", c.Request.Method), zap.String("route", c.FullPath()), zap.Int("status", c.Writer.Status()), zap.Duration("elapsed", time.Since(start)))
+	}, gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, _ any) {
+		s.log.Error("请求处理异常", zap.String("route", c.FullPath()))
+		c.AbortWithStatus(500)
+	}))
+	// 仅供同机 OpenSIPS 在 Digest 通过后查询，不返回账户或凭据。
+	r.GET("/internal/register/:domain/:number", func(c *gin.Context) {
+		if !isDirectLoopback(c.Request) {
+			c.Status(http.StatusForbidden)
+			return
+		}
+		ok, err := opensips.RegistrationAllowed(s.db.WithContext(c.Request.Context()), c.Param("number"), c.Param("domain"))
+		if err != nil {
+			c.Status(503)
+			return
+		}
+		if !ok {
+			c.Status(403)
+			return
+		}
+		c.String(200, "ok")
+	})
+	g := r.Group("/api", func(c *gin.Context) {
+		if c.Request.Method != "GET" && c.GetHeader("X-OpenVOS") != "1" {
+			c.AbortWithStatusJSON(403, gin.H{"error": "请求来源无效"})
+		}
+	})
+	g.GET("/auth/captcha", s.limit(true), s.captcha)
+	g.POST("/auth/login", s.limit(false), s.login)
+	g.POST("/auth/logout", s.logout)
+	g.GET("/auth/session", s.requireSession(true), s.sessionInfo)
+	g.POST("/auth/password", s.requireSession(true), s.limit(false), s.changePassword)
+	g.Use(s.requireSession(false))
+	g.GET("/access", s.snapshot)
+	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))
+	g.POST("/extensions", s.create(func() creator {
+		return &telephony.NewExtension{OpenSIPSDatabase: s.opensipsDatabase}
+	}))
+	g.POST("/trunks", s.create(func() creator { return &telephony.Trunk{} }))
+	g.POST("/inbound", s.create(func() creator { return &telephony.InboundRoute{} }))
+	g.POST("/outbound", s.create(func() creator { return &telephony.OutboundRoute{} }))
+	g.PATCH("/:resource/:id", s.switchState)
+	g.POST("/preview", s.preview)
+
+	r.NoRoute(func(c *gin.Context) {
+		if webui.Files == nil || c.Request.Method != "GET" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.Status(404)
+			return
+		}
+		http.FileServer(http.FS(webui.Files)).ServeHTTP(c.Writer, c.Request)
+	})
+	return http.NewCrossOriginProtection().Handler(r)
+}

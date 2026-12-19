@@ -1,0 +1,130 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/go-sql-driver/mysql"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"openvos/internal/telephony"
+	"openvos/internal/validation"
+)
+
+func decode(c *gin.Context, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8192))
+	dec.DisallowUnknownFields()
+	if c.ContentType() != "application/json" || dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
+		c.JSON(400, gin.H{"error": "请检查输入字段和数据格式"})
+		return false
+	}
+	return true
+}
+
+func (s server) failure(c *gin.Context, err error) {
+	var input validation.Error
+	var sql *mysql.MySQLError
+	if errors.As(err, &input) {
+		c.JSON(400, gin.H{"error": input.Error()})
+		return
+	}
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(404, gin.H{"error": "未找到记录或没有可用路由"})
+		return
+	}
+	if errors.As(err, &sql) {
+		switch sql.Number {
+		case 1062:
+			c.JSON(409, gin.H{"error": "记录冲突，请检查编码、号码、来源或路由优先级"})
+			return
+		case 1452, 4025:
+			c.JSON(400, gin.H{"error": "请检查账户归属、目标和字段约束"})
+			return
+		}
+		s.log.Error("数据库返回错误", zap.Uint16("code", sql.Number))
+	} else {
+		s.log.Error("数据库访问失败", zap.String("route", c.FullPath()))
+	}
+	c.JSON(500, gin.H{"error": "数据库访问失败，请检查服务及授权"})
+}
+
+type creator interface{ Create(*gorm.DB) error }
+
+func (s server) create(newItem func() creator) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		item := newItem()
+		if !decode(c, item) {
+			return
+		}
+		if err := item.Create(s.db.WithContext(c.Request.Context())); err != nil {
+			s.failure(c, err)
+			return
+		}
+		c.Status(201)
+	}
+}
+
+var resources = map[string]string{
+	"accounts": "accounts", "extensions": "extensions", "trunks": "trunks",
+	"inbound": "inbound_routes", "outbound": "outbound_routes",
+}
+
+func (s server) switchState(c *gin.Context) {
+	table := resources[c.Param("resource")]
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if table == "" || err != nil || id == 0 {
+		c.Status(404)
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+		Receive *bool `json:"allowReceive"`
+		Send    *bool `json:"allowSend"`
+	}
+	if !decode(c, &req) {
+		return
+	}
+	fields := map[string]any{}
+	if table == "trunks" && req.Enabled == nil {
+		if req.Receive != nil {
+			fields["allow_receive"] = *req.Receive
+		}
+		if req.Send != nil {
+			fields["allow_send"] = *req.Send
+		}
+	} else if table != "trunks" && req.Enabled != nil && req.Receive == nil && req.Send == nil {
+		fields["enabled"] = *req.Enabled
+	}
+	if len(fields) == 0 {
+		c.JSON(400, gin.H{"error": "请指定有效的启停状态"})
+		return
+	}
+	result := s.db.WithContext(c.Request.Context()).Table(table).Where("id=?", id).Updates(fields)
+	if result.Error != nil {
+		s.failure(c, result.Error)
+		return
+	}
+	if result.RowsAffected == 0 {
+		s.failure(c, gorm.ErrRecordNotFound)
+		return
+	}
+	c.Status(204)
+}
+
+func (s server) preview(c *gin.Context) {
+	var p telephony.Preview
+	if !decode(c, &p) {
+		return
+	}
+	result, err := p.Lookup(s.db.WithContext(c.Request.Context()))
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(200, result)
+}

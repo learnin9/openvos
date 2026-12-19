@@ -6,18 +6,25 @@
 
 仅使用 OpenSIPS 4.x。当前以 4.0.x 稳定版为基线，配置、模块、管理接口（MI）和原生 SQL 脚本须与目标版本匹配。
 
-Go 和前端仍在设计阶段，已有 SIP 和媒体回环测试。请先阅读 [README](README.md) 和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
+请先阅读 [README](README.md)、[管理端开发与注册联调](docs/management.md)和[首版技术评估](docs/technical-assessment.md)，区分设计方案与已验证的行为。
+
+## 业务库升级约定（长期执行）
+
+- **每次启动 Go 程序时，在对外提供服务前使用 GORM 检查并升级 `openvos` 业务库。** 新增表和字段时同步维护 Go 模型并在 `backend/internal/schema/` 注册，使用 `AutoMigrate` 或 `Migrator` 自动补齐缺失结构。需要的初始数据由 Go 幂等写入。
+- 日常版本升级不新增要求用户手动执行的编号 SQL 文件，不把逐版导入 SQL 作为升级步骤。现有 `database/openvos/001_access.sql` 只用于首次部署的基础结构。
+- 重复启动必须保留业务数据、已有配置和已修改的密码。迁移失败时停止启动并给出可排查的错误。验证新装、已有库补字段、重复启动三个场景。
+- **只迁移 `openvos`。** `opensips` 原生库的表结构和版本由目标 OpenSIPS 4.x 官方 SQL 管理，禁止用 GORM 迁移原生表。
 
 ## 模块与目录
 
 - Go 程序入口规划在 `backend/cmd/openvos/`。`backend/internal/` 下的 `api` 处理 HTTP 请求，`account`、`telephony` 和 `billing` 分别处理账户、路由和计费规则。
 - Next.js 页面、共享组件和工具分别放在 `frontend/src/` 下的 `app/`、`components/` 和 `lib/`。公共资源放在 `frontend/public/`。
 - SIP 路由脚本放在 `opensips/routes/`，Go 集成代码放在 `backend/internal/opensips/`，媒体服务配置放在 `rtpengine/`。
-- `database/opensips/` 对应 OpenSIPS 原生表，禁止用 GORM 自动迁移。业务库迁移脚本放在 `database/openvos/`。
+- `database/opensips/` 维护 OpenSIPS 原生表的应用授权。业务库升级遵守上面的 GORM 约定。
 
 ## 构建与本地检查
 
-目前没有 `go.mod`、`package.json` 或应用启动脚本。按发布方案，Next.js 静态导出到 `frontend/out/`，再复制到 `backend/internal/webui/dist/` 供 Go 嵌入。两个产物目录都不要提交。
+前端使用 pnpm 和 `frontend/pnpm-lock.yaml`。在 `frontend/` 运行 `pnpm run build`，Next.js 静态导出到 `frontend/out/` 并复制到 `backend/internal/webui/dist/` 供 Go 嵌入。Windows 可以运行根目录的 `install.bat` 完成整个构建。两个前端产物目录都不要提交。
 
 - 提交前在仓库根目录运行 `git diff --check` 检查未暂存改动，用 `git diff --cached --check` 检查已暂存改动中的空白错误。
 - 先用 `opensips -V` 确认并记录 4.x 版本，再用 `opensips -C -f "/path/to/opensips.cfg"` 检查配置。请替换为本地入口文件路径。

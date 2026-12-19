@@ -61,7 +61,7 @@ expect_error 1142 "${app[@]}" -e "UPDATE opensips.location SET q=0"
 expect_error 1143 "${app[@]}" -e "SELECT ha1 FROM opensips.subscriber"
 expect_error 1142 "${sip[@]}" -e "SELECT * FROM openvos.accounts"
 expect_error 1142 "${sip[@]}" -e "UPDATE opensips.subscriber SET domain='other.test'"
-expect_error 1142 "${app[@]}" -e "CREATE TABLE openvos.extra(id INT)"
+expect_error 1142 "${app[@]}" -e "CREATE TABLE opensips.extra(id INT)"
 "${sip[@]}" -e "INSERT INTO opensips.acc (callid,time) VALUES ('test',NOW())"
 [[ $("${app[@]}" -e "SELECT COUNT(*) FROM opensips.acc WHERE callid='test'") == 1 ]]
 bash /database/init.sh ensure

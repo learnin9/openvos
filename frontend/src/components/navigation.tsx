@@ -1,0 +1,28 @@
+import { AudioLines, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X } from "lucide-react";
+import { Section, titles } from "../lib/access";
+
+const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing };
+
+export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
+  return <>
+    {open && <button className="shade" aria-label="关闭菜单" onClick={close} />}
+    <aside className={open ? "open" : ""}>
+      <div className="brand"><span><AudioLines /></span>OpenVOS
+        <button aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
+      </div>
+      <nav aria-label="业务导航">
+        {(Object.keys(icons) as Section[]).map(key => {
+          const Icon = icons[key];
+          return <div key={key}>
+            {key === "accounts" && <h2>接入管理</h2>}
+            {key === "inbound" && <h2>路由管理</h2>}
+            <a href={"#" + key} aria-current={key === section ? "page" : undefined} onClick={close}>
+              <Icon size={18} />{titles[key]}{key === "inbound" || key === "outbound" ? "" : "管理"}
+            </a>
+          </div>;
+        })}
+      </nav>
+      <div className="node"><Server size={18} /> 单机管理端</div>
+    </aside>
+  </>;
+}

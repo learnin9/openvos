@@ -5,7 +5,14 @@ cd "$(dirname "$0")"
 export LC_ALL=C
 
 fail() { echo "$*" >&2; exit 1; }
-usage() { echo "用法：bash install.sh [--check | --install [--userspace]]"; }
+kernel_notice() {
+    echo "新装 RTPengine 内核转发前，请先执行 apt update && apt upgrade，确认内核升级完成后执行 reboot。"
+    echo "重新登录后用 uname -r 确认已运行新内核，再安装服务，减少头文件不匹配导致的 DKMS 编译失败。"
+}
+usage() {
+    echo "用法：bash install.sh [--check | --install [--userspace]]"
+    kernel_notice
+}
 mode=${1:---check}
 case "$mode" in
     -h|--help) usage; exit 0 ;;
@@ -50,6 +57,9 @@ elif [[ ${2:-} == --userspace ]]; then media=userspace
 fi
 echo "Debian 13 amd64，内核 $(uname -r)"
 echo "OpenSIPS ${sip:-待安装}，RTPengine ${rtp:-待安装}（$media），MariaDB ${db:-待安装}"
+if [[ $media == kernel ]]; then
+    kernel_notice
+fi
 if [[ $mode == --check ]]; then
     for service in opensips rtpengine-daemon mariadb; do
         echo "$service $(systemctl is-active "$service" || true)"
@@ -136,3 +146,6 @@ if [[ $media == kernel ]]; then
     rtpengine --config-file=/etc/rtpengine/rtpengine.conf --nftables-status
 fi
 echo "基础服务和数据库检查完成。新装 SIP 仅供回环联调，业务鉴权与路由尚未接入。"
+if [[ $media == kernel ]]; then
+    echo "验收后建议按 README.md 关闭内核自动升级，定期手动安装内核安全补丁并验证 RTPengine 内核转发。"
+fi

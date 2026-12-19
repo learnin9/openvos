@@ -4,9 +4,37 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 
 **[Debian 13 安装与配置](./docs/debian13.md)** · [排查 RTPengine 内核转发](./docs/debian13.md#4-排查内核转发) · [隔离回环测试](./docs/debian13.md#5-隔离回环测试)
 
+## 开发管理端
+
+**管理端默认监听 `:8080`。** 首次通过网页登录使用 `admin` / `openvos`，完成改密后进入管理端。同一 IP 连续 5 次账号或密码错误将被封禁 24 小时。[登录与访问控制](./docs/management.md#登录与访问控制)
+
+每次启动时 Go 使用 GORM 自动检查和升级 `openvos` 业务库，保留已有数据和管理员密码。旧版部署首次升级请先看[业务库自动升级](./docs/database.md#业务库自动升级)，后续升级无需手动导入增量 SQL。
+
+[管理端开发与注册联调](./docs/management.md)介绍构建、TOML 配置和隔离测试。首批界面支持账户、话机、中继、呼入和呼出规则的新增、查询与启停，以及呼出匹配预览。独立注册模板可验证 OpenSIPS 4.0.x 的 Digest 注册和在线状态。中继和路由尚未发布到信令节点，付费模式暂不触发扣费。
+
 ## 安装基础服务
 
-在 Debian 13 amd64 主机的仓库根目录以 root 执行。先只读检查，再安装 OpenSIPS 4.0.x、RTPengine 和 MariaDB 11.8，并自动导入双库 SQL。
+### 安装前先升级并重启
+
+在 Debian 13 amd64 新主机上以 root 执行。**默认使用 RTPengine 内核转发，请先完成系统和内核升级，重启进入新内核后再运行安装脚本。** 脚本按当前运行的内核安装头文件，供 DKMS 编译 `xt_RTPENGINE`。这样能显著减少旧内核头文件已下架或版本不匹配导致的编译失败。
+
+```sh
+apt update && apt upgrade
+```
+
+确认升级成功且内核包没有被保留后，执行 `reboot`。重新登录后核对运行中的内核、已安装的内核镜像和对应的头文件包。
+
+```sh
+uname -r
+ls /boot/vmlinuz-*
+apt-cache policy "linux-headers-$(uname -r)"
+```
+
+确认 `uname -r` 与本次升级的 `vmlinuz-` 后缀一致，且头文件包有候选版本。若仍在运行旧内核，先检查引导项并重启进入新内核。
+
+### 检查并安装服务
+
+回到仓库根目录，先只读检查，再安装 OpenSIPS 4.0.x、RTPengine 和 MariaDB 11.8，并自动导入双库 SQL。
 
 ```sh
 bash install.sh --check
@@ -15,7 +43,19 @@ bash install.sh --install
 
 首次初始化双库时，按中文提示输入两次 MariaDB root 新密码，输入不回显。确认一致后脚本会替换原密码，用新密码登录并导入 SQL。已完成的部署重跑时保留密码。请使用交互式终端，远程执行时分配终端（如 `ssh -t`）。
 
-已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。Go 管理端、前端及计费仍处于设计阶段。
+已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。基础服务安装脚本不部署管理端，也不切换到独立注册模板。
+
+### 安装后建议关闭内核自动升级
+
+启用内核转发且使用 `unattended-upgrades` 的主机，建议安装验收后以 root 执行以下命令，让自动更新跳过内核镜像和头文件，避免重启后新内核缺少可用的 RTPengine 模块。其他软件仍按原策略自动更新。
+
+```sh
+printf '%s\n' 'Unattended-Upgrade::Package-Blacklist { "^linux-image-"; "^linux-headers-"; };' \
+  > /etc/apt/apt.conf.d/52openvos-kernel
+apt-config dump | grep 'Unattended-Upgrade::Package-Blacklist'
+```
+
+确认输出包含上述两条规则。**内核安全补丁也需手动安装。** 请定期在维护窗口升级内核和配套头文件，用 `dkms status` 确认新内核对应的 RTPengine 模块已安装，再重启并[验证内核转发](./docs/debian13.md#4-排查内核转发)。要恢复原自动更新策略，移除上述配置文件即可。
 
 ## 推荐运行环境
 
@@ -49,15 +89,30 @@ OpenVOS3000/
 ├── database/
 │   ├── init.sh               新装检查、官方 SQL 导入、业务迁移和账号初始化
 │   ├── opensips/             OpenSIPS 原生表访问授权
-│   └── openvos/              业务库迁移脚本
+│   └── openvos/              新装业务库基础结构
 └── docs/                     技术评估和演练记录
 ```
 
-顶层 `opensips/` 和 `rtpengine/` 存放本项目维护的服务配置与脚本。`backend/internal/opensips/` 只放 Go 与 OpenSIPS 交互的代码。按设计，Gin 负责接口，业务包处理规则，GORM 访问数据库，Zap 记录日志。
+顶层 `opensips/` 和 `rtpengine/` 存放本项目维护的服务配置与脚本。`backend/internal/opensips/` 只放 Go 与 OpenSIPS 交互的代码。Gin 负责接口，业务包处理规则，GORM 访问 MariaDB，Zap 记录日志，Lumberjack 轮转日志，TOML 提供运行配置。
 
 ## 管理端单二进制发布
 
-前后端源码分开维护。发布时将管理界面、Go API 和计费逻辑打包为一个 `openvos` 可执行文件。OpenSIPS、RTPengine 和数据库仍独立运行。
+前后端源码分开维护。发布时将管理界面和 Go API 打包为一个 `openvos` 可执行文件。OpenSIPS、RTPengine 和数据库仍独立运行。
+
+在 Windows x64 的仓库根目录执行 `install.bat`，产物为 Debian 13 amd64 的 `backend/openvos`。执行 `install.bat windows` 可生成本机开发用的 `backend/openvos.exe`。两种产物均使用 UPX 压缩并通过 `upx -t` 校验。
+
+脚本检查 Go 1.25+、Node.js 22.13+ 和前端锁定的 pnpm 10.32.1。缺失或版本不符合时，使用 Windows 的 `curl.exe` 和 `tar.exe` 下载并校验安装包，解压到 `.local/toolchains/`。Go 优先使用阿里云镜像，失败时切换到 Go 中文下载站。Node.js、pnpm 及前端依赖使用 npmmirror，Go 模块默认优先使用 goproxy.cn。后续构建可复用工具，工具路径只在本次构建进程生效。
+
+构建时优先使用 PATH 中的 UPX 5.2.0 或更新版本。需要补齐时，脚本会从 UPX 官方发布下载 Windows 压缩包，通过 SHA-256 校验后放入项目的工具目录。
+
+在 Debian 上预先准备构建工具和 UPX，然后在仓库根目录构建。
+
+```sh
+(cd frontend && pnpm install --frozen-lockfile && pnpm run build)
+(cd backend && go build -tags web -o openvos ./cmd/openvos)
+upx --best --lzma backend/openvos
+upx -t backend/openvos
+```
 
 ```text
 frontend/ → Next.js 静态导出 → frontend/out/
@@ -66,10 +121,10 @@ backend/internal/webui/dist/ → go:embed → Go 编译 → openvos
 ```
 
 1. Next.js 使用 `output: 'export'`。页面通过同源 `/api/` 读取实时数据。账户、话单等动态详情使用静态页面加查询参数，避免依赖请求时的服务端渲染或构建时枚举业务 ID。
-2. 构建时把完整导出结果同步到 Go 包内的 `dist/`。Go 的嵌入路径不能通过 `..` 引用同级前端工程。计划使用 `//go:embed all:dist` 保留 `_next/` 资源。两个产物目录均由构建生成，不提交到仓库。
+2. 构建时把完整导出结果复制到 Go 包内的 `dist/`，通过 `//go:embed all:dist` 保留 `_next/` 资源。两个目录都由构建生成，不提交到仓库。
 3. Gin 从嵌入文件系统提供页面与资源。页面刷新应解析到对应的静态 HTML，未知 API 返回 API 错误。部署后无需 Node.js 或独立前端目录。OpenSIPS 调用的内部授权接口仅对受信服务开放。
 
-后续验收时，将可执行文件单独放到空目录，验证首页、子页面刷新、`/_next/` 资源、API 响应及错误路径。配置文件和数据库凭据从运行环境提供，不嵌入前端。
+首次在部署目录运行 `./openvos` 时，程序会在当前目录生成缺失的 `openvos.toml` 并退出。填写 `[database]` 的 `password` 后再次运行。可以用 `-config` 指定其他路径。配置模板随二进制内置，真实凭据不嵌入前端。[配置示例](./backend/internal/config/openvos.example.toml)
 
 ## 数据库与配置边界
 
