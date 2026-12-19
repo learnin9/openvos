@@ -88,17 +88,17 @@ def sdp(port):
             f"t=0 0\r\nm=audio {port} RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\n")
 
 
-def send(sock, headers, body=""):
+def send(sock, headers, body="", destination=PROXY):
     if body:
         headers.append("Content-Type: application/sdp")
     headers.append(f"Content-Length: {len(body)}")
-    sock.sendto(("\r\n".join(headers) + "\r\n\r\n" + body).encode(), PROXY)
+    sock.sendto(("\r\n".join(headers) + "\r\n\r\n" + body).encode(), destination)
 
 
 def request(sock, method, seq, uri=PHONE, route="", body="", expires=300, call=CALL,
             branch=None, tagged=False):
-    port = sock.getsockname()[1]
-    caller = PHONE if method == "REGISTER" else f"sip:pbx@{IP}:{port}"
+    address, port = sock.getsockname()
+    caller = PHONE if method == "REGISTER" else f"sip:pbx@{address}:{port}"
     headers = [
         f"{method} {uri} SIP/2.0",
         f"Via: SIP/2.0/UDP {IP}:{port};branch=z9hG4bK{branch or uuid4().hex}",

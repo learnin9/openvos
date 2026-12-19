@@ -241,10 +241,30 @@ def check_inbound_calls(phone, account_id, seq):
             to_caller, to_callee = relay_port(invite), relay_port(reply)
             media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
             media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
-            request(carrier, "BYE", 2, contact, record_route, call=call)
-            bye = receive(target, f"BYE {contact} SIP/2.0")
-            respond(target, bye)
-            receive(carrier, "SIP/2.0 200")
+            if target is phone:
+                # 被叫依据收到的 Record-Route 决定 BYE 发往哪里。
+                route = re.search(r"^Record-Route: (.+)\r$", invite, re.M)[1]
+                route_host = re.fullmatch(r"<sip:127\.0\.0\.1(?::(\d+))?;.*>", route)
+                assert route_host, route
+                destination = ("127.0.0.1", int(route_host[1] or 5060))
+                caller_contact = re.search(r"^Contact: <([^>]+)>", invite, re.M)[1]
+                caller = re.search(r"^From: (.+)\r$", invite, re.M)[1]
+                callee = next(line[4:] for line in reply_headers if line.startswith("To: "))
+                address, port = phone.getsockname()
+                send(phone, [
+                    f"BYE {caller_contact} SIP/2.0",
+                    f"Via: SIP/2.0/UDP {address}:{port};branch=z9hG4bK{uuid4().hex};rport",
+                    f"From: {callee}", f"To: {caller}", f"Call-ID: {call}",
+                    "CSeq: 1 BYE", "Max-Forwards: 70", f"Route: {route}",
+                ], destination=destination)
+                bye = receive(carrier, f"BYE {caller_contact} SIP/2.0")
+                respond(carrier, bye)
+                receive(phone, "SIP/2.0 200")
+            else:
+                request(carrier, "BYE", 2, contact, record_route, call=call)
+                bye = receive(target, f"BYE {contact} SIP/2.0")
+                respond(target, bye)
+                receive(carrier, "SIP/2.0 200")
             assert not ng("list")["calls"], "挂断后 RTPengine 会话未释放"
 
         did_uri = "sip:010123@127.0.0.1"

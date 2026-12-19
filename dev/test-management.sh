@@ -36,7 +36,7 @@ SQL
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
 mkdir -p /tmp/openvos-sip/routes
 cp /templates/opensips.cfg /tmp/openvos-sip/
-sed 's/0\.0\.0\.0:5060/127.0.0.1:5060/' /templates/node.cfg >/tmp/openvos-sip/node.cfg
+sed '/^socket=/s/$/ as 127.0.0.1:5060/' /templates/node.cfg >/tmp/openvos-sip/node.cfg
 cp /templates/modules.cfg /tmp/openvos-sip/
 printf '\nxlog_level=3\n' >>/tmp/openvos-sip/node.cfg
 cp /templates/routes/{main,registration,inbound}.cfg /tmp/openvos-sip/routes/

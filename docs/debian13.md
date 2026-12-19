@@ -107,6 +107,8 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 
 找不到可用呼入规则时返回 `404`，规则命中但分机离线时返回 `480`。当前呼入仅接收带 SDP 的初始 INVITE，支持接听、取消和挂断。呼出送话、会话内媒体重新协商和计费仍待接入。
 
+被叫挂断时，话机按收到的 INVITE 中的 `Record-Route` 发送 BYE。公网话机若收到 `0.0.0.0` 或不可达的内网地址，在 `node.cfg` 的相应监听行用 `as` 指定公网 SIP 地址和映射端口，例如 `socket=udp:0.0.0.0:5060 as 203.0.113.10:5060`。检查配置并重启后，重新发起一通电话，核对转发给话机的 INVITE 中的 `Record-Route` 及被叫 BYE 的实际目的地址。
+
 ## 1. 安装 OpenSIPS 4.0
 
 确认 `VERSION_CODENAME=trixie`。使用 OpenSIPS 官方稳定仓库，签名密钥只对这个源生效。
