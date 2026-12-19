@@ -1,13 +1,13 @@
-import { AudioLines, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet } from "lucide-react";
+import { Activity, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet, Building2 } from "lucide-react";
 import { Section, sectionTitle } from "../lib/access";
 
-const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, rates: Tags, calls: History, recharges: Wallet };
+const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, settings: Settings };
 
 export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
   return <>
     {open && <button className="shade" aria-label="关闭菜单" onClick={close} />}
     <aside className={open ? "open" : ""}>
-      <div className="brand"><span><AudioLines /></span>OpenVOS
+      <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="44" height="44" />OpenVOS
         <button aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
       </div>
       <nav aria-label="业务导航">
@@ -17,6 +17,7 @@ export function Navigation({ section, open, close }: { section: Section; open: b
             {key === "accounts" && <h2>接入管理</h2>}
             {key === "inbound" && <h2>路由管理</h2>}
             {key === "rates" && <h2>计费管理</h2>}
+            {key === "callMonitor" && <h2>系统运维</h2>}
             <a href={"#" + key} aria-current={key === section ? "page" : undefined} onClick={close}>
               <Icon size={18} />{sectionTitle(key)}
             </a>

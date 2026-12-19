@@ -16,6 +16,7 @@ import (
 	"openvos/internal/api"
 	"openvos/internal/config"
 	"openvos/internal/schema"
+	"openvos/internal/telephony"
 )
 
 func main() {
@@ -51,16 +52,26 @@ func run(path string, reset bool) error {
 		return fmt.Errorf("业务库启动检查失败，请核对部署权限及 docs/database.md，%w", err)
 	}
 	gin.SetMode(gin.ReleaseMode)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	handler, closeHandler := api.New(ctx, db, log, cfg)
+	archiveDone := make(chan struct{})
+	go func() {
+		defer close(archiveDone)
+		telephony.RunCallArchive(ctx, db, log)
+	}()
+	defer func() {
+		stop()
+		closeHandler()
+		<-archiveDone
+	}()
 	srv := &http.Server{
 		Addr:              cfg.AdminAddress(),
-		Handler:           api.New(db, log, cfg),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
 	log.Info("管理端启动", zap.String("addr", srv.Addr))

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,6 +17,11 @@ import (
 )
 
 type Config struct {
+	NotificationKeyFile string `toml:"-"`
+	Monitor             struct {
+		OpenSIPSSocket string `toml:"opensips_socket"`
+		RTPengineNG    string `toml:"rtpengine_ng"`
+	}
 	Admin struct {
 		ListenHost     string `toml:"listen_host"`
 		Port           uint16
@@ -51,6 +57,9 @@ func (c Config) AdminAddress() string {
 
 func Load(path string) (Config, error) {
 	var c Config
+	c.NotificationKeyFile = filepath.Join(filepath.Dir(path), "openvos-notify.key")
+	c.Monitor.OpenSIPSSocket = "/run/opensips/openvos-mi.sock"
+	c.Monitor.RTPengineNG = "127.0.0.1:2223"
 	c.Database.Name = "openvos"
 	c.Database.OpenSIPSName = "opensips"
 	c.Database.MaxOpenConns = 24
@@ -65,6 +74,13 @@ func Load(path string) (Config, error) {
 	}
 	if c.Admin.Port == 0 {
 		return c, errors.New("请配置管理端口")
+	}
+	if !filepath.IsAbs(c.Monitor.OpenSIPSSocket) && !strings.HasPrefix(c.Monitor.OpenSIPSSocket, "/") {
+		return c, errors.New("[monitor] 的 opensips_socket 须为 Unix 套接字绝对路径")
+	}
+	media, err := netip.ParseAddrPort(c.Monitor.RTPengineNG)
+	if err != nil || !media.Addr().Unmap().IsLoopback() || media.Port() == 0 {
+		return c, errors.New("[monitor] 的 rtpengine_ng 须为回环 IP 和端口")
 	}
 	if c.Admin.ListenHost != "" {
 		if _, err := netip.ParseAddr(c.Admin.ListenHost); err != nil {

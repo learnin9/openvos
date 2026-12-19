@@ -29,18 +29,28 @@ func (b *Binding) Update(db *gorm.DB, id uint64) error {
 	}
 	var groupID *uint64
 	if !b.Clear {
-		var n int64
-		if err := db.Model(&RateGroup{}).Where("id=? AND kind=?", b.GroupID, kind).Count(&n).Error; err != nil {
+		groupID = &b.GroupID
+		if err := checkRateGroup(db, groupID, kind); err != nil {
 			return err
 		}
-		if n == 0 {
-			return validation.Error("费率组不存在或类型不匹配")
-		}
-		groupID = &b.GroupID
 	}
 	query := db.Table(table).Where("id=?", id)
 	if table == "trunks" {
 		query = query.Where("kind=?", b.Target)
 	}
 	return updated(query.Update("rate_group_id", groupID))
+}
+
+func checkRateGroup(db *gorm.DB, id *uint64, kind string) error {
+	if id == nil {
+		return nil
+	}
+	var n int64
+	if err := db.Model(&RateGroup{}).Where("id=? AND kind=?", *id, kind).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return validation.Error("费率组不存在或类型不匹配")
+	}
+	return nil
 }

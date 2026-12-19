@@ -1,40 +1,157 @@
 package telephony
 
 import (
+	"errors"
+	"math"
+	"net/netip"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"openvos/internal/billing"
 )
 
 // CallRecord 保存呼叫请求和同机信令事件。未收到的事件保留空时间。
 type CallRecord struct {
-	ID         uint64     `json:"id,string"`
-	CreatedAt  time.Time  `json:"createdAt" gorm:"not null"`
-	Direction  string     `json:"direction" gorm:"size:8;not null;index"`
-	Account    string     `json:"account" gorm:"size:64;not null"`
-	Carrier    string     `json:"carrier" gorm:"size:32;not null"`
-	Caller     string     `json:"caller" gorm:"size:128;not null"`
-	Called     string     `json:"called" gorm:"size:64;not null"`
-	Target     string     `json:"target" gorm:"size:160;not null"`
-	CallID     string     `json:"callId" gorm:"size:255;not null"`
-	AnsweredAt *time.Time `json:"answeredAt"`
-	EndedAt    *time.Time `json:"endedAt"`
-	EndedBy    string     `json:"endedBy" gorm:"size:12;not null;default:''"`
-	SIPCode    uint16     `json:"sipCode" gorm:"column:sip_code;not null;default:0"`
+	ID                   uint64             `json:"id,string"`
+	CreatedAt            time.Time          `json:"createdAt" gorm:"not null;index;index:call_carrier_period,priority:2;index:call_customer_period,priority:2;index:call_caller_period,priority:2;index:call_called_period,priority:2;index:call_trunk_ip_period,priority:2;index:call_connected_period,priority:2"`
+	Direction            string             `json:"direction" gorm:"size:8;not null;index"`
+	Account              string             `json:"account" gorm:"size:64;not null"`
+	AccountID            *uint64            `json:"accountId,string" gorm:"index:call_customer_period,priority:1"`
+	Carrier              string             `json:"carrier" gorm:"size:32;not null"`
+	TrunkIP              *string            `json:"trunkIp,omitempty" gorm:"type:inet6;index:call_trunk_ip_period,priority:1"`
+	CarrierAccountID     *uint64            `json:"carrierAccountId,string" gorm:"index:call_carrier_period,priority:1"`
+	CarrierAccountName   string             `json:"carrierAccountName,omitempty" gorm:"size:64;not null;default:''"`
+	CarrierAccountNumber string             `json:"carrierAccountNumber,omitempty" gorm:"size:64;not null;default:''"`
+	Caller               string             `json:"caller" gorm:"size:128;not null;index:call_caller_period,priority:1"`
+	Called               string             `json:"called" gorm:"size:64;not null;index:call_called_period,priority:1"`
+	SentCalled           string             `json:"sentCalled,omitempty" gorm:"size:64;not null;default:''"`
+	Target               string             `json:"target" gorm:"size:160;not null"`
+	CallID               string             `json:"callId" gorm:"size:255;not null"`
+	AnsweredAt           *time.Time         `json:"answeredAt"`
+	EndedAt              *time.Time         `json:"endedAt"`
+	ConnectedSeconds     *int64             `json:"-" gorm:"->;type:bigint GENERATED ALWAYS AS (CASE WHEN ended_at >= answered_at THEN TIMESTAMPDIFF(SECOND, answered_at, ended_at) END) PERSISTENT;index:call_connected_period,priority:1"`
+	EndedBy              string             `json:"endedBy" gorm:"size:12;not null;default:''"`
+	SIPCode              uint16             `json:"sipCode" gorm:"column:sip_code;not null;default:0"`
+	RateSnapshot         *billing.RatePair  `json:"-" gorm:"type:longtext;serializer:json"`
+	PricingIssue         string             `json:"pricingIssue,omitempty" gorm:"size:255;not null;default:''"`
+	RatedAt              *time.Time         `json:"ratedAt,omitempty"`
+	Charges              *CallCharges       `json:"charges,omitempty" gorm:"embedded;embeddedPrefix:charge_"`
+	Debit                *billing.CallDebit `json:"debit,omitempty" gorm:"foreignKey:CallRecordID;references:ID;-:migration"`
 }
 
-// RecordEvent 按平台记录 ID 和原始 Call-ID 同时匹配。重传不覆盖首次时间，
-// 异步 BYE 先到时仍允许补齐应答，已失败的请求不能再变为接通。
+type CallCharges struct {
+	SaleSeconds int64         `json:"saleSeconds"`
+	CostSeconds int64         `json:"costSeconds"`
+	Sale        billing.Money `json:"sale"`
+	Cost        billing.Money `json:"cost"`
+	Profit      billing.Money `json:"profit"`
+}
+
+func (r *CallRecord) AfterFind(*gorm.DB) error {
+	if r.RatedAt == nil {
+		r.Charges = nil
+	}
+	if r.TrunkIP != nil {
+		if addr, err := netip.ParseAddr(*r.TrunkIP); err == nil {
+			*r.TrunkIP = addr.Unmap().String()
+		}
+	}
+	return nil
+}
+
+// RecordEvent 以记录 ID 和 Call-ID 关联信令，在同一事务保存事件、话单金额和余额扣费。
+// 已处理的事件不会覆盖时间，收到迟到的应答后可为先到达的 BYE 补齐核算。
 func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy string, at time.Time) error {
-	query := db.Model(&CallRecord{}).Where("id=? AND BINARY call_id=?", id, callID)
-	if code >= 200 && code < 300 {
-		return query.Where("answered_at IS NULL AND sip_code=0").
-			Updates(map[string]any{"answered_at": at, "sip_code": code}).Error
+	at = at.Truncate(time.Millisecond)
+	return db.Transaction(func(tx *gorm.DB) error {
+		var call CallRecord
+		table := "call_records"
+		fetch := func(table string) error {
+			return tx.Table(table).Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("id=? AND BINARY call_id=?", id, callID).Take(&call).Error
+		}
+		err := fetch(table)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			var location CallArchiveLocation
+			err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&location, id).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			table, err = CallMonthTable(location.Month)
+			if err != nil {
+				return err
+			}
+			err = fetch(table)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+		}
+		if err != nil {
+			return err
+		}
+
+		fields := make(map[string]any)
+		if code >= 200 && code < 300 {
+			if call.AnsweredAt != nil || call.SIPCode != 0 {
+				return nil
+			}
+			call.AnsweredAt = &at
+			fields["answered_at"], fields["sip_code"] = at, code
+		} else {
+			if call.EndedAt != nil || (code >= 300 && call.AnsweredAt != nil) {
+				return nil
+			}
+			call.EndedAt, call.EndedBy = &at, endedBy
+			fields["ended_at"], fields["ended_by"] = at, endedBy
+			if code >= 300 {
+				fields["sip_code"] = code
+			}
+		}
+		if call.Direction == "outbound" && call.EndedAt != nil && call.RatedAt == nil {
+			ratedAt := time.Now().UTC()
+			charges := call.rateCall(fields)
+			if charges != nil {
+				if charges.Sale > 0 && call.AccountID != nil {
+					if err := billing.DebitCall(tx, call.ID, *call.AccountID, charges.Sale, ratedAt); err != nil {
+						return err
+					}
+				}
+				fields["rated_at"] = ratedAt
+			}
+		}
+		return tx.Table(table).Model(&call).Updates(fields).Error
+	})
+}
+
+func (r CallRecord) rateCall(fields map[string]any) *CallCharges {
+	var charges CallCharges
+	if r.EndedBy != "failed" && r.EndedBy != "cancelled" {
+		if r.AnsweredAt == nil {
+			return nil
+		}
+		if r.RateSnapshot == nil {
+			if r.PricingIssue == "" {
+				fields["pricing_issue"] = "这通呼叫缺少发起时的费率"
+			}
+			return nil
+		}
+		ms := r.EndedAt.Sub(*r.AnsweredAt).Milliseconds()
+		if ms < 0 || ms > math.MaxUint32 {
+			fields["pricing_issue"] = "应答和结束时间异常，需核对信令"
+			return nil
+		}
+		// 接通与结束在同一毫秒时仍计首段。
+		quote := r.RateSnapshot.Calculate(uint32(max(ms, 1)))
+		charges = CallCharges{SaleSeconds: quote.Sale.Seconds, CostSeconds: quote.Cost.Seconds,
+			Sale: quote.Sale.Amount, Cost: quote.Cost.Amount, Profit: quote.Profit}
 	}
-	fields := map[string]any{"ended_at": at, "ended_by": endedBy}
-	if code >= 300 {
-		query = query.Where("answered_at IS NULL")
-		fields["sip_code"] = code
-	}
-	return query.Where("ended_at IS NULL").Updates(fields).Error
+	fields["charge_sale_seconds"], fields["charge_cost_seconds"] = charges.SaleSeconds, charges.CostSeconds
+	fields["charge_sale"], fields["charge_cost"], fields["charge_profit"] = charges.Sale, charges.Cost, charges.Profit
+	fields["pricing_issue"] = ""
+	return &charges
 }

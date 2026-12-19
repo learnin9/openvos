@@ -73,11 +73,12 @@ func (m *Money) UnmarshalText(b []byte) error {
 
 func (m Money) MarshalText() ([]byte, error) {
 	sign := ""
+	whole, fraction := m/1000000, m%1000000
 	if m < 0 {
 		sign = "-"
-		m = -m
+		whole, fraction = -whole, -fraction
 	}
-	s := fmt.Sprintf("%s%d.%06d", sign, m/1000000, m%1000000)
+	s := fmt.Sprintf("%s%d.%06d", sign, whole, fraction)
 	return []byte(strings.TrimRight(strings.TrimRight(s, "0"), ".")), nil
 }
 

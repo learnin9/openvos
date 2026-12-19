@@ -10,6 +10,7 @@ import (
 	"openvos/internal/account"
 	"openvos/internal/auth"
 	"openvos/internal/billing"
+	"openvos/internal/notification"
 	"openvos/internal/telephony"
 )
 
@@ -36,8 +37,38 @@ func Ensure(db *gorm.DB) error {
 		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
 			return fmt.Errorf("认证表迁移失败，%w", err)
 		}
-		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &telephony.CallRecord{}, &billing.Recharge{}); err != nil {
-			return fmt.Errorf("费率、呼叫记录与充值流水表迁移失败，%w", err)
+		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &billing.CarrierAccount{}, &telephony.CallRecord{}, &billing.Recharge{}, &billing.CallDebit{}); err != nil {
+			return fmt.Errorf("费率、呼叫记录与账务流水表迁移失败，%w", err)
+		}
+		if err := conn.AutoMigrate(&telephony.CallArchiveMonth{}, &telephony.CallArchiveLocation{}); err != nil {
+			return fmt.Errorf("话单归档表迁移失败，%w", err)
+		}
+		if err := notification.Register(conn); err != nil {
+			return fmt.Errorf("通知配置迁移失败，%w", err)
+		}
+		var months []string
+		if err := conn.Model(&telephony.CallArchiveMonth{}).Pluck("month", &months).Error; err != nil {
+			return err
+		}
+		for _, month := range months {
+			table, err := telephony.CallMonthTable(month)
+			if err != nil {
+				return err
+			}
+			target := conn.Table(table)
+			model := &telephony.CallRecord{}
+			if err := addColumns(target, model); err != nil {
+				return err
+			}
+			m := target.Migrator()
+			for _, index := range []string{"call_caller_period", "call_called_period", "call_trunk_ip_period", "call_connected_period"} {
+				if m.HasIndex(model, index) {
+					continue
+				}
+				if err := m.CreateIndex(model, index); err != nil {
+					return fmt.Errorf("补充话单月表索引 %s.%s 失败，%w", table, index, err)
+				}
+			}
 		}
 		return auth.Initialize(conn)
 	})

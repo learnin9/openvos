@@ -45,6 +45,10 @@ func (s server) failure(c *gin.Context, err error) {
 	if errors.As(err, &sql) {
 		switch sql.Number {
 		case 1062:
+			if c.FullPath() == "/api/carrierAccounts" || c.FullPath() == "/api/carrierAccounts/:id" {
+				c.JSON(409, gin.H{"error": "同一运营商的结算账号已存在"})
+				return
+			}
 			if c.FullPath() == "/api/inbound" || c.FullPath() == "/api/inbound/:id" {
 				c.JSON(409, gin.H{"error": "该来源运营商已有相同 DID 的呼入路由"})
 				return

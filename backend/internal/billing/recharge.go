@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 
 	"openvos/internal/validation"
 )
@@ -50,15 +49,11 @@ func (p RechargeInput) Credit(db *gorm.DB, operator string) (Recharge, bool, err
 	replay := false
 	err := db.Transaction(func(tx *gorm.DB) error {
 		// 先锁定账户，串行处理同一余额的变动。响应丢失时同一单号可安全重试。
-		var account struct {
-			Code    string
-			Balance Money
-		}
-		if err := tx.Table("accounts").Select("code,balance").Where("id=?", p.AccountID).
-			Clauses(clause.Locking{Strength: "UPDATE"}).Take(&account).Error; err != nil {
+		account, err := lockBalance(tx, p.AccountID)
+		if err != nil {
 			return err
 		}
-		err := tx.Where("reference=?", p.Reference).Take(&entry).Error
+		err = tx.Where("reference=?", p.Reference).Take(&entry).Error
 		if err == nil {
 			if entry.AccountID != p.AccountID || entry.Amount != p.Amount || entry.Note != p.Note {
 				return ErrReferenceConflict
@@ -77,7 +72,7 @@ func (p RechargeInput) Credit(db *gorm.DB, operator string) (Recharge, bool, err
 		if err := tx.Create(&entry).Error; err != nil {
 			return err
 		}
-		return updated(tx.Table("accounts").Where("id=?", p.AccountID).Update("balance", entry.BalanceAfter))
+		return saveBalance(tx, p.AccountID, entry.BalanceAfter)
 	})
 	return entry, replay, err
 }

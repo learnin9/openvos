@@ -15,7 +15,6 @@
 .verify { display: grid; grid-template-columns: 1fr 164px; gap: 10px; align-items: end; }
 .verify button { height: 46px; gap: 6px; background: #f4f7fa; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); overflow: hidden; }
 .verify img { width: 131px; height: 42px; }
-.auth-alert { position: fixed; z-index: 5; inset: 10px 10px auto auto; }
 @media (max-width: 820px) {
   .login-panel { grid-template-columns: 1fr; max-width: 440px; }
   .login-screen { padding: 16px; }

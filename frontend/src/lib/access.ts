@@ -1,18 +1,22 @@
 export type Account = {
   balance: string;
+  creditLimit: string;
   rateGroupId: string | null;
   id: string; code: string; name: string; billingMode: "prepaid" | "postpaid"; enabled: boolean;
+  email?: string; mobile?: string; company?: string;
 };
 export type Extension = {
   id: string; accountId: string; username: string; domain: string; online: boolean; enabled: boolean;
 };
 export type Trunk = {
   rateGroupId: string | null;
+  carrierAccountId: string | null;
   id: string; code: string; accountId: string | null; kind: "carrier" | "customer";
   sourceIp: string; sourcePort: number; sourceProto: string;
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
   allowReceive: boolean; allowSend: boolean;
 };
+export type CarrierAccount = { id: string; name: string; number: string; rateGroupId: string | null };
 export type TrunkOptionsStatus = Record<string, { inbound?: "ok"; outbound?: "ok" | "failed" }>;
 type Rule = { id: string; accountId: string; enabled: boolean };
 export type Inbound = Rule & {
@@ -31,6 +35,20 @@ export type CallRecord = {
   id: string; createdAt: string; direction: "inbound" | "outbound"; account: string; carrier: string;
   caller: string; called: string; target: string; callId: string;
   answeredAt: string | null; endedAt: string | null; endedBy: string; sipCode: number;
+  pricingIssue?: string;
+  charges?: { saleSeconds: number; costSeconds: number; sale: string; cost: string; profit: string };
+  debit?: { createdAt: string; amount: string; balanceBefore: string; balanceAfter: string };
+  carrierAccountId: string | null;
+  carrierAccountName?: string;
+  carrierAccountNumber?: string;
+  trunkIp?: string;
+  sentCalled?: string;
+};
+export type CallTotals = { count: number; rated: number; sale: string; cost?: string; profit?: string };
+export type CallPagination = { page: number; pages: number; total: number };
+export type CallExport = {
+  id: string; state: "queued" | "running" | "ready" | "failed"; rows: number;
+  format: "csv" | "pdf"; period: string; scope: "customer" | "carrier"; accountId: string; fileName?: string; error?: string;
 };
 export type Recharge = {
   id: string; createdAt: string; accountId: string; accountCode: string; reference: string;
@@ -40,11 +58,12 @@ export type HistoryPage<T> = { rows: T[]; more: boolean };
 export type Access = {
   accounts: Account[]; extensions: Extension[]; trunks: Trunk[]; inbound: Inbound[]; outbound: Outbound[];
   rateGroups: RateGroup[]; rates: Rate[];
+  carrierAccounts: CarrierAccount[];
 };
-export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [] };
+export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
-export type Section = AccessSection | "calls" | "recharges";
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", calls: "呼叫记录", recharges: "充值流水" };
+export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "settings";
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", settings: "系统设置" };
 export function sectionTitle(section: Section) {
   return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
 }
@@ -54,6 +73,16 @@ export function groupLabel(group: RateGroup) {
 export type Match = { code: string; prefix: string; priority: number };
 export type Session = { username: string; mustChange: boolean };
 export type Captcha = { id: string; image: string };
+export type ServiceStatus = { opensips: boolean; rtpengine: boolean; database: boolean };
+export type NotificationSettings = {
+  smtp: { host: string; port: number; mode: "tls" | "starttls"; username: string; from: string; passwordSet: boolean };
+  wecom: { enabled: boolean; configured: boolean };
+};
+export type LiveCalls = {
+  connected: number | null; early: number | null; more: boolean;
+  calls: { id: string; callId: string; caller: string; callee: string; direction?: "inbound" | "outbound";
+    status: "connected" | "ringing"; startedAt?: string; answeredAt?: string }[];
+};
 
 export function request(path: "auth/session"): Promise<Session>;
 export function request(path: "auth/captcha"): Promise<Captcha>;
@@ -61,9 +90,14 @@ export function request(path: "auth/login" | "auth/password", method: "POST", bo
 export function request(path: "access", method?: "GET"): Promise<Access>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
+export function request(path: "system/status"): Promise<ServiceStatus>;
+export function request(path: "system/notifications"): Promise<NotificationSettings>;
+export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;
 export function request(path: "preview", method: "POST", body: object): Promise<Match>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
-export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord>>;
+export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals; pagination?: CallPagination }>;
+export function request(path: "calls/exports", method: "GET", body: undefined, signal: AbortSignal): Promise<CallExport[]>;
+export function request(path: `calls/exports?${string}`, method: "POST", body: object): Promise<CallExport>;
 export function request(path: `recharges?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<Recharge>>;
 export function request(path: "recharges", method: "POST", body: object): Promise<{ entry: Recharge; replayed: boolean }>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
@@ -84,5 +118,5 @@ export async function request(path: string, method = "GET", body?: object, signa
     }
     throw new Error(info?.error || "管理接口不可用，请检查服务和登录状态");
   }
-  return response.status === 200 ? response.json() : undefined;
+  return response.status === 200 || response.status === 202 ? response.json() : undefined;
 }

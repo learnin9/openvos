@@ -1,15 +1,24 @@
 package api
 
 import (
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"openvos/internal/billing"
 	"openvos/internal/telephony"
+	"openvos/internal/validation"
+)
+
+var (
+	errInsufficientBalance = errors.New("预付费余额不足")
+	errOutboundRate        = errors.New("呼出缺少有效费率")
 )
 
 // outboundPhoneCall 仅接受 OpenSIPS 在 INVITE 代理鉴权后从回环发来的请求。
@@ -25,26 +34,48 @@ func (s server) outboundPhoneCall(c *gin.Context) {
 		Domain: c.Param("domain"),
 		Called: c.Param("called"),
 	}
-	target, err := call.Lookup(s.db.WithContext(c.Request.Context()))
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	var uri string
+	var record telephony.CallRecord
+	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		target, err := call.Lookup(tx)
+		if err != nil {
+			return err
+		}
+		uri = target.URI(call.Called)
+		if uri == "" {
+			return errors.New("无效运营商目标地址")
+		}
+		record = telephony.CallRecord{CreatedAt: time.Now().UTC(), Direction: "outbound",
+			Account: target.Account, AccountID: &target.AccountID, Carrier: target.Carrier, Caller: call.Number,
+			TrunkIP: &target.GatewayIP,
+			Called:  call.Called, SentCalled: call.Called, Target: target.Carrier, CallID: callID,
+			CarrierAccountID: target.CarrierAccountID, CarrierAccountName: target.CarrierAccountName,
+			CarrierAccountNumber: target.CarrierAccountNumber}
+		rates, err := billing.MatchRates(tx, target.SaleGroupID, target.CostGroupID, call.Called, call.Number)
+		if err != nil {
+			var rateIssue validation.Error
+			if errors.As(err, &rateIssue) {
+				return errOutboundRate
+			}
+			return err
+		}
+		if !rates.CanStart(target.Balance, target.CreditLimit) {
+			return errInsufficientBalance
+		}
+		record.RateSnapshot = &rates
+		return tx.Create(&record).Error
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	switch {
+	case errors.Is(err, errInsufficientBalance):
+		c.Status(http.StatusPaymentRequired)
+	case errors.Is(err, errOutboundRate):
+		c.Status(http.StatusForbidden)
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.Status(http.StatusNotFound)
-		return
-	}
-	if err != nil {
+	case err != nil:
+		s.log.Warn("呼出路由或话单写入失败")
 		c.Status(http.StatusServiceUnavailable)
-		return
+	default:
+		c.String(http.StatusOK, "trunk|%s|%d", uri, record.ID)
 	}
-	uri := target.URI(call.Called)
-	if uri == "" {
-		c.Status(http.StatusServiceUnavailable)
-		return
-	}
-	record := telephony.CallRecord{Direction: "outbound", Account: target.Account, Carrier: target.Carrier,
-		Caller: call.Number, Called: call.Called, Target: target.Carrier, CallID: callID}
-	if err := s.recordCall(c, &record); err != nil {
-		s.log.Warn("呼出记录写入失败")
-		c.Status(http.StatusServiceUnavailable)
-		return
-	}
-	c.String(http.StatusOK, "trunk|%s|%d", uri, record.ID)
 }

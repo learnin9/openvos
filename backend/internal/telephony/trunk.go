@@ -12,19 +12,20 @@ import (
 )
 
 type Trunk struct {
-	ID           uint64  `json:"id,string"`
-	Code         string  `json:"code"`
-	Kind         string  `json:"kind"`
-	AccountID    *uint64 `json:"accountId,string"`
-	RateGroupID  *uint64 `json:"rateGroupId,string" gorm:"->"`
-	SourceIP     string  `json:"sourceIp" gorm:"type:inet6"`
-	SourcePort   uint16  `json:"sourcePort"`
-	SourceProto  string  `json:"sourceProto"`
-	GatewayIP    string  `json:"gatewayIp" gorm:"type:inet6"`
-	GatewayPort  uint16  `json:"gatewayPort"`
-	GatewayProto string  `json:"gatewayProto"`
-	AllowReceive bool    `json:"allowReceive"`
-	AllowSend    bool    `json:"allowSend"`
+	ID               uint64  `json:"id,string"`
+	Code             string  `json:"code"`
+	Kind             string  `json:"kind"`
+	AccountID        *uint64 `json:"accountId,string"`
+	CarrierAccountID *uint64 `json:"carrierAccountId,string" gorm:"->"`
+	RateGroupID      *uint64 `json:"rateGroupId,string" gorm:"->"`
+	SourceIP         string  `json:"sourceIp" gorm:"type:inet6"`
+	SourcePort       uint16  `json:"sourcePort"`
+	SourceProto      string  `json:"sourceProto"`
+	GatewayIP        string  `json:"gatewayIp" gorm:"type:inet6"`
+	GatewayPort      uint16  `json:"gatewayPort"`
+	GatewayProto     string  `json:"gatewayProto"`
+	AllowReceive     bool    `json:"allowReceive"`
+	AllowSend        bool    `json:"allowSend"`
 }
 
 var trunkCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
@@ -78,8 +79,10 @@ func (t *Trunk) Update(db *gorm.DB, id uint64) error {
 				return ErrTrunkInUse
 			}
 			// 更换角色或归属时，不能沿用原合同的费率。
-			if current.RateGroupID != nil {
-				if err := tx.Table("trunks").Where("id=?", id).Update("rate_group_id", nil).Error; err != nil {
+			if current.RateGroupID != nil || current.CarrierAccountID != nil {
+				if err := tx.Table("trunks").Where("id=?", id).Updates(map[string]any{
+					"rate_group_id": nil, "carrier_account_id": nil,
+				}).Error; err != nil {
 					return err
 				}
 			}

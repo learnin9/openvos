@@ -12,7 +12,7 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 
 [管理端开发与注册联调](./docs/management.md)介绍构建、TOML 配置和隔离测试。管理端支持账户、话机、中继、呼入和呼出规则的维护与呼出匹配预览。[OpenSIPS 接入入口](./opensips/opensips.cfg)支持话机注册、运营商 OPTIONS 和按 DID 转发来话。[运营商呼入联调](./docs/debian13.md#运营商呼入联调)介绍上线前的检查。
 
-[OpenSIPS 呼出路由](./docs/debian13.md#分机呼出联调)在 INVITE 鉴权后，按分机所属账户选择运营商中继。[计费管理](./docs/management.md#计费管理)支持费率试算、余额查询、人工充值和流水核对。呼入免费，呼叫记录可按方向筛选并查看接听、挂断或失败结果。实际扣费待接入。
+[OpenSIPS 呼出路由](./docs/debian13.md#分机呼出联调)在 INVITE 鉴权后，按分机所属账户选择运营商中继。[计费管理](./docs/management.md#计费管理)支持费率试算、账户欠费额度、人工充值及呼出挂断扣费。呼入免费，话单详情可核对扣费前后余额。
 
 业务节点的 OpenSIPS 信令日志位于 `/var/log/opensips/opensips.log`。安装日志规则后，可按 Call-ID 跟踪一次呼叫。[日志配置与查看方法](./docs/debian13.md#opensips-信令日志)
 

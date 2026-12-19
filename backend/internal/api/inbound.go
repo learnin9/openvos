@@ -47,7 +47,8 @@ func (s server) inboundCall(c *gin.Context) {
 			if kind == "phone" {
 				destination = target.Username + "@" + target.Domain
 			}
-			record := telephony.CallRecord{Direction: "inbound", Account: target.Account,
+			trunkIP := source.Addr().String()
+			record := telephony.CallRecord{Direction: "inbound", Account: target.Account, TrunkIP: &trunkIP,
 				Carrier: target.Carrier, Caller: caller, Called: call.DID, Target: destination, CallID: callID}
 			if err := s.recordCall(c, &record); err != nil {
 				s.log.Warn("呼入记录写入失败", zap.Bool("timeout", errors.Is(err, context.DeadlineExceeded)))
@@ -99,16 +100,4 @@ func (s server) callEvent(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
-}
-
-func (s server) calls(c *gin.Context) {
-	query := s.db.WithContext(c.Request.Context()).Model(&telephony.CallRecord{})
-	if direction := c.Query("direction"); direction != "" {
-		if direction != "inbound" && direction != "outbound" {
-			c.JSON(400, gin.H{"error": "请选择呼入或呼出"})
-			return
-		}
-		query = query.Where("direction=?", direction)
-	}
-	historyPage[telephony.CallRecord](s, c, query)
 }

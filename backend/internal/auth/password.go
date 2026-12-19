@@ -54,7 +54,23 @@ func validPassword(password []byte) bool {
 var (
 	ErrWeak    = errors.New("新密码至少 8 个字符，最多 72 字节")
 	ErrChanged = errors.New("初始密码已更改，请重新登录")
+	ErrStale   = errors.New("管理员密码已更改，请重新登录")
 )
+
+func ChangePassword(db *gorm.DB, expected PasswordVersion, password string) (PasswordVersion, error) {
+	admin, err := readAdmin(db)
+	if err != nil {
+		return PasswordVersion{}, err
+	}
+	if admin.MustChange || sha256.Sum256(admin.PasswordHash) != expected {
+		return PasswordVersion{}, ErrStale
+	}
+	version, err := setPassword(db.Where("password_hash = ? AND must_change = ?", admin.PasswordHash, false), []byte(password))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return version, ErrStale
+	}
+	return version, err
+}
 
 func ChangeInitial(db *gorm.DB, password string) (PasswordVersion, error) {
 	version, err := setPassword(db.Where("must_change = ?", true), []byte(password))

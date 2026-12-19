@@ -31,6 +31,33 @@ type Quote struct {
 	Profit Money  `json:"profit"`
 }
 
+type MatchedRate struct {
+	Rate
+	Group string
+}
+
+// RatePair 保存呼叫发起时的双方价格与计费周期。
+type RatePair struct {
+	Sale MatchedRate
+	Cost MatchedRate
+}
+
+func (r RatePair) Calculate(ms uint32) Quote {
+	sale, cost := r.Sale.Rate.calculate(ms), r.Cost.Rate.calculate(ms)
+	sale.Group, cost.Group = r.Sale.Group, r.Cost.Group
+	return Quote{Sale: sale, Cost: cost, Profit: sale.Amount - cost.Amount}
+}
+
+// CanStart 用当前余额及授信额度判断新呼叫是否足以支付首段。
+// 首段免费而续段收费时，账户仍须有可用额度才能开始付费呼叫。
+func (r RatePair) CanStart(balance, creditLimit Money) bool {
+	minimum := *r.Sale.FirstPrice
+	if *r.Sale.NextPrice > 0 {
+		minimum = max(minimum, 1)
+	}
+	return minimum == 0 || balance >= minimum-creditLimit
+}
+
 func (r Rate) calculate(ms uint32) Charge {
 	c := Charge{CalledPrefix: r.CalledPrefix, CallerPrefix: r.CallerPrefix}
 	if ms == 0 {
@@ -45,30 +72,40 @@ func (r Rate) calculate(ms uint32) Charge {
 	return c
 }
 
-func (p QuoteRequest) charge(db *gorm.DB, groupID *uint64, kind, label string) (Charge, error) {
+func matchRate(db *gorm.DB, groupID *uint64, kind, label, called, caller string) (MatchedRate, error) {
 	if groupID == nil {
-		return Charge{}, validation.Error("未配置" + label + "费率组")
+		return MatchedRate{}, validation.Error("未配置" + label + "费率组")
 	}
 	var group RateGroup
 	err := db.Where("id=? AND kind=? AND enabled=1", *groupID, kind).Take(&group).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Charge{}, validation.Error(label + "费率组不可用")
+		return MatchedRate{}, validation.Error(label + "费率组不可用")
 	}
 	if err != nil {
-		return Charge{}, err
+		return MatchedRate{}, err
 	}
 	var rate Rate
-	err = db.Where("group_id=? AND enabled=1 AND ? LIKE CONCAT(called_prefix,'%') AND ? LIKE CONCAT(caller_prefix,'%')", group.ID, p.Called, p.Caller).
+	err = db.Where("group_id=? AND enabled=1 AND ? LIKE CONCAT(called_prefix,'%') AND ? LIKE CONCAT(caller_prefix,'%')", group.ID, called, caller).
 		Order("CHAR_LENGTH(called_prefix) DESC, CHAR_LENGTH(caller_prefix) DESC").Take(&rate).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Charge{}, validation.Error(label + "费率组「" + group.Name + "」未匹配到启用的费率")
+		return MatchedRate{}, validation.Error(label + "费率组「" + group.Name + "」未匹配到启用的费率")
 	}
 	if err != nil {
-		return Charge{}, err
+		return MatchedRate{}, err
 	}
-	c := rate.calculate(p.DurationMS)
-	c.Group = group.Name
-	return c, nil
+	if err := rate.validate(); err != nil {
+		return MatchedRate{}, validation.Error(label + "费率条目无效")
+	}
+	return MatchedRate{Rate: rate, Group: group.Name}, nil
+}
+
+func MatchRates(db *gorm.DB, saleGroupID, costGroupID *uint64, called, caller string) (RatePair, error) {
+	sale, err := matchRate(db, saleGroupID, Sale, "客户销售", called, caller)
+	if err != nil {
+		return RatePair{}, err
+	}
+	cost, err := matchRate(db, costGroupID, Cost, "运营商成本", called, caller)
+	return RatePair{Sale: sale, Cost: cost}, err
 }
 
 // Preview 仅试算选定的呼出路径，不产生话单。显式指定的客户中继费率组优先于账户默认组。
@@ -91,17 +128,16 @@ func (p QuoteRequest) Preview(db *gorm.DB) (Quote, error) {
 				account.RateGroupID = customer.RateGroupID
 			}
 		}
-		if err := tx.Table("trunks").Select("rate_group_id").Where("id=? AND kind='carrier'", p.CarrierID).Take(&carrier).Error; err != nil {
+		if err := tx.Table("trunks AS t").Select("COALESCE(t.rate_group_id, ca.rate_group_id) AS rate_group_id").
+			Joins("LEFT JOIN carrier_accounts ca ON ca.id=t.carrier_account_id").
+			Where("t.id=? AND t.kind='carrier'", p.CarrierID).Take(&carrier).Error; err != nil {
 			return err
 		}
-		var err error
-		if q.Sale, err = p.charge(tx, account.RateGroupID, Sale, "客户销售"); err != nil {
+		rates, err := MatchRates(tx, account.RateGroupID, carrier.RateGroupID, p.Called, p.Caller)
+		if err != nil {
 			return err
 		}
-		if q.Cost, err = p.charge(tx, carrier.RateGroupID, Cost, "运营商成本"); err != nil {
-			return err
-		}
-		q.Profit = q.Sale.Amount - q.Cost.Amount
+		q = rates.Calculate(p.DurationMS)
 		return nil
 	})
 	return q, err

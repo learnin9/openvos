@@ -14,6 +14,7 @@ docker run --rm -i --network none --tmpfs /var/lib/mysql \
 set -o pipefail
 umask 077
 install -d -o nobody /run/mysqld
+install -d -o opensips -g opensips /run/opensips
 mariadb-install-db --no-defaults --datadir=/var/lib/mysql --user=nobody --skip-test-db >/tmp/init.log 2>&1
 mariadbd --no-defaults --datadir=/var/lib/mysql --user=nobody --bind-address=127.0.0.1 \
     --socket=/run/mysqld/mysqld.sock --pid-file=/run/mysqld/server.pid 2>/tmp/db.log &
@@ -72,6 +73,7 @@ TOML
 python3 -B /devtools/management.py --startup
 [[ $(mariadb -BN openvos -e "SELECT failures+blocked_until FROM admin_login_ips WHERE ip='192.0.2.10'") == 2 ]]
 management.test -test.run '^TestManagement$' -test.v -integration
+management.test -test.run '^TestPDFReportVolumes$' -test.v
 grep -Fq 'SIP INVITE direction=outbound code=407 call_id=outbound-phone' /tmp/opensips.log
 grep -Fq 'SIP INVITE 转发 direction=outbound call_id=outbound-phone' /tmp/opensips.log
 grep -Fq 'SIP INVITE 应答 code=200 call_id=outbound-phone' /tmp/opensips.log
@@ -79,11 +81,15 @@ grep -Fq 'SIP BYE 转发 call_id=outbound-phone' /tmp/opensips.log
 python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM admin_users WHERE username='admin' AND must_change=0 AND LENGTH(password_hash)=60") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts") == 2 ]]
-[[ $(mariadb -BN openvos -e "SELECT balance FROM accounts WHERE code='A01'") == 12040001 ]]
-[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges") == 5 ]]
+[[ $(mariadb -BN openvos -e "SELECT CONCAT(balance, '/', credit_limit) FROM accounts WHERE code='A01'") == "-1459999/2000000" ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges") == 6 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_debits") == 3 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM debt_notices WHERE account_code='A01' AND balance=-2459999") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT LENGTH(smtp_password)>0 AND smtp_password<>'local-only-secret' AND LENGTH(wecom_key)>0 AND wecom_key<>'local-test-only-0001' FROM settings WHERE id=1") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts a JOIN rate_groups g ON a.rate_group_id=g.id WHERE g.kind='sale'") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM rates WHERE first_price=12000") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='inbound' AND ended_at IS NOT NULL") == 5 ]]
-[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 3 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id='outbound-phone' AND charge_sale=3000000 AND charge_cost=50000 AND charge_profit=2950000") == 1 ]]
 echo "业务库启动迁移、首登改密、封禁重启保留与管理联调通过"
 TEST

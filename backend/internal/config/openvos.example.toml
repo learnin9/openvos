@@ -7,6 +7,10 @@ port = 8080
 trusted_proxies = []
 secure_cookie = false
 
+[monitor]
+opensips_socket = "/run/opensips/openvos-mi.sock"
+rtpengine_ng = "127.0.0.1:2223"
+
 [database]
 address = "127.0.0.1:3306"
 # 同一 MariaDB 实例中的业务库和 OpenSIPS 原生库。

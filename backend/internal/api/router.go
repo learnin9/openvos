@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"openvos/internal/auth"
 	"openvos/internal/billing"
 	"openvos/internal/config"
+	"openvos/internal/notification"
 	"openvos/internal/opensips"
 	"openvos/internal/telephony"
 	"openvos/internal/webui"
@@ -26,15 +28,26 @@ type server struct {
 	secure           bool
 	opensipsDatabase string
 	trunkOptions     *trunkOptionResults
+	exports          *callExports
+	monitor          telephony.Monitor
+	notifications    notification.Store
 }
 
-func New(db *gorm.DB, log *zap.Logger, cfg config.Config) http.Handler {
-	s := server{db: db, log: log, guard: auth.NewGuard(), secure: cfg.Admin.SecureCookie}
-	return s.router(cfg)
+func New(ctx context.Context, db *gorm.DB, log *zap.Logger, cfg config.Config) (http.Handler, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	s := server{db: db, log: log, guard: auth.NewGuard(), secure: cfg.Admin.SecureCookie, exports: newCallExports(ctx, db, log)}
+	noticesDone := make(chan struct{})
+	go func() {
+		defer close(noticesDone)
+		notification.Store{KeyFile: cfg.NotificationKeyFile}.RunDebtNotices(ctx, db, log)
+	}()
+	return s.router(cfg), func() { cancel(); <-s.exports.done; <-noticesDone }
 }
 
 func (s server) router(cfg config.Config) http.Handler {
 	s.opensipsDatabase = cfg.Database.OpenSIPSName
+	s.monitor = telephony.Monitor{OpenSIPSSocket: cfg.Monitor.OpenSIPSSocket, RTPengineNG: cfg.Monitor.RTPengineNG}
+	s.notifications = notification.Store{KeyFile: cfg.NotificationKeyFile}
 	s.trunkOptions = &trunkOptionResults{samples: make(map[trunkOptionKey]trunkOptionSample)}
 	r := gin.New()
 	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
@@ -48,7 +61,8 @@ func (s server) router(cfg config.Config) http.Handler {
 		c.Header("Cache-Control", "no-store")
 		c.Next()
 		if c.Writer.Status() < 500 && (c.FullPath() == "/internal/trunks/source/:proto/:ip/:port" ||
-			(c.FullPath() == "/api/calls" && c.Writer.Status() == http.StatusOK) ||
+			(c.FullPath() == "/api/calls/exports" && c.Request.Method == "GET" && c.Writer.Status() == http.StatusOK) ||
+			((c.FullPath() == "/api/calls" || c.FullPath() == "/api/calls/live") && c.Writer.Status() == http.StatusOK) ||
 			strings.HasPrefix(c.FullPath(), "/internal/trunks/options/")) {
 			return
 		}
@@ -97,11 +111,19 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/auth/logout", s.logout)
 	g.GET("/auth/session", s.requireSession(true), s.sessionInfo)
 	g.POST("/auth/password", s.requireSession(true), s.limit(false), s.changePassword)
+	g.GET("/system/status", s.sessionRequired(false, true), s.serviceStatus)
 	g.Use(s.requireSession(false))
 	g.GET("/access", s.snapshot)
+	g.GET("/system/notifications", s.notificationSettings)
+	g.PUT("/system/smtp", s.saveSMTP)
+	g.POST("/system/smtp/test", s.limit(false), s.testSMTP)
+	g.PUT("/system/wecom", s.saveWeCom)
+	g.GET("/calls/live", s.liveCalls)
 	g.GET("/extensions/online", s.onlineExtensions)
 	g.GET("/trunks/options", s.trunkOptionStatus)
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))
+	g.PUT("/accounts/:id", s.update(func() updater { return &account.Profile{} }))
+	g.PUT("/accounts/:id/credit-limit", s.update(func() updater { return &account.CreditLimitInput{} }))
 	g.POST("/extensions", s.create(func() creator {
 		return &telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
 	}))
@@ -110,6 +132,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	}))
 	g.POST("/trunks", s.create(func() creator { return &telephony.Trunk{} }))
 	g.PUT("/trunks/:id", s.update(func() updater { return &telephony.Trunk{} }))
+	g.PUT("/trunks/:id/carrier-account", s.update(func() updater { return &telephony.CarrierBinding{} }))
+	g.POST("/carrierAccounts", s.create(func() creator { return &billing.CarrierAccount{} }))
+	g.PUT("/carrierAccounts/:id", s.update(func() updater { return &billing.CarrierAccount{} }))
 	g.POST("/inbound", s.create(func() creator { return &telephony.InboundRoute{} }))
 	g.PUT("/inbound/:id", s.update(func() updater { return &telephony.InboundRoute{} }))
 	g.POST("/outbound", s.create(func() creator { return &telephony.OutboundRoute{} }))
@@ -123,6 +148,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.PUT("/rate-bindings/:id", s.update(func() updater { return &billing.Binding{} }))
 	g.POST("/quote", s.quote)
 	g.GET("/calls", s.calls)
+	g.POST("/calls/exports", s.createCallExport)
+	g.GET("/calls/exports", s.listCallExports)
+	g.GET("/calls/exports/:id/download", s.downloadCallExport)
 	g.GET("/recharges", s.recharges)
 	g.POST("/recharges", s.recharge)
 

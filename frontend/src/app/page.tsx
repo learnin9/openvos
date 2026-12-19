@@ -11,19 +11,24 @@ import { AuthGate } from "../components/auth-gate";
 import { HistoryRecords } from "../components/calls";
 import { RechargeDialog } from "../components/recharge";
 import { RateEditor, RateMode } from "../components/rate-editor";
+import { SystemSettings } from "../components/system-settings";
+import { CallMonitor } from "../components/call-monitor";
 import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel } from "../lib/access";
 
 type OpenEditor = Exclude<AccessSection, "rates"> | "preview" | EditItem;
 
 const descriptions = {
-  accounts: "管理计费账户、付费模式与接入权限",
+  accounts: "管理账户余额、欠费额度、付费模式和接入权限。",
   extensions: "注册状态来自 OpenSIPS 位置表，停用后已有注册可能保留至过期",
   trunks: "配置对端地址与方向权限，运营商中继支持 SIP OPTIONS 探测",
   inbound: "按来源运营商和完整 DID 将来话送到话机或客户中继",
   outbound: "按所属账户、最长被叫前缀和优先级为注册话机选择出口",
-  rates: "呼入免费。呼出按客户销售价和运营商成本价分别试算，尚未启用扣费。",
-  calls: "记录命中路由的呼叫。按接听和挂断事件估算通话时长，缺少事件时留空。",
-  recharges: "核对每笔人工充值的金额、入账前后余额和操作员。通话尚未扣费。",
+  rates: "配置客户销售价和运营商成本价，可试算呼出应收、成本和毛利。",
+  carrierAccounts: "维护上家账单账号与默认成本价。在中继管理绑定落地，在呼叫记录按账期对账。",
+  calls: "",
+  recharges: "核对每笔人工充值的金额、入账前后余额和操作员。",
+  callMonitor: "",
+  settings: "检查服务状态，维护管理员密码及通知通道。",
 };
 
 export default function Home() {
@@ -55,12 +60,14 @@ function Dashboard({ logout }: { logout: () => void }) {
     finally { setBusy(false); }
   }
   useEffect(() => {
-    function navigate() {
+    function navigate(event?: HashChangeEvent) {
       const hash = window.location.hash.slice(1);
-      setSection(Object.hasOwn(titles, hash) ? hash as Section : "accounts");
+      const next = Object.hasOwn(titles, hash) ? hash as Section : "accounts";
+      setSection(next);
       setEditor(undefined);
       setRateEditor(undefined);
       setRechargeId(undefined);
+      if (event && next === "accounts") void refresh();
     }
     navigate();
     window.addEventListener("hashchange", navigate);
@@ -115,6 +122,7 @@ function Dashboard({ logout }: { logout: () => void }) {
   }
   const route = section === "inbound" || section === "outbound";
   const history = section === "calls" || section === "recharges";
+  const operations = section === "settings" || section === "callMonitor";
   const title = sectionTitle(section);
   const group = data.rateGroups.find(g => g.id === groupId) ?? data.rateGroups[0];
   const disabled = !loaded || busy;
@@ -123,13 +131,13 @@ function Dashboard({ logout }: { logout: () => void }) {
     <main>
       <div className="bar">
         <button className="mobile" aria-label="打开菜单" onClick={() => setMenu(true)}><Menu size={20} /></button>
-        <span>{route ? "路由管理" : section === "rates" || history ? "计费管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
-        <small aria-live="polite">{busy ? "正在加载…" : time && "更新于 " + time}</small>
-        <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>
+        <span>{operations ? "系统运维" : route ? "路由管理" : section === "rates" || section === "carrierAccounts" || history ? "计费管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
+        <small aria-live="polite">{!operations && (busy ? "正在加载…" : time && "更新于 " + time)}</small>
+        {!operations && <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>}
         <button aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17} /></button>
       </div>
       <div className="workspace">
-        <header><div><h1>{title}</h1><p>{descriptions[section]}</p></div>
+        <header><div><h1>{title}</h1>{descriptions[section] && <p>{descriptions[section]}</p>}</div>
           <div className="actions">
             {section === "outbound" && <Button variant="tertiary" isDisabled={!time || busy} onPress={() => setEditor("preview")}><Route size={17} />匹配预览</Button>}
             {section === "rates" ? <>
@@ -139,10 +147,11 @@ function Dashboard({ logout }: { logout: () => void }) {
               {group && <Button isDisabled={disabled} onPress={() => setRateEditor({ mode: "rate" })}><Plus size={17} />新增费率</Button>}
             </> : section === "recharges" ?
               <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRechargeId("")}><Plus size={18} />人工充值</Button> :
-              section !== "calls" && <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
+              section !== "calls" && section !== "settings" && section !== "callMonitor" &&
+              <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
           </div>
         </header>
-        {error && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
+        {error && !operations && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
         {section === "rates" ? <section className="records rate-group">
           {group ? <>
             <div className="tools">
@@ -151,12 +160,13 @@ function Dashboard({ logout }: { logout: () => void }) {
                 {data.rateGroups.map(g => <option key={g.id} value={g.id}>{g.kind === "sale" ? "客户销售" : "运营商成本"} · {groupLabel(g)}</option>)}
               </select>
               <button className="row-edit" disabled={busy} onClick={() => setRateEditor({ mode: "group", group })}>编辑费率组</button>
-              <span>已直接绑定 {[...data.accounts, ...data.trunks].filter(t => t.rateGroupId === group.id).length} 个账户或中继</span>
+              <span>已直接绑定 {[...data.accounts, ...data.trunks, ...data.carrierAccounts].filter(t => t.rateGroupId === group.id).length} 个账户或中继</span>
             </div>
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
-        </section> : !history && <Summary data={data} loaded={loaded} />}
-        {history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
+        </section> : !history && !operations && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} />}
+        {section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> :
+         history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
           recharge={setRechargeId}
           section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
           editRate={rate => setRateEditor({mode: "rate", rate})}

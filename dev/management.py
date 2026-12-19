@@ -1,5 +1,6 @@
 """一次性容器内验证 Go、MariaDB 和 OpenSIPS 4.x 的注册链路。"""
 import sys
+import csv
 import hashlib
 import http.client
 import json
@@ -11,8 +12,10 @@ import socket
 import subprocess
 import termios
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from smoke import media, ng, receive, relay_port, request, respond, sdp, send, service, udp, wait_ready
@@ -50,10 +53,24 @@ def check_page(host="127.0.0.1"):
     page.request("GET", "/")
     index = page.getresponse()
     assert index.status == 200
-    asset = re.search(r'src="(/_next/static/[^"]+\.js)"', index.read().decode())[1]
+    html = index.read().decode()
+    favicon = re.search(r'<link[^>]*rel="icon"[^>]*href="(/favicon\.ico\?v=([0-9a-f]{8}))"', html)
+    assert favicon
+    asset = re.search(r'src="(/_next/static/[^"]+\.js)"', html)[1]
     page.request("GET", asset)
     script = page.getresponse()
     assert script.status == 200 and script.read()
+    for path, signature in [
+        (favicon[1], b"\x00\x00\x01\x00"),
+        ("/openvos-badge.svg", b"<svg"),
+        ("/openvos-logo.png", b"\x89PNG\r\n\x1a\n"),
+    ]:
+        page.request("GET", path)
+        asset = page.getresponse()
+        body = asset.read()
+        assert asset.status == 200 and body.startswith(signature), path
+        if path == favicon[1]:
+            assert hashlib.sha256(body).hexdigest().startswith(favicon[2])
     page.close()
 
 
@@ -144,8 +161,35 @@ def provision():
     assert to_phone["did"] == "010123" and to_phone["extensionId"] == extension["id"]
     assert to_customer["sourceTrunkId"] == to_phone["sourceTrunkId"] == first["id"]
     check_rates(aid, customer["id"], first["id"])
+    check_carrier_accounts(aid, first, second, customer)
     check_route_edits(first, second, customer)
     return aid, extension["id"]
+
+
+def check_carrier_accounts(account, first, second, customer):
+    groups = {g["name"]: g["id"] for g in api("access")["rateGroups"]}
+    default = dict(name="上家甲", number="00123", rateGroupId=groups["落地价"])
+    api("carrierAccounts", default, 201)
+    api("carrierAccounts", default, 409)
+    api("carrierAccounts", dict(default, rateGroupId=groups["账户价"]), 400)
+    api("carrierAccounts", dict(default, name="上家乙"), 201)
+    carrier_account = next(a for a in api("access")["carrierAccounts"] if a["name"] == "上家甲")
+    target = dict(carrierAccountId=carrier_account["id"])
+    api(f"trunks/{customer['id']}/carrier-account", target, 404, "PUT")
+    api(f"trunks/{first['id']}/carrier-account", dict(carrierAccountId="999999"), 400, "PUT")
+    for trunk in (first, second):
+        api(f"trunks/{trunk['id']}/carrier-account", target, 204, "PUT")
+    api("rate-bindings/" + first["id"], dict(target="carrier", clear=True), 204, "PUT")
+    quote = dict(accountId=account, carrierId=first["id"], called="010123", caller="1001", durationMs=61000)
+    assert api("quote", quote)["cost"]["amount"] == "0.1"
+    api("rateGroups", dict(kind="cost", name="中继专用价", enabled=True), 201)
+    override = api("access")["rateGroups"][0]["id"]
+    api("rates", dict(groupId=override, calledPrefix="", callerPrefix="", firstSeconds=60,
+                      nextSeconds=60, firstPrice="0.07", nextPrice="0.07", enabled=True), 201)
+    api("rate-bindings/" + second["id"], dict(target="carrier", groupId=override), 204, "PUT")
+    assert api("quote", dict(quote, carrierId=second["id"]))["cost"]["amount"] == "0.14"
+    snapshot = api("access")
+    assert sum(t["carrierAccountId"] == carrier_account["id"] for t in snapshot["trunks"]) == 2
 
 
 def check_route_edits(first, second, customer):
@@ -346,6 +390,11 @@ def check_inbound_calls(phone, account_id, seq):
             record_route = re.search(r"Record-Route: (.+?)\r\n", reply)[1]
             request(carrier, "ACK", 1, contact, record_route, call=call)
             receive(target, f"ACK {contact} SIP/2.0")
+            live = api("calls/live")
+            assert live["connected"] == 1, live
+            monitored = [row for row in live["calls"] if row["callId"] == call]
+            assert len(monitored) == 1 and monitored[0]["status"] == "connected", live
+            assert monitored[0]["startedAt"] and monitored[0]["answeredAt"] and monitored[0]["direction"] == "inbound", live
             to_caller, to_callee = relay_port(invite), relay_port(reply)
             media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
             media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
@@ -374,6 +423,8 @@ def check_inbound_calls(phone, account_id, seq):
                 respond(target, bye)
                 receive(carrier, "SIP/2.0 200")
             assert not ng("list")["calls"], "挂断后 RTPengine 会话未释放"
+            live = api("calls/live")
+            assert live["connected"] == 0 and all(row["callId"] != call for row in live["calls"]), live
 
         did_uri = "sip:010123@127.0.0.1"
         phone_uri = "sip:1001@127.0.0.2:5064"
@@ -382,6 +433,8 @@ def check_inbound_calls(phone, account_id, seq):
         invite = receive(phone, f"INVITE {phone_uri} SIP/2.0")
         respond(phone, invite, "180 Ringing")
         receive(carrier, "SIP/2.0 180")
+        ringing = api("calls/live")
+        assert ringing["early"] == 1 and any(row["status"] == "ringing" for row in ringing["calls"]), ringing
         request(carrier, "CANCEL", 1, did_uri, call="cancel-inbound", branch=branch)
         cancel = receive(phone, f"CANCEL {phone_uri} SIP/2.0")
         respond(phone, cancel)
@@ -414,6 +467,7 @@ def check_inbound_calls(phone, account_id, seq):
             raise AssertionError(api("calls?direction=inbound")["rows"]) from None
         by_call = {c["callId"]: c for c in calls}
         assert by_call["inbound-010123"]["endedBy"] == "callee", calls
+        assert by_call["inbound-010123"]["trunkIp"] == "127.0.0.3", calls
         assert by_call["inbound-010124"]["endedBy"] == "caller", calls
         assert by_call["cancel-inbound"]["endedBy"] == "cancelled", calls
         assert by_call["offline-extension"]["sipCode"] == 480, calls
@@ -477,9 +531,13 @@ def check_outbound_call(phone, account_id, extension_id):
             challenge = next(line for line in denied.splitlines() if line.lower().startswith("proxy-authenticate:"))
             assert 'realm="sip.test"' in challenge
             auth = digest_header("Proxy-Authorization", "INVITE", uri, "sip.test", password, "MD5", challenge)
-            tx("INVITE", 2, via + uuid4().hex, [auth], offer)
+            second_via = via + uuid4().hex
+            tx("INVITE", 2, second_via, [auth], offer)
             if expected:
-                receive(phone, "SIP/2.0 " + str(expected))
+                final = receive(phone, "SIP/2.0 " + str(expected))
+                ack_headers = [line for line in headers if not line.startswith(("Contact:", "To:"))]
+                ack_headers.append(re.search(r"^To: .*", final, re.M)[0].rstrip())
+                tx("ACK", 2, second_via, [], other_headers=ack_headers)
 
         invite("invalid-password", "010123", 407, password=NEW_PASSWORD)
         invite("different-caller", "010123", "silent", from_user="1002")
@@ -497,7 +555,17 @@ def check_outbound_call(phone, account_id, extension_id):
         assert "Call-ID: outbound-phone" in forwarded
         assert "Proxy-Authorization:" not in forwarded and "Route: " + upstream not in forwarded
         assert f"Contact: <sip:1001@{source}:{port}" in forwarded, forwarded
+        rate = next(r for r in api("access")["rates"] if r["calledPrefix"] == "010" and r["callerPrefix"] == "10")
+        api("rates/" + rate["id"], dict(rate, firstPrice="0.01"), 204, "PUT")
+        pending = api("calls?direction=outbound")["rows"][0]
+        assert not pending.get("charges") and not pending.get("pricingIssue"), pending
         route = re.search(r"^Record-Route: (.+)\r$", forwarded, re.M)[1]
+        access = api("access")
+        accounts = {a["name"]: a for a in access["carrierAccounts"]}
+        original, replacement = accounts["上家甲"], accounts["上家乙"]
+        gateway = next(t for t in access["trunks"] if t["code"] == "GW1-EDIT")
+        api(f"trunks/{gateway['id']}/carrier-account", dict(carrierAccountId=replacement["id"]), 204, "PUT")
+        api("carrierAccounts/" + original["id"], dict(original, name="上家甲改名", number="00789"), 204, "PUT")
         reply = ["SIP/2.0 200 OK"]
         for line in forwarded.splitlines():
             if line.startswith(("Via:", "Record-Route:", "From:", "To:", "Call-ID:", "CSeq:")):
@@ -531,7 +599,138 @@ def check_outbound_call(phone, account_id, extension_id):
                 raise TimeoutError(rows)
             assert len(rows) == 1 and rows[0]["endedBy"] == "callee" and rows[0]["sipCode"] == 200, rows
             assert rows[0]["called"] == "010123" and rows[0]["carrier"] == "GW1-EDIT", rows
-        wait_ready(final_record)
+            assert rows[0]["charges"] == dict(sale="3", cost="0.05", profit="2.95", saleSeconds=6, costSeconds=60), rows
+            assert rows[0]["debit"]["amount"] == "3", rows
+            assert rows[0]["debit"]["balanceBefore"] == "12.040001" and rows[0]["debit"]["balanceAfter"] == "9.040001", rows
+            return rows[0]
+
+        settled = wait_ready(final_record)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda event: report_call(settled["id"], event, "outbound-phone"), ["200", "callee"] * 4))
+        assert api("calls?direction=outbound")["rows"] == [settled]
+
+        check_credit_limit(account_id, rate, invite)
+        check_carrier_report(settled, original, replacement)
+
+
+def check_carrier_report(cdr, original, replacement):
+    assert cdr["carrierAccountId"] == original["id"], cdr
+    assert cdr["trunkIp"] == "127.0.0.4", cdr
+    assert cdr["carrierAccountName"] == "上家甲" and cdr["carrierAccountNumber"] == "00123", cdr
+    assert cdr["sentCalled"] == "010123", cdr
+    start = datetime.fromisoformat(cdr["createdAt"]).astimezone(timezone(timedelta(hours=8)))
+    params = dict(carrierAccount=original["id"], summary="1", month=start.strftime("%Y-%m"))
+    report = api("calls?" + urlencode(params))
+    assert report["rows"] == [cdr], report
+    assert report["totals"] == dict(count=1, rated=1, sale="3.000000", cost="0.050000", profit="2.950000"), report
+    page = api("calls?" + urlencode(dict(params, before=cdr["id"])))
+    assert page["rows"] == [] and page["totals"] == report["totals"], page
+    api("calls?" + urlencode(dict(params, until=start.isoformat())), status=400)
+    replacement_rows = api("calls?" + urlencode(dict(params, carrierAccount=replacement["id"])))["rows"]
+    assert len(replacement_rows) == 3 and all(r["carrierAccountName"] == "上家乙" for r in replacement_rows), replacement_rows
+
+    filtered = dict(params, caller="*001*", called="010*", minSeconds=0, trunkIp="::ffff:127.0.0.4")
+    assert api("calls?" + urlencode(filtered))["rows"] == [cdr]
+    api("calls?trunkIp=127.0.0.4:5060", status=400)
+    api("calls?minSeconds=-1", status=400)
+    carrier_csv = download_export(filtered, "csv")
+    rows = list(csv.DictReader(carrier_csv.decode("utf-8-sig").splitlines()))
+    assert len(rows) == 1 and rows[0]["运营商结算账号"] == "00123" and rows[0]["Call-ID"] == "outbound-phone", rows
+    assert rows[0]["运营商核算成本（元）"] == "0.05" and "客户应收（元）" not in rows[0], rows
+    same_second = start.replace(tzinfo=None).isoformat(timespec="seconds")
+    timed = dict(carrierAccount=original["id"], startTime=same_second, endTime=same_second)
+    assert download_export(timed, "csv") == carrier_csv
+    customer = dict(accountId=cdr["accountId"], month=params["month"], direction="outbound")
+    report = api("calls?" + urlencode(dict(customer, summary="1")))
+    assert len(report["rows"]) == 4 and "cost" not in report["totals"], report
+    assert all("trunkIp" not in r for r in report["rows"]), report
+    raw = download_export(customer, "csv")
+    rows = list(csv.DictReader(raw.decode("utf-8-sig").splitlines()))
+    assert len(rows) == 4 and any(r["客户应收（元）"] == "3" for r in rows), rows
+    assert all(s not in raw.decode("utf-8-sig") for s in ["核算成本", "毛利", "落地中继", "上家甲", "上家乙", "00123"])
+    assert download_export(customer, "pdf").startswith(b"%PDF-")
+    assert download_export(params, "pdf", startDate=start.date().isoformat(), endDate=start.date().isoformat()).startswith(b"%PDF-")
+
+
+def download_export(filters, format, **dates):
+    job = api("calls/exports?" + urlencode(filters), dict(format=format, **dates), 202)
+    assert job["state"] == "queued", job
+
+    def ready():
+        item = next(r for r in api("calls/exports") if r["id"] == job["id"])
+        assert item["state"] != "failed", item
+        if item["state"] != "ready":
+            raise TimeoutError(item)
+        return item
+
+    job = wait_ready(ready)
+    path = f"/api/calls/exports/{job['id']}/download"
+    with closing(http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)) as conn:
+        conn.request("GET", path, headers={"Cookie": cookie, "Range": "bytes=0-3"})
+        response = conn.getresponse()
+        assert response.status == 206 and len(response.read()) == 4
+        conn.request("GET", path, headers={"Cookie": cookie})
+        response = conn.getresponse()
+        assert response.status == 200 and "attachment" in response.getheader("Content-Disposition")
+        return response.read()
+
+
+def report_call(record_id, event, call_id):
+    conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)
+    try:
+        conn.request("POST", f"/internal/trunks/calls/{record_id}/{event}", call_id)
+        response = conn.getresponse()
+        assert response.status == 204, (event, response.status)
+    finally:
+        conn.close()
+
+
+def check_credit_limit(account_id, rate, invite):
+    account_path = f"accounts/{account_id}/credit-limit"
+    rate_path = "rates/" + rate["id"]
+    api(account_path, {"creditLimit": "-1"}, 400, "PUT")
+    api(account_path, {"creditLimit": "2"}, 204, "PUT")
+
+    def start(call_id):
+        conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)
+        try:
+            conn.request("POST", "/internal/trunks/outbound/phone/sip.test/1001/010123", call_id)
+            response = conn.getresponse()
+            assert response.status == 200, (call_id, response.status)
+            return response.read().decode().rsplit("|", 1)[1]
+        finally:
+            conn.close()
+
+    def balance():
+        account = next(a for a in api("access")["accounts"] if a["id"] == account_id)
+        assert account["creditLimit"] == "2"
+        return account["balance"]
+
+    def finish(call_id, result, wait=0):
+        record_id = start(call_id)
+        if result == "caller":
+            report_call(record_id, "200", call_id)
+            if wait:
+                time.sleep(wait)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(lambda _: report_call(record_id, result, call_id), range(4)))
+        return api("calls?direction=outbound")["rows"][0]
+
+    # 首段使用部分授信，续段使已接通的通话超过额度。
+    api(rate_path, dict(rate, firstSeconds=1, firstPrice="10", nextSeconds=60, nextPrice="1.5"), 204, "PUT")
+    charged = finish("credit-limit-call", "caller", wait=1.05)
+    assert charged["debit"]["amount"] == "11.5" and balance() == "-2.459999", charged
+    api(rate_path, dict(rate, firstPrice="0.54", nextPrice="1"), 204, "PUT")
+    invite("over-credit-limit", "010123", 402)
+
+    api(rate_path, dict(rate, firstPrice="0", nextPrice="0"), 204, "PUT")
+    free = finish("free-call-on-credit", "caller")
+    assert free["charges"]["sale"] == "0" and not free.get("debit") and balance() == "-2.459999", free
+
+    api("recharges", dict(accountId=account_id, amount="1", reference="RECOVER-CREDIT"), 200)
+    api(rate_path, dict(rate, firstPrice="0.54", nextPrice="1"), 204, "PUT")
+    failed = finish("call-after-recharge", "486")
+    assert failed["charges"]["sale"] == "0" and not failed.get("debit") and balance() == "-1.459999", failed
 
 
 def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):
@@ -621,6 +820,23 @@ if __name__ == "__main__" and len(sys.argv) > 1:
 if __name__ == "__main__":
     cookie = sys.stdin.readline().strip()
     account_id, extension_id = provision()
+    before = next(a for a in api("access")["accounts"] if a["id"] == account_id)
+    profile = dict(name=before["name"], billingMode=before["billingMode"], company="联调公司",
+                   email="account@example.test", mobile="+8613800000000")
+    api("accounts/" + account_id, profile, 204, "PUT")
+    saved = next(a for a in api("access")["accounts"] if a["id"] == account_id)
+    assert all(saved[key] == value for key, value in profile.items()), saved
+    assert all(saved[key] == before[key] for key in ("balance", "rateGroupId", "creditLimit", "enabled", "code")), saved
+    api("system/smtp/test", dict(to="test@example.test"), 400)
+    smtp = dict(host="smtp.example.test", port=587, mode="starttls", username="test@example.test",
+                password="local-only-secret", from_="test@example.test")
+    smtp["from"] = smtp.pop("from_")
+    api("system/smtp", smtp, 204, "PUT")
+    assert api("system/notifications")["smtp"] == dict(host=smtp["host"], port=587, mode="starttls",
+        username=smtp["username"], passwordSet=True, **{"from": smtp["from"]})
+    api("system/wecom", dict(webhook="https://example.test/cgi-bin/webhook/send?key=local-test-only-0001", enabled=True), 400, "PUT")
+    api("system/wecom", dict(webhook="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=local-test-only-0001", enabled=True), 204, "PUT")
+    assert api("system/notifications")["wecom"] == dict(configured=True, enabled=True)
     with (media_service(),
           service("opensips", "-F", "-u", "opensips", "-f", "/tmp/openvos-sip/opensips.cfg"),
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client,
@@ -631,6 +847,8 @@ if __name__ == "__main__":
         second_client.settimeout(0.4)
         assert api("extensions/online") == []
         _, algorithms = wait_ready(lambda: register(client, 1, 200))
+        status = api("system/status")
+        assert status == dict(opensips=True, rtpengine=True, database=True), status
         check_carrier_options(client)
         seq = 3
         for algorithm in algorithms[1:]:
@@ -638,6 +856,7 @@ if __name__ == "__main__":
             seq += 2
         check_inbound_calls(client, account_id, seq)
         check_outbound_call(client, account_id, extension_id)
+        api("system/wecom", dict(enabled=False), 204, "PUT")
         seq += 4
         assert api("access")["extensions"][0]["online"]
         assert api("extensions/online") == [extension_id]

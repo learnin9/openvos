@@ -80,7 +80,7 @@ update_index() { apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 up
 
 echo "1/4 检查软件源和依赖"
 update_index
-apt_install ca-certificates curl openssl rsyslog logrotate
+apt_install ca-certificates curl openssl rsyslog logrotate fonts-droid-fallback fonts-dejavu-core
 key=/usr/share/keyrings/opensips-org.gpg
 list=/etc/apt/sources.list.d/opensips.list
 repo="deb [signed-by=$key] https://apt.opensips.org trixie 4.0-releases"

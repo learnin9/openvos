@@ -1,6 +1,10 @@
 package telephony
 
-import "gorm.io/gorm"
+import (
+	"gorm.io/gorm"
+
+	"openvos/internal/billing"
+)
 
 type OutboundPhoneCall struct {
 	Number string
@@ -9,11 +13,19 @@ type OutboundPhoneCall struct {
 }
 
 type OutboundTarget struct {
-	Account      string
-	Carrier      string
-	GatewayIP    string
-	GatewayPort  uint16
-	GatewayProto string
+	AccountID            uint64
+	Balance              billing.Money
+	CreditLimit          billing.Money
+	Account              string
+	Carrier              string
+	CarrierAccountID     *uint64
+	CarrierAccountName   string
+	CarrierAccountNumber string
+	GatewayIP            string
+	GatewayPort          uint16
+	GatewayProto         string
+	SaleGroupID          *uint64
+	CostGroupID          *uint64
 }
 
 func (c OutboundPhoneCall) Lookup(db *gorm.DB) (OutboundTarget, error) {
@@ -23,7 +35,11 @@ func (c OutboundPhoneCall) Lookup(db *gorm.DB) (OutboundTarget, error) {
 		return target, gorm.ErrRecordNotFound
 	}
 	err := outboundRoutes(db, c.Called).
-		Select("a.code AS account, t.code AS carrier, t.gateway_ip, t.gateway_port, t.gateway_proto").
+		Select(`a.id AS account_id, a.code AS account, a.balance, a.credit_limit, t.code AS carrier,
+			ca.id AS carrier_account_id, ca.name AS carrier_account_name, ca.number AS carrier_account_number,
+			t.gateway_ip, t.gateway_port, t.gateway_proto, a.rate_group_id AS sale_group_id,
+			COALESCE(t.rate_group_id, ca.rate_group_id) AS cost_group_id`).
+		Joins("LEFT JOIN carrier_accounts ca ON ca.id=t.carrier_account_id").
 		Joins("JOIN extensions e ON e.account_id=a.id AND e.enabled=1").
 		Where("e.username=? AND e.domain=?", c.Number, c.Domain).Take(&target).Error
 	return target, err

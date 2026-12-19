@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { AudioLines, Eye, EyeOff, RefreshCw } from "lucide-react";
+import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Captcha, request, Session } from "../lib/access";
 
@@ -8,29 +8,57 @@ const minPasswordLength = 8;
 
 export function AuthGate({ children }: GateProps) {
   const [session, setSession] = useState<Session | null>();
-  const [error, setError] = useState("");
+  const [confirmLogout, setConfirmLogout] = useState(false);
   useEffect(() => {
     let active = true;
-    const expire = () => setSession(null);
+    const expire = () => { setConfirmLogout(false); setSession(null); };
     window.addEventListener("session-expired", expire);
     request("auth/session").then(s => { if (active) setSession(s); })
       .catch(() => { if (active) expire(); });
     return () => { active = false; window.removeEventListener("session-expired", expire); };
   }, []);
   async function logout() {
-    try {
-      await request("auth/logout", "POST", {});
-      setSession(null);
-      setError("");
-    } catch { setError("退出失败，请检查网络后重试"); }
+    await request("auth/logout", "POST", {});
+    setConfirmLogout(false);
+    setSession(null);
   }
   if (session === undefined) return <div className="boot" role="status">正在检查登录状态…</div>;
+  const askLogout = () => setConfirmLogout(true);
   return <>
-    {error && <div role="alert" className="auth-alert">{error}</div>}
-    {session && !session.mustChange ? children(logout) :
+    {session && !session.mustChange ? children(askLogout) :
       <Login key={session ? "password" : "login"} change={Boolean(session)}
-        success={setSession} logout={logout} />}
+        success={setSession} logout={askLogout} />}
+    {confirmLogout && <LogoutConfirm cancel={() => setConfirmLogout(false)} logout={logout} />}
   </>;
+}
+
+function LogoutConfirm({ cancel, logout }: { cancel: () => void; logout: () => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try { await logout(); }
+    catch { setError("退出失败，请检查网络后重试"); setBusy(false); }
+  }
+  return <dialog ref={dialog} aria-labelledby="logout-title"
+    onCancel={event => { event.preventDefault(); if (!busy) cancel(); }}>
+    <form onSubmit={submit}>
+      <h2 id="logout-title">确定退出登录？</h2>
+      {error && <div role="alert">{error}</div>}
+      <footer>
+        <Button type="button" variant="tertiary" isDisabled={busy} onPress={cancel}>取消</Button>
+        <Button type="submit" isDisabled={busy}>确认退出</Button>
+      </footer>
+    </form>
+  </dialog>;
 }
 
 function Login({ change, success, logout }: {
@@ -89,7 +117,7 @@ function Login({ change, success, logout }: {
   return <main className="login-screen">
     <div className="login-panel">
       <section className="identity" aria-label="OpenVOS 系统">
-        <div className="brand"><span><AudioLines /></span>OpenVOS</div>
+        <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="56" height="56" />OpenVOS</div>
         <div className="identity-title">话务管理系统</div>
         <svg viewBox="0 0 480 340" aria-hidden="true">
           {Array.from({ length: 36 }, (_, i) => <path key={i}

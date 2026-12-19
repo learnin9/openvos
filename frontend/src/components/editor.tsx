@@ -1,15 +1,19 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Access, AccessSection, Extension, Inbound, Match, Outbound, Trunk, request, titles } from "../lib/access";
+import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Match, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
 
-type Mode = Exclude<AccessSection, "rates"> | "preview";
+type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
 export type EditItem =
+  | { mode: "accounts"; creditAccount: Account }
+  | { mode: "accounts"; accountProfile: Account }
   | { mode: "extensions"; extension: Extension }
   | { mode: "trunks"; trunk: Trunk }
   | { mode: "inbound"; inbound: Inbound }
-  | { mode: "outbound"; outbound: Outbound };
-type FieldsProps = { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound };
+  | { mode: "outbound"; outbound: Outbound }
+  | { mode: "carrierAccounts"; carrierAccount: CarrierAccount }
+  | { mode: "carrierBinding"; trunk: Trunk };
+type FieldsProps = { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account; accountProfile?: Account; carrierAccount?: CarrierAccount };
 
 function randomSIPPassword() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -99,19 +103,49 @@ function TrunkEndpoints({ trunk }: { trunk?: Trunk }) {
   </>;
 }
 
-function Fields({ mode, data, extension, trunk, inbound, outbound }: FieldsProps) {
+function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount }: FieldsProps) {
   const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
   const [customer, setCustomer] = useState(trunk?.kind === "customer");
   const [phone, setPhone] = useState(!inbound?.targetTrunkId);
   const [target, setTarget] = useState(inbound?.extensionId ?? inbound?.targetTrunkId ?? "");
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
+  if (mode === "carrierAccounts") return <>
+    <label>运营商名称<input name="name" defaultValue={carrierAccount?.name} required maxLength={64} /></label>
+    <label>运营商结算账号<input name="number" defaultValue={carrierAccount?.number} required maxLength={64} /></label>
+    <label>默认成本费率组
+      <select name="rateGroupId" defaultValue={carrierAccount?.rateGroupId ?? ""}>
+        <option value="">未设置</option>
+        {data.rateGroups.filter(g => g.kind === "cost").map(g => <option key={g.id} value={g.id}>{groupLabel(g)}</option>)}
+      </select>
+    </label>
+    <p>绑定的落地中继可以单独指定成本费率。未指定时沿用结算账户的默认组。</p>
+  </>;
+  if (mode === "carrierBinding") return <>
+    <p>运营商中继 {trunk?.code}</p>
+    <label>运营商结算账户
+      <select name="carrierAccountId" defaultValue={trunk?.carrierAccountId ?? ""}>
+        <option value="">未绑定</option>
+        {data.carrierAccounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.number}</option>)}
+      </select>
+    </label>
+    <p>{data.carrierAccounts.length ? "绑定变更会应用于下一通呼出。" : "可以先在「运营商结算账户」创建上家账单账号。"}</p>
+  </>;
   return <>
     {mode === "accounts" && <>
-      <label>账户编码<input name="code" placeholder="字母、数字、点、横线或下划线" required pattern="[a-zA-Z0-9_.\-]+" maxLength={64} /></label>
-      <label>账户名称<input name="name" required maxLength={128} /></label>
-      <label>付费模式<select name="billingMode"><option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>
-      <p>新账户余额为 0 元。创建后可人工充值，尚未启用通话扣费。</p>
+      {creditAccount ? <p>{creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p> : <>
+        <label>账户编码<input name="code" placeholder="字母、数字、点、横线或下划线" required pattern="[a-zA-Z0-9_.\-]+"
+          maxLength={64} defaultValue={accountProfile?.code} disabled={!!accountProfile} /></label>
+        <label>账户名称<input name="name" required maxLength={128} defaultValue={accountProfile?.name} /></label>
+        <label>付费模式<select name="billingMode" defaultValue={accountProfile?.billingMode}>
+          <option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>
+        <label>公司名称<input name="company" maxLength={128} defaultValue={accountProfile?.company} /></label>
+        <label>电子邮箱<input type="email" name="email" maxLength={254} defaultValue={accountProfile?.email} /></label>
+        <label>手机号码<input type="tel" name="mobile" maxLength={21} defaultValue={accountProfile?.mobile} /></label>
+      </>}
+      {!accountProfile && <><label>欠费额度（元）<input name="creditLimit" inputMode="decimal" required
+        pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={creditAccount?.creditLimit ?? "0"} /></label>
+      <p>余额加上欠费额度用于判断能否发起付费呼出。填 0 表示仅使用现有余额。</p></>}
     </>}
     {mode === "trunks" && <>
       <label>中继编码<input name="code" required maxLength={32} pattern="[a-zA-Z0-9_.\-]+" defaultValue={trunk?.code} /></label>
@@ -134,8 +168,8 @@ function Fields({ mode, data, extension, trunk, inbound, outbound }: FieldsProps
     </>}
     {mode === "trunks" && <>
       <TrunkEndpoints trunk={trunk} />
-      {trunk?.rateGroupId && ((trunk.kind === "customer") !== customer || (customer && trunk.accountId !== account)) &&
-        <p role="alert">更换角色或所属账户后将解除此中继的费率绑定。</p>}
+      {(trunk?.rateGroupId || trunk?.carrierAccountId) && ((trunk.kind === "customer") !== customer || (customer && trunk.accountId !== account)) &&
+        <p role="alert">更换角色或所属账户后将解除此中继的直接费率和结算账户绑定。</p>}
       <div className="checks"><label><input type="checkbox" name="allowReceive" defaultChecked={trunk?.allowReceive} />允许接收</label>
       <label><input type="checkbox" name="allowSend" defaultChecked={trunk?.allowSend} />允许送话</label></div>
     </>}
@@ -165,14 +199,14 @@ function Fields({ mode, data, extension, trunk, inbound, outbound }: FieldsProps
       <p>先匹配最长前缀，相同前缀优先选择数值更大的规则。</p>
     </>}
     {mode === "preview" && <label>被叫号码<input name="number" {...digits} /></label>}
-    {mode !== "trunks" && mode !== "preview" &&
+    {!creditAccount && !accountProfile && mode !== "trunks" && mode !== "preview" &&
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled ?? inbound?.enabled ?? outbound?.enabled} />保存后启用</label>}
   </>;
 }
 
 type Props = FieldsProps & { close: () => void; saved: () => void };
 export function Editor({ close, saved, ...fields }: Props) {
-  const { mode, extension, trunk, inbound, outbound } = fields;
+  const { mode, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount } = fields;
   const editing = extension ?? inbound ?? outbound;
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
@@ -199,7 +233,15 @@ export function Editor({ close, saved, ...fields }: Props) {
     try {
       if (mode === "preview") setMatch(await request(mode, "POST", body));
       else {
-        if (editing) await request(mode + "/" + editing.id, "PUT", { ...body, enabled: body.enabled === true });
+        if (mode === "carrierBinding" && trunk) {
+          const carrierAccountId = body.carrierAccountId;
+          await request("trunks/" + trunk.id + "/carrier-account", "PUT", carrierAccountId ? { carrierAccountId } : { clear: true });
+        } else if (mode === "carrierAccounts") {
+          await request(carrierAccount ? mode + "/" + carrierAccount.id : mode, carrierAccount ? "PUT" : "POST",
+            { ...body, rateGroupId: body.rateGroupId || null });
+        } else if (creditAccount) await request("accounts/" + creditAccount.id + "/credit-limit", "PUT", { creditLimit: body.creditLimit });
+        else if (accountProfile) await request("accounts/" + accountProfile.id, "PUT", body);
+        else if (editing) await request(mode + "/" + editing.id, "PUT", { ...body, enabled: body.enabled === true });
         else if (trunk) await request("trunks/" + trunk.id, "PUT", {
           ...body, allowReceive: body.allowReceive === true, allowSend: body.allowSend === true,
         });
@@ -211,7 +253,8 @@ export function Editor({ close, saved, ...fields }: Props) {
   }
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit} onChange={() => setMatch(undefined)}>
-      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (editing || trunk ? "编辑" : "新增") + titles[mode]}</h2>
+      <header><h2 id="editor-title">{mode === "carrierBinding" ? "绑定运营商结算账户" : creditAccount ? "调整欠费额度" :
+        mode === "preview" ? "呼出匹配预览" : (editing || trunk || carrierAccount || accountProfile ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
       <Fields {...fields} />

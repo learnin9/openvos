@@ -2,8 +2,28 @@ package billing
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
+
+func TestCreditLimit(t *testing.T) {
+	first, next := Money(500000), Money(10000)
+	rates := RatePair{Sale: MatchedRate{Rate: Rate{FirstPrice: &first, NextPrice: &next}}}
+	if !rates.CanStart(-1500000, 2000000) || rates.CanStart(-1500001, 2000000) {
+		t.Fatal("余额加欠费额度必须足以支付完整首段")
+	}
+	first = 0
+	if rates.CanStart(-2000000, 2000000) {
+		t.Fatal("首段为零且续段收费时，仍需有可用额度")
+	}
+	next = 0
+	if !rates.CanStart(-2000001, 2000000) {
+		t.Fatal("达到欠费额度的账户应允许零价呼出")
+	}
+	if b, err := json.Marshal(Money(math.MinInt64)); err != nil || string(b) != `"-9223372036854.775808"` {
+		t.Fatalf("最小余额序列化错误，%s，%v", b, err)
+	}
+}
 
 func TestMoney(t *testing.T) {
 	for _, tc := range []struct {

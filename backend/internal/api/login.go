@@ -90,21 +90,47 @@ func (s server) login(c *gin.Context) {
 }
 
 func (s server) changePassword(c *gin.Context) {
-	if !c.GetBool("mustChange") {
-		c.JSON(403, gin.H{"error": "仅首次登录可使用此接口"})
-		return
-	}
 	var body struct {
-		Password string `json:"password"`
+		Password        string `json:"password"`
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if !decode(c, &body) {
 		return
 	}
-	version, err := auth.ChangeInitial(s.db.WithContext(c.Request.Context()), body.Password)
+	db := s.db.WithContext(c.Request.Context())
+	var version auth.PasswordVersion
+	var err error
+	if c.GetBool("mustChange") {
+		version, err = auth.ChangeInitial(db, body.Password)
+	} else {
+		if body.CurrentPassword == "" || body.CurrentPassword == body.Password {
+			c.JSON(400, gin.H{"error": "请填写当前密码，新密码须与当前密码不同"})
+			return
+		}
+		result, verifyErr := auth.Verify(s.db, c.ClientIP(), auth.Username, body.CurrentPassword)
+		if verifyErr != nil {
+			s.failure(c, verifyErr)
+			return
+		}
+		if result.RetryAfter > 0 {
+			s.guard.RevokeIP(c.ClientIP())
+			blocked(c, result.RetryAfter)
+			return
+		}
+		if !result.Valid {
+			c.JSON(400, gin.H{"error": "当前密码错误"})
+			return
+		}
+		if c.MustGet("passwordVersion") != result.Session.PasswordVersion {
+			c.JSON(401, gin.H{"error": auth.ErrStale.Error()})
+			return
+		}
+		version, err = auth.ChangePassword(db, result.Session.PasswordVersion, body.Password)
+	}
 	switch {
 	case errors.Is(err, auth.ErrWeak):
 		c.JSON(400, gin.H{"error": err.Error()})
-	case errors.Is(err, auth.ErrChanged):
+	case errors.Is(err, auth.ErrChanged) || errors.Is(err, auth.ErrStale):
 		c.JSON(401, gin.H{"error": err.Error()})
 	case err != nil:
 		s.failure(c, err)
@@ -115,6 +141,10 @@ func (s server) changePassword(c *gin.Context) {
 }
 
 func (s server) requireSession(allowInitial bool) gin.HandlerFunc {
+	return s.sessionRequired(allowInitial, false)
+}
+
+func (s server) sessionRequired(allowInitial, allowStatusWhenOffline bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, _ := c.Cookie(cookieName)
 		state, ok := s.guard.Session(token, c.ClientIP())
@@ -124,6 +154,10 @@ func (s server) requireSession(allowInitial bool) gin.HandlerFunc {
 		}
 		version, err := auth.CurrentPasswordVersion(s.db.WithContext(c.Request.Context()))
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			if allowStatusWhenOffline && !state.MustChange {
+				c.Set("databaseUnavailable", true)
+				return
+			}
 			s.failure(c, err)
 			c.Abort()
 			return
@@ -139,6 +173,7 @@ func (s server) requireSession(allowInitial bool) gin.HandlerFunc {
 			return
 		}
 		c.Set("mustChange", state.MustChange)
+		c.Set("passwordVersion", state.PasswordVersion)
 	}
 }
 
