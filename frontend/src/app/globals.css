@@ -67,6 +67,8 @@ tbody tr:hover { background: #f6fbfa; }
 .toggle[aria-checked=true] span { background: var(--accent); }
 .toggle[aria-checked=true] span::before { transform: translateX(13px); }
 .directions { gap: 16px; }
+.row-edit { min-height: 44px; padding: 0 8px; color: var(--accent); font-weight: 600; }
+.row-edit:hover { text-decoration: underline; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
 .empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 220px; color: var(--muted); }

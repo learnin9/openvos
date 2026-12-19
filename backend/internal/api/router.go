@@ -78,10 +78,12 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/auth/password", s.requireSession(true), s.limit(false), s.changePassword)
 	g.Use(s.requireSession(false))
 	g.GET("/access", s.snapshot)
+	g.GET("/extensions/online", s.onlineExtensions)
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))
 	g.POST("/extensions", s.create(func() creator {
-		return &telephony.NewExtension{OpenSIPSDatabase: s.opensipsDatabase}
+		return &telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
 	}))
+	g.PUT("/extensions/:id", s.updateExtension)
 	g.POST("/trunks", s.create(func() creator { return &telephony.Trunk{} }))
 	g.POST("/inbound", s.create(func() creator { return &telephony.InboundRoute{} }))
 	g.POST("/outbound", s.create(func() creator { return &telephony.OutboundRoute{} }))

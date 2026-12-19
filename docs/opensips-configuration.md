@@ -10,7 +10,7 @@
 
 ## 1. 配置文件边界
 
-建议正式部署使用固定入口 `/etc/opensips/opensips.cfg`。入口本身只按顺序包含片段，便于审查运行中的版本。以下是建议布局，尚未部署到系统目录。
+部署使用固定入口 `/etc/opensips/opensips.cfg`。仓库中的 `opensips/opensips.cfg` 包含 `node.cfg`、`modules.cfg`、`routes/main.cfg` 和 `routes/registration.cfg`。注册路由由主路由调用，模块只在 `modules.cfg` 加载。以下是后续接入呼叫的建议布局。
 
 ```text
 opensips.cfg

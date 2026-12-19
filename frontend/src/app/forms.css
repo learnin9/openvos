@@ -11,6 +11,9 @@ form footer { justify-content: flex-end; gap: 10px; padding-top: 14px; border-to
 .checks { gap: 22px; }
 form input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 .endpoint { display: grid; grid-template-columns: minmax(0,1fr) 86px 84px; gap: 7px; padding-top: 6px; }
+.extension-password { display: grid; gap: 6px; }
+.password-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.password-actions [role=status] { color: var(--muted); font-size: 13px; }
 .result, [role=alert] { padding: 12px; border-radius: 9px; background: #e1f5ed; color: #075443; overflow-wrap: anywhere; }
 [role=alert] { background: #fff1ee; color: #9d3028; }
 .workspace > [role=alert] { margin-top: 18px; }

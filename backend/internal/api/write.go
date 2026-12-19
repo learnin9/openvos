@@ -42,6 +42,9 @@ func (s server) failure(c *gin.Context, err error) {
 		case 1062:
 			c.JSON(409, gin.H{"error": "记录冲突，请检查编码、号码、来源或路由优先级"})
 			return
+		case 1451:
+			c.JSON(409, gin.H{"error": "此配置仍被路由引用，请先调整相关路由"})
+			return
 		case 1452, 4025:
 			c.JSON(400, gin.H{"error": "请检查账户归属、目标和字段约束"})
 			return
@@ -54,6 +57,23 @@ func (s server) failure(c *gin.Context, err error) {
 }
 
 type creator interface{ Create(*gorm.DB) error }
+
+func (s server) updateExtension(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	item := telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
+	if !decode(c, &item) {
+		return
+	}
+	if err := item.Update(s.db.WithContext(c.Request.Context()), id); err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
 
 func (s server) create(newItem func() creator) gin.HandlerFunc {
 	return func(c *gin.Context) {

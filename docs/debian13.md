@@ -44,6 +44,40 @@ bash install.sh --install
 
 以下第 1 至 3 节为手动安装与配置参考。自动安装成功后无需再执行，尤其不要用回环模板替换已有节点配置。
 
+## 启用数据库话机注册
+
+基础安装使用回环路由，其注册来源与话机号码固定。即使后台已生成 `opensips.subscriber` 记录，从普通话机连接回环路由仍可能收到 `403 Forbidden`。
+
+把仓库中 `opensips/` 下的注册配置按原目录结构更新到 `/etc/opensips/`。服务加载 `opensips.cfg`，由它包含以下片段。
+
+| 文件 | 职责 |
+| --- | --- |
+| `node.cfg` | 监听所有 IPv4 网卡的 UDP 5060 |
+| `modules.cfg` | 集中加载模块，设置数据库鉴权和位置表持久化 |
+| `routes/main.cfg` | 唯一主路由，将 REGISTER 转入注册路由 |
+| `routes/registration.cfg` | Digest 鉴权、管理端授权、保存或注销注册 |
+
+在 `modules.cfg` 中将两处 `@DB_PASSWORD@` 替换为信令数据库账号 `opensips` 的密码，可从初始化生成的私有 `opensips.cnf` 中读取。默认业务授权地址为 `127.0.0.1:8080`，在 `routes/registration.cfg` 中可按实际管理端口调整。
+
+更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
+
+```sh
+opensips -C -f "/etc/opensips/opensips.cfg"
+```
+
+话机的注册服务器填写 OpenSIPS 可达地址，传输选择 UDP，端口为 5060。SIP 域名和号码使用后台的值，账户及话机都要启用。同一域下每个号码只保留一个 Contact。新客户端通过鉴权和业务授权并注册成功后，替换原有 Contact。旧客户端如果继续自动注册，也会在下一次注册成功时接管该号码。该入口处理 REGISTER 和注销，其他 SIP 方法返回 405。
+
+当前路由发出 MD5 挑战。管理端可同时保存 SHA-512-256、SHA-256 和 MD5 摘要，实际可用算法取决于 `www_challenge` 的设置。对于旧版仅保存 SHA-256 的话机，可在路由中启用 SHA-256，或者在后台重新填写注册密码，补齐其他摘要。
+
+| 注册响应 | 检查项 |
+| --- | --- |
+| 首次 `401 Unauthorized` | 正常的 Digest 挑战，客户端应带认证信息重试 |
+| 重试后仍为 `401 Unauthorized` | 核对号码、注册密码、SIP 域名，以及客户端选择的 Digest 算法是否已有对应摘要 |
+| `403 Registration Denied` | 检查所属账户和话机是否启用，核对 Go 进程与 OpenSIPS 配置所用数据库 |
+| `503 Service Unavailable`，且 `P-Registrar-Error` 为 `Too many registered contacts` | 核对节点是否已加载带 `force-registration` 的注册路由 |
+| `503 Registration Service Unavailable` | 检查本机 OpenVOS 进程、管理端口及数据库连接 |
+| `200 OK` | 注册成功，刷新「话机管理」查看在线状态 |
+
 ## 1. 安装 OpenSIPS 4.0
 
 确认 `VERSION_CODENAME=trixie`。使用 OpenSIPS 官方稳定仓库，签名密钥只对这个源生效。
@@ -114,19 +148,19 @@ lsmod | grep '^xt_RTPENGINE'
 
 ## 3. 部署回环配置
 
-[OpenSIPS 入口](../opensips/opensips.cfg) 包含节点、模块和路由。监听 `127.0.0.1:5060/udp`，只接受本机模拟 PBX（5062）和话机（5064），话机号码为 1001。位置表在内存中，MI 使用权限 0600 的 `/tmp/openvos-mi.sock`。服务部署时建议改为 `/run/opensips/openvos-mi.sock`，通过受控服务身份访问。
+[回环入口](../opensips/lab/opensips.cfg) 包含节点、模块和路由。监听 `127.0.0.1:5060/udp`，只接受本机模拟 PBX（5062）和话机（5064），话机号码为 1001。位置表在内存中，MI 使用权限 0600 的 `/tmp/openvos-mi.sock`。服务部署时建议改为 `/run/opensips/openvos-mi.sock`，通过受控服务身份访问。
 
-[节点配置](../opensips/node.cfg) 使用 Debian amd64 模块目录。其他架构按第 1 节查到的 `rtpengine.so` 所在目录调整 `mpath`。先检查仓库入口，再备份和安装。下列示例选用需要内核模块的配置。
+[回环节点配置](../opensips/lab/node.cfg) 使用 Debian amd64 模块目录。其他架构按第 1 节查到的 `rtpengine.so` 所在目录调整 `mpath`。先检查仓库入口，再备份和安装。下列示例选用需要内核模块的配置。
 
 ```sh
 opensips -V
-opensips -C -f "$PWD/opensips/opensips.cfg"
+opensips -C -f "$PWD/opensips/lab/opensips.cfg"
 backup=$(mktemp -d /root/openvos-config.XXXXXXXX)
 cp -a /etc/opensips /etc/rtpengine "$backup/"
 printf '备份目录 %s\n' "$backup"
 install -d /etc/opensips/routes
-install -m 0644 opensips/*.cfg /etc/opensips/
-install -m 0644 opensips/routes/*.cfg /etc/opensips/routes/
+install -m 0644 opensips/lab/*.cfg /etc/opensips/
+install -m 0644 opensips/lab/routes/*.cfg /etc/opensips/routes/
 install -m 0644 rtpengine/rtpengine-kernel.conf /etc/rtpengine/rtpengine.conf
 opensips -C -f /etc/opensips/opensips.cfg
 ```
@@ -136,7 +170,7 @@ opensips -C -f /etc/opensips/opensips.cfg
 | [rtpengine-kernel.conf](../rtpengine/rtpengine-kernel.conf) | 宿主机验收使用 `table = 0` 和 `no-fallback = true`，内核接口不可用时启动失败，便于发现问题 |
 | [rtpengine.conf](../rtpengine/rtpengine.conf) | Docker 测试使用 `table = -1`，明确禁用内核转发。宿主机要回退到用户态时也可以换用这个模板 |
 
-两份模板均与 [OpenSIPS 模块参数](../opensips/modules.cfg) 对齐，NG 监听 `127.0.0.1:2223/udp`，媒体端口为 UDP 30000–30100，挂断后立即清理。接入真实网络前应先实现来源校验、鉴权与路由，再按网卡地址设置 `interface`，有 NAT 时可用 `本机地址!通告地址`。仅对可信对端开放所需信令和媒体端口，NG 与 MI 保持私有。
+两份模板均与 [OpenSIPS 回环模块参数](../opensips/lab/modules.cfg) 对齐，NG 监听 `127.0.0.1:2223/udp`，媒体端口为 UDP 30000–30100，挂断后立即清理。接入真实网络前应先实现来源校验、鉴权与路由，再按网卡地址设置 `interface`，有 NAT 时可用 `本机地址!通告地址`。仅对可信对端开放所需信令和媒体端口，NG 与 MI 保持私有。
 
 配置检查成功且内核模块已加载后，先启动媒体服务再启动信令服务。安装过程可能已经启动默认配置，需重启使新参数生效。
 

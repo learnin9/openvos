@@ -29,11 +29,12 @@ export function request(path: "auth/session"): Promise<Session>;
 export function request(path: "auth/captcha"): Promise<Captcha>;
 export function request(path: "auth/login" | "auth/password", method: "POST", body: object): Promise<Session>;
 export function request(path: "access", method?: "GET"): Promise<Access>;
+export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "preview", method: "POST", body: object): Promise<Match>;
-export function request(path: string, method: "POST" | "PATCH", body: object): Promise<void>;
-export async function request(path: string, method = "GET", body?: object): Promise<unknown> {
+export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
+export async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch("/api/" + path, {
-    method, cache: "no-store",
+    method, signal, cache: "no-store",
     headers: { "Content-Type": "application/json", "X-OpenVOS": "1" },
     body: body && JSON.stringify(body),
   });

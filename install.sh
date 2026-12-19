@@ -27,7 +27,7 @@ source /etc/os-release
     fail "仅支持 Debian 13 amd64。"
 [[ -d /run/systemd/system ]] || fail "需要运行 systemd 的 Debian 主机或完整虚拟机。"
 for file in database/{init.sh,opensips/grants.sql,openvos/001_access.sql} \
-    opensips/{opensips,node,modules,routes/main,routes/relay}.cfg rtpengine/{rtpengine,rtpengine-kernel}.conf; do
+    opensips/lab/{opensips,node,modules,routes/main,routes/relay}.cfg rtpengine/{rtpengine,rtpengine-kernel}.conf; do
     [[ -s $file ]] || fail "缺少 $file，请使用完整项目目录。"
 done
 installed() {
@@ -115,8 +115,8 @@ echo "2/4 安装缺失的软件包，已有服务保留原配置"
 # 在包首次启动前放好回环配置。dpkg 遇到这些配置时保留本地版本。
 if [[ -z $sip ]]; then
     install -d /etc/opensips/routes
-    install -m 0644 opensips/{opensips,node,modules}.cfg /etc/opensips/
-    install -m 0644 opensips/routes/{main,relay}.cfg /etc/opensips/routes/
+    install -m 0644 opensips/lab/{opensips,node,modules}.cfg /etc/opensips/
+    install -m 0644 opensips/lab/routes/{main,relay}.cfg /etc/opensips/routes/
 fi
 if [[ -z $rtp ]]; then
     template=rtpengine/rtpengine-kernel.conf

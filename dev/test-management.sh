@@ -34,10 +34,14 @@ INSERT INTO admin_login_ips VALUES ('192.0.2.10', 2);
 SQL
 # 模拟已有原生订户，验证冲突时新话机也会回滚。
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
-sed "s/@DB_PASSWORD@/$(sed -n 's/^password=//p' "$secrets/opensips.cnf")/g" /templates/registration.cfg.in >/tmp/registration.cfg
-chown opensips /tmp/registration.cfg
+mkdir -p /tmp/openvos-sip/routes
+cp /templates/{opensips,node}.cfg /tmp/openvos-sip/
+cp /templates/routes/{main,registration}.cfg /tmp/openvos-sip/routes/
+printf 's/@DB_PASSWORD@/%s/g\n' "$(sed -n 's/^password=//p' "$secrets/opensips.cnf")" |
+    sed -f - /templates/modules.cfg >/tmp/openvos-sip/modules.cfg
+chown -R opensips:opensips /tmp/openvos-sip
 opensips -V
-runuser -u opensips -- opensips -C -f /tmp/registration.cfg
+runuser -u opensips -- opensips -C -f /tmp/openvos-sip/opensips.cfg
 cat >/tmp/openvos.toml <<TOML
 [admin]
 port=8080

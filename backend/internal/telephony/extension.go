@@ -23,19 +23,29 @@ type Extension struct {
 	Online    bool   `json:"online" gorm:"->;-:migration"`
 }
 
-type NewExtension struct {
+type ExtensionInput struct {
 	Extension
 	Password         string `json:"password"`
 	OpenSIPSDatabase string `json:"-"`
 }
 
-func (e *NewExtension) Create(db *gorm.DB) error {
+func (e *ExtensionInput) validate() error {
 	e.Domain = strings.ToLower(strings.TrimSpace(e.Domain))
 	if !digits.MatchString(e.Username) || len(e.Domain) > 64 || !domainPattern.MatchString(e.Domain) || e.AccountID == 0 {
 		return validation.Error("请检查话机号码、域名及所属账户")
 	}
-	if len(strings.TrimSpace(e.Password)) < 12 || len(e.Password) > 128 {
+	if e.Password != "" && (len(strings.TrimSpace(e.Password)) < 12 || len(e.Password) > 128) {
 		return validation.Error("话机密码长度应为 12 至 128 字节")
+	}
+	return nil
+}
+
+func (e *ExtensionInput) Create(db *gorm.DB) error {
+	if err := e.validate(); err != nil {
+		return err
+	}
+	if e.Password == "" {
+		return validation.Error("请填写话机注册密码")
 	}
 	e.ID = 0
 	return db.Transaction(func(tx *gorm.DB) error {
@@ -46,8 +56,17 @@ func (e *NewExtension) Create(db *gorm.DB) error {
 	})
 }
 
+const registeredExtension = `EXISTS(SELECT 1 FROM ? AS l
+ WHERE l.username=e.username AND l.domain=e.domain AND l.expires>UNIX_TIMESTAMP())`
+
 func Extensions(db *gorm.DB, opensipsDatabase string, rows *[]Extension) error {
 	table := clause.Table{Name: opensipsDatabase + ".location"}
-	return db.Raw(`SELECT e.*, EXISTS(SELECT 1 FROM ? AS l WHERE l.username=e.username
- AND l.domain=e.domain AND l.expires>UNIX_TIMESTAMP()) AS online FROM extensions e ORDER BY e.id DESC`, table).Scan(rows).Error
+	return db.Raw("SELECT e.*, "+registeredExtension+" AS online FROM extensions e ORDER BY e.id DESC", table).Scan(rows).Error
+}
+
+func OnlineExtensionIDs(db *gorm.DB, opensipsDatabase string) ([]string, error) {
+	table := clause.Table{Name: opensipsDatabase + ".location"}
+	ids := []string{}
+	err := db.Raw("SELECT e.id FROM extensions e WHERE "+registeredExtension, table).Scan(&ids).Error
+	return ids, err
 }

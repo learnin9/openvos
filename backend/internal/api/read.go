@@ -33,3 +33,12 @@ func (s server) snapshot(c *gin.Context) {
 	}
 	c.JSON(200, data)
 }
+
+func (s server) onlineExtensions(c *gin.Context) {
+	ids, err := telephony.OnlineExtensionIDs(s.db.WithContext(c.Request.Context()), s.opensipsDatabase)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(200, ids)
+}

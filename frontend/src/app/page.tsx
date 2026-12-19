@@ -8,7 +8,7 @@ import { Navigation } from "../components/navigation";
 import { Summary } from "../components/summary";
 import { Records } from "../components/records";
 import { AuthGate } from "../components/auth-gate";
-import { Access, Section, initial, request, titles } from "../lib/access";
+import { Access, Extension, Section, initial, request, titles } from "../lib/access";
 
 const descriptions = {
   accounts: "管理计费账户、付费模式与接入权限",
@@ -25,11 +25,12 @@ export default function Home() {
 function Dashboard({ logout }: { logout: () => void }) {
   const [section, setSection] = useState<Section>("accounts");
   const [menu, setMenu] = useState(false);
-  const [editor, setEditor] = useState<Section | "preview">();
+  const [editor, setEditor] = useState<Section | "preview" | Extension>();
   const [data, setData] = useState<Access>(initial);
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  const loaded = Boolean(time);
 
   async function refresh() {
     setBusy(true);
@@ -52,6 +53,41 @@ function Dashboard({ logout }: { logout: () => void }) {
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
 
+  useEffect(() => {
+    if (section !== "extensions" || busy || !loaded) return;
+    const controller = new AbortController();
+    let checking = false;
+
+    async function checkOnline() {
+      if (checking || document.hidden || controller.signal.aborted) return;
+      checking = true;
+      try {
+        const online = new Set(await request("extensions/online", "GET", undefined, controller.signal));
+        if (controller.signal.aborted) return;
+        setData(current => {
+          if (current.extensions.every(e => e.online === online.has(e.id))) return current;
+          return { ...current, extensions: current.extensions.map(e => {
+            const registered = online.has(e.id);
+            return e.online === registered ? e : { ...e, online: registered };
+          }) };
+        });
+      } catch {
+        // 暂时无法读取时保留上次状态，下一轮继续查询。
+      } finally {
+        checking = false;
+      }
+    }
+
+    void checkOnline();
+    const timer = window.setInterval(checkOnline, 1000);
+    document.addEventListener("visibilitychange", checkOnline);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkOnline);
+    };
+  }, [section, busy, loaded]);
+
   async function change(id: string, body: object) {
     setBusy(true);
     try { await request(section + "/" + id, "PATCH", body); await refresh(); }
@@ -59,6 +95,7 @@ function Dashboard({ logout }: { logout: () => void }) {
   }
   const route = section === "inbound" || section === "outbound";
   const title = titles[section] + (route ? "" : "管理");
+  const editingExtension = typeof editor === "object" ? editor : undefined;
   return <>
     <Navigation section={section} open={menu} close={() => setMenu(false)} />
     <main>
@@ -77,11 +114,12 @@ function Dashboard({ logout }: { logout: () => void }) {
           </div>
         </header>
         {error && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
-        <Summary data={data} loaded={Boolean(time)} />
-        {time && <Records key={section} section={section} data={data} pending={busy} change={change} />}
+        <Summary data={data} loaded={loaded} />
+        {time && <Records key={section} section={section} data={data} pending={busy} change={change} editExtension={setEditor} />}
       </div>
     </main>
-    {editor && <Editor mode={editor} data={data} close={() => setEditor(undefined)}
+    {editor && <Editor mode={typeof editor === "string" ? editor : "extensions"} extension={editingExtension}
+      data={data} close={() => setEditor(undefined)}
       saved={() => { setEditor(undefined); void refresh(); }} />}
   </>;
 }

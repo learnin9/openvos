@@ -1,9 +1,71 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Access, Match, Section, request, titles } from "../lib/access";
+import { Access, Extension, Match, Section, request, titles } from "../lib/access";
 
 type Mode = Section | "preview";
+
+function randomSIPPassword() {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  let password: string;
+  do {
+    const bytes = crypto.getRandomValues(new Uint8Array(20));
+    password = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+  } while (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[-_]/.test(password));
+  return password;
+}
+
+function ExtensionPassword({ editing }: { editing: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [password, setPassword] = useState("");
+  const [feedback, setFeedback] = useState("");
+
+  function generate() {
+    setPassword(randomSIPPassword());
+    setFeedback("已生成新密码");
+  }
+
+  async function copy() {
+    if (!password) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(password);
+      } else {
+        // 直接通过 HTTP 打开的管理端也需要支持复制。
+        const field = input.current!;
+        const buffer = document.createElement("textarea");
+        buffer.value = password;
+        buffer.readOnly = true;
+        buffer.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+        const active = document.activeElement;
+        field.closest("dialog")!.append(buffer);
+        try {
+          buffer.select();
+          if (!document.execCommand("copy")) throw new Error("复制失败");
+        } finally {
+          buffer.remove();
+          if (active instanceof HTMLElement) active.focus();
+        }
+      }
+      setFeedback("已复制");
+    } catch {
+      setFeedback("复制失败，请检查浏览器剪贴板权限");
+    }
+  }
+
+  return <div className="extension-password">
+    <label>{editing ? "新注册密码" : "注册密码"}
+      <input ref={input} name="password" type="password" autoComplete="new-password" required={!editing}
+        minLength={12} maxLength={128} value={password}
+        onChange={e => { setPassword(e.target.value); setFeedback(""); }} />
+    </label>
+    <div className="password-actions">
+      <Button type="button" variant="tertiary" onPress={generate}>随机复杂密码</Button>
+      <Button type="button" variant="tertiary" isDisabled={!password} onPress={copy}>复制</Button>
+      <span role="status">{feedback}</span>
+    </div>
+  </div>;
+}
 
 function Endpoint({ name, label }: { name: "source" | "gateway"; label: string }) {
   return <fieldset><legend>{label}</legend>
@@ -17,8 +79,8 @@ function Endpoint({ name, label }: { name: "source" | "gateway"; label: string }
   </fieldset>;
 }
 
-function Fields({ mode, data }: { mode: Mode; data: Access }) {
-  const [account, setAccount] = useState("");
+function Fields({ mode, data, extension }: { mode: Mode; data: Access; extension?: Extension }) {
+  const [account, setAccount] = useState(extension?.accountId ?? "");
   const [customer, setCustomer] = useState(false);
   const [phone, setPhone] = useState(true);
   const carriers = data.trunks.filter(t => t.kind === "carrier");
@@ -42,10 +104,11 @@ function Fields({ mode, data }: { mode: Mode; data: Access }) {
         {data.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
       </select></label>}
     {mode === "extensions" && <>
-      <label>话机号码<input name="username" autoComplete="off" {...digits} /></label>
-      <label>SIP 域名<input name="domain" required placeholder="sip.example.com" maxLength={64} /></label>
-      <label>注册密码<input name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} /></label>
-      <p>请使用独立的强密码。保存后无法查看原文，注册需要账户和话机均已启用。</p>
+      <label>话机号码<input name="username" defaultValue={extension?.username} autoComplete="off" {...digits} /></label>
+      <label>SIP 域名<input name="domain" defaultValue={extension?.domain} required placeholder="sip.example.com" maxLength={64} /></label>
+      <ExtensionPassword editing={Boolean(extension)} />
+      {extension ? <p>仅修改所属账户或启停状态时可留空。修改号码或域名需要填写注册密码。</p> :
+        <p>保存后无法查看密码原文，注册需要账户和话机均已启用。</p>}
     </>}
     {mode === "trunks" && <>
       <Endpoint name="source" label="接收来源" /><Endpoint name="gateway" label="送话地址" />
@@ -78,12 +141,12 @@ function Fields({ mode, data }: { mode: Mode; data: Access }) {
     </>}
     {mode === "preview" && <label>被叫号码<input name="number" {...digits} /></label>}
     {mode !== "trunks" && mode !== "preview" &&
-      <label className="check"><input type="checkbox" name="enabled" />保存后启用</label>}
+      <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled} />保存后启用</label>}
   </>;
 }
 
-type Props = { mode: Mode; data: Access; close: () => void; saved: () => void };
-export function Editor({ mode, data, close, saved }: Props) {
+type Props = { mode: Mode; data: Access; extension?: Extension; close: () => void; saved: () => void };
+export function Editor({ mode, data, extension, close, saved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,16 +166,20 @@ export function Editor({ mode, data, close, saved }: Props) {
     setError("");
     try {
       if (mode === "preview") setMatch(await request(mode, "POST", body));
-      else { await request(mode, "POST", body); saved(); }
+      else {
+        if (extension) await request("extensions/" + extension.id, "PUT", { ...body, enabled: body.enabled === true });
+        else await request(mode, "POST", body);
+        saved();
+      }
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit} onChange={() => setMatch(undefined)}>
-      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : "新增" + titles[mode]}</h2>
+      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (extension ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <Fields data={data} mode={mode} />
+      <Fields data={data} mode={mode} extension={extension} />
       {match && <div role="status" className="result">匹配 {match.prefix} · 优先级 {match.priority} · 出口 {match.code}</div>}
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>

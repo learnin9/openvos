@@ -1,10 +1,11 @@
 import { ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
 import { ReactNode, useState } from "react";
-import { Access, Section, titles } from "../lib/access";
+import { Access, Extension, Section, titles } from "../lib/access";
 
 type Props = {
   section: Section; data: Access; pending: boolean;
   change: (id: string, body: object) => void;
+  editExtension: (extension: Extension) => void;
 };
 type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
 const headings = {
@@ -18,7 +19,7 @@ const pageSize = 10;
 const address = (ip: string, port: number, proto: string) =>
   (ip.includes(":") ? "[" + ip + "]" : ip) + ":" + port + " / " + proto.toUpperCase();
 
-function rowsFor({ section, data, pending, change }: Props): Row[] {
+function rowsFor({ section, data, pending, change, editExtension }: Props): Row[] {
   const accounts = new Map(data.accounts.map(a => [a.id, a.name + " · " + a.code]));
   const trunks = new Map(data.trunks.map(t => [t.id, t.code]));
   const extensions = new Map(data.extensions.map(e => [e.id, e.username + "@" + e.domain]));
@@ -40,7 +41,14 @@ function rowsFor({ section, data, pending, change }: Props): Row[] {
         String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0)));
     }
     case "extensions":
-      return data.extensions.map(e => row(e, e.username, e.domain, accounts.get(e.accountId)!, e.online ? "在线" : "离线"));
+      return data.extensions.map(e => {
+        const record = row(e, e.username, e.domain, accounts.get(e.accountId)!, e.online ? "在线" : "离线");
+        return { ...record, controls: <div className="directions">
+          {record.controls}
+          <button type="button" className="row-edit" disabled={pending}
+            aria-label={`编辑话机 ${e.username}@${e.domain}`} onClick={() => editExtension(e)}>编辑</button>
+        </div> };
+      });
     case "trunks":
       return data.trunks.map(t => ({
         id: t.id, enabled: t.allowReceive || t.allowSend,

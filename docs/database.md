@@ -132,4 +132,4 @@ OpenSIPS 4.0.3 实测原生库 13 张表（含 `version` 自身，12 条版本�
 
 Debian 13 amd64、MariaDB 11.8.9、OpenSIPS 4.0.3 实测通过中文改密提示、终端隐藏输入、空密码和不一致重试、新密码独立登录、新装、重复执行保护、权限拒绝、归属约束、路由冲突和原始话单写入读取。测试还用 `db_mysql` 和 `permissions` 真实读取 `address`，回环 UDP 5062 的 OPTIONS 得到 200，5064 得到 403。
 
-服务器完成初始化后，可用[管理端隔离测试](./management.md#隔离测试)验证 Digest 注册、注销和位置查询。管理端创建话机时事务写入 `extensions` 和 `opensips.subscriber` 的 SHA-256 摘要。默认[回环配置](../opensips/modules.cfg) 仍使用内存位置表。不要直接替换在用服务器配置。
+服务器完成初始化后，可[启用数据库话机注册](./debian13.md#启用数据库话机注册)。管理端创建话机时在同一事务写入 `extensions` 和 `opensips.subscriber`，分别将 MD5、SHA-256、SHA-512-256 的 HA1 存入 `ha1`、`ha1_sha256`、`ha1_sha512t256`。更换注册密码、号码或域名时，在同一事务更新三个摘要。默认[回环配置](../opensips/lab/modules.cfg)使用内存位置表。

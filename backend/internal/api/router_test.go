@@ -39,6 +39,7 @@ func TestManagementBoundary(t *testing.T) {
 		want               int
 	}{
 		{"GET", "/api/access", "", false, false, 401},
+		{"GET", "/api/extensions/online", "", false, false, 401},
 		{"POST", "/api/accounts", "{}", true, true, 403},
 		{"POST", "/api/accounts", `{"code":"test","name":"甲","billingMode":"other"}`, true, false, 400},
 		{"POST", "/api/accounts", `{"ignored":1}`, true, false, 400},

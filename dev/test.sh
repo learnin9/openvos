@@ -12,6 +12,6 @@ case ${1:-all} in
 esac
 
 docker run --rm --network none --cap-drop=ALL \
-    -v "$PWD/dev:/devtools:ro" -v "$PWD/opensips:/cfg:ro" \
+    -v "$PWD/dev:/devtools:ro" -v "$PWD/opensips/lab:/cfg:ro" \
     -v "$PWD/rtpengine:/media-config:ro" \
     "$image" python3 -u /devtools/smoke.py
