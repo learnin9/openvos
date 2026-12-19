@@ -52,12 +52,24 @@ bash install.sh --install
 
 | 文件 | 职责 |
 | --- | --- |
-| `node.cfg` | 监听所有 IPv4 网卡的 UDP 5060 |
+| `node.cfg` | 监听所有 IPv4 网卡的 UDP 和 TCP 5060 |
+| `database.local.cfg` | 本机私有数据库连接参数，由 `database.example.cfg` 创建 |
 | `modules.cfg` | 集中加载模块，设置数据库鉴权和位置表持久化 |
-| `routes/main.cfg` | 唯一主路由，将 REGISTER 转入注册路由 |
+| `routes/main.cfg` | 分发 REGISTER 和 OPTIONS，静默丢弃未知来源的其他请求 |
 | `routes/registration.cfg` | Digest 鉴权、管理端授权、保存或注销注册 |
+| `routes/trunk-options.cfg` | 从管理端读取来源授权和运营商 OPTIONS 探测目标 |
+| `routes/inbound.cfg` | 解析运营商呼入规则，转发到分机或客户中继，并交给 RTPengine 代理媒体 |
 
-在 `modules.cfg` 中将两处 `@DB_PASSWORD@` 替换为信令数据库账号 `opensips` 的密码，可从初始化生成的私有 `opensips.cnf` 中读取。默认业务授权地址为 `127.0.0.1:8080`，在 `routes/registration.cfg` 中可按实际管理端口调整。
+首次部署时，从仓库根目录创建私有参数文件。已有 `/etc/opensips/database.local.cfg` 时，直接编辑该文件。
+
+```sh
+sudo install -o root -g opensips -m 0640 opensips/database.example.cfg /etc/opensips/database.local.cfg
+sudoedit /etc/opensips/database.local.cfg
+```
+
+将 `YOUR_DB_PASSWORD` 替换为初始化生成的私有 `opensips.cnf` 中的信令数据库密码。从旧配置升级时，也可以把现用的数据库连接串移到 `db_default_url`。OpenSIPS 启动时通过 `include_file` 读取该文件，`auth_db` 和 `usrloc` 共用该连接参数。
+
+默认业务授权和探测配置地址为 `127.0.0.1:8080`。管理端使用其他端口时，同时调整 `routes/main.cfg`、`routes/registration.cfg`、`routes/trunk-options.cfg` 和 `routes/inbound.cfg` 中的回环 URL。
 
 更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
 
@@ -65,7 +77,7 @@ bash install.sh --install
 opensips -C -f "/etc/opensips/opensips.cfg"
 ```
 
-话机的注册服务器填写 OpenSIPS 可达地址，传输选择 UDP，端口为 5060。SIP 域名和号码使用后台的值，账户及话机都要启用。同一域下每个号码只保留一个 Contact。新客户端通过鉴权和业务授权并注册成功后，替换原有 Contact。旧客户端如果继续自动注册，也会在下一次注册成功时接管该号码。该入口处理 REGISTER 和注销，其他 SIP 方法返回 405。
+话机的注册服务器填写 OpenSIPS 可达地址，端口为 5060。SIP 域名和号码使用后台的值，账户及话机都要启用。REGISTER 根据 Digest 和账户状态授权，话机可从任意来源 IP 注册。同一域下每个号码只保留一个 Contact。新客户端成功注册后替换原有 Contact，旧客户端继续自动注册时也可以再次接管。
 
 当前路由发出 MD5 挑战。管理端可同时保存 SHA-512-256、SHA-256 和 MD5 摘要，实际可用算法取决于 `www_challenge` 的设置。对于旧版仅保存 SHA-256 的话机，可在路由中启用 SHA-256，或者在后台重新填写注册密码，补齐其他摘要。
 
@@ -76,7 +88,24 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 | `403 Registration Denied` | 检查所属账户和话机是否启用，核对 Go 进程与 OpenSIPS 配置所用数据库 |
 | `503 Service Unavailable`，且 `P-Registrar-Error` 为 `Too many registered contacts` | 核对节点是否已加载带 `force-registration` 的注册路由 |
 | `503 Registration Service Unavailable` | 检查本机 OpenVOS 进程、管理端口及数据库连接 |
-| `200 OK` | 注册成功，刷新「话机管理」查看在线状态 |
+| `200 OK` | 注册成功，「话机管理」自动更新在线状态 |
+
+### 运营商中继 OPTIONS
+
+- 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
+- OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。
+- OpenSIPS 每 30 秒向允许送话的运营商对端地址发送 OPTIONS。节点日志记录未收到 `200` 的探测。在 `node.cfg` 中设置 `xlog_level=3` 可查看成功探测。探测只检查 SIP 可达性。
+- 「中继管理」显示最近两分钟的 OPTIONS 应答和探测状态。部署状态展示时须同时更新 OpenVOS 程序以及 `routes/main.cfg` 和 `routes/trunk-options.cfg`。
+- 对接公网运营商时，保留节点已有的 SIP 公告地址配置。通过 NAT 部署的节点应将监听套接字的公告地址和端口设为运营商可回包的映射地址。
+
+### 运营商呼入联调
+
+1. 中继管理中为来话运营商打开「接收」。核对来话来源 IP、源端口和传输协议。只有对端地址与实际来话来源不同时，才需要单独填写来话来源。
+2. 在「呼入路由」新增并启用规则，选择来源运营商，填写 INVITE 请求 URI 中的完整被叫号码，例如 `12345`，再选择已启用账户下的分机或客户中继。分机必须已注册，客户中继必须开启「送话」。
+3. 确认 RTPengine 的 NG 接口与 `modules.cfg` 中的 `rtpengine_sock` 一致，且 SIP 公告地址和 RTPengine 媒体地址均可由对应终端访问。升级时保留已有的 `database.local.cfg` 和节点的通告配置。
+4. 更新 `openvos` 和 OpenSIPS 接入配置。执行 `opensips -C -f "/etc/opensips/opensips.cfg"` 检查，通过后在维护窗口重启。用运营商测试号码检查振铃、接听、双向音频、取消和挂断。
+
+找不到可用呼入规则时返回 `404`，规则命中但分机离线时返回 `480`。当前呼入仅接收带 SDP 的初始 INVITE，支持接听、取消和挂断。呼出送话、会话内媒体重新协商和计费仍待接入。
 
 ## 1. 安装 OpenSIPS 4.0
 

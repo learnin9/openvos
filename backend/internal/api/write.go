@@ -37,6 +37,10 @@ func (s server) failure(c *gin.Context, err error) {
 		c.JSON(404, gin.H{"error": "未找到记录或没有可用路由"})
 		return
 	}
+	if errors.Is(err, telephony.ErrTrunkInUse) {
+		c.JSON(409, gin.H{"error": err.Error()})
+		return
+	}
 	if errors.As(err, &sql) {
 		switch sql.Number {
 		case 1062:
@@ -57,22 +61,25 @@ func (s server) failure(c *gin.Context, err error) {
 }
 
 type creator interface{ Create(*gorm.DB) error }
+type updater interface{ Update(*gorm.DB, uint64) error }
 
-func (s server) updateExtension(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil || id == 0 {
-		c.Status(http.StatusNotFound)
-		return
+func (s server) update(newItem func() updater) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+		if err != nil || id == 0 {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		item := newItem()
+		if !decode(c, item) {
+			return
+		}
+		if err := item.Update(s.db.WithContext(c.Request.Context()), id); err != nil {
+			s.failure(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
 	}
-	item := telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
-	if !decode(c, &item) {
-		return
-	}
-	if err := item.Update(s.db.WithContext(c.Request.Context()), id); err != nil {
-		s.failure(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
 }
 
 func (s server) create(newItem func() creator) gin.HandlerFunc {

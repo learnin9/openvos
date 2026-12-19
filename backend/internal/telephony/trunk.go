@@ -1,10 +1,12 @@
 package telephony
 
 import (
+	"errors"
 	"net/netip"
 	"regexp"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"openvos/internal/validation"
 )
@@ -26,6 +28,8 @@ type Trunk struct {
 
 var trunkCode = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
 
+var ErrTrunkInUse = errors.New("此中继仍被路由引用，请先调整相关路由再修改角色或所属账户")
+
 func endpoint(ip string, port uint16, proto string) bool {
 	addr, err := netip.ParseAddr(ip)
 	addr = addr.Unmap()
@@ -33,7 +37,7 @@ func endpoint(ip string, port uint16, proto string) bool {
 		port > 0 && (proto == "udp" || proto == "tcp")
 }
 
-func (t *Trunk) Create(db *gorm.DB) error {
+func (t *Trunk) validate() error {
 	customer := t.Kind == "customer" && t.AccountID != nil && *t.AccountID > 0
 	carrier := t.Kind == "carrier" && t.AccountID == nil
 	if !trunkCode.MatchString(t.Code) || !(customer || carrier) {
@@ -42,8 +46,48 @@ func (t *Trunk) Create(db *gorm.DB) error {
 	if !endpoint(t.SourceIP, t.SourcePort, t.SourceProto) || !endpoint(t.GatewayIP, t.GatewayPort, t.GatewayProto) {
 		return validation.Error("请检查来源和送话的 IP、端口、协议")
 	}
+	return nil
+}
+
+func (t *Trunk) Create(db *gorm.DB) error {
+	if err := t.validate(); err != nil {
+		return err
+	}
 	t.ID = 0
 	return db.Create(t).Error
+}
+
+func (t *Trunk) Update(db *gorm.DB, id uint64) error {
+	if err := t.validate(); err != nil {
+		return err
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		var current Trunk
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
+			return err
+		}
+		if current.Kind != t.Kind || accountID(current.AccountID) != accountID(t.AccountID) {
+			var referenced bool
+			err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM inbound_routes WHERE source_trunk_id=? OR target_trunk_id=?
+ UNION ALL SELECT 1 FROM outbound_routes WHERE target_trunk_id=?)`, id, id, id).Scan(&referenced).Error
+			if err != nil {
+				return err
+			}
+			if referenced {
+				return ErrTrunkInUse
+			}
+		}
+
+		return tx.Model(&current).Select("Code", "Kind", "AccountID", "SourceIP", "SourcePort", "SourceProto",
+			"GatewayIP", "GatewayPort", "GatewayProto", "AllowReceive", "AllowSend").Updates(t).Error
+	})
+}
+
+func accountID(id *uint64) uint64 {
+	if id == nil {
+		return 0
+	}
+	return *id
 }
 
 // MariaDB INET6 会把 IPv4 返回为 ::ffff: 前缀的映射地址。

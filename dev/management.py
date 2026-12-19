@@ -11,14 +11,22 @@ import socket
 import subprocess
 import termios
 import time
+from contextlib import contextmanager
 from uuid import uuid4
 
-from smoke import receive, request, send, service, wait_ready
+from smoke import media, ng, receive, relay_port, request, respond, sdp, send, service, udp, wait_ready
 
 PASSWORD = "local-phone-pass"
 NEW_PASSWORD = "new-local-phone-pass"
 DIGEST_ALGORITHMS = {"SHA-512-256": "sha512_256", "SHA-256": "sha256", "MD5": "md5"}
 cookie = ""
+
+
+@contextmanager
+def media_service():
+    with service("rtpengine", "--config-file=/media-config/rtpengine.conf"):
+        wait_ready(lambda: ng("list"))
+        yield
 
 
 def api(path, body=None, status=200, method=None, login=True):
@@ -67,23 +75,199 @@ def provision():
     api(edit, dict(phone, domain="new.sip.test"), 400, "PUT")
     api(edit, dict(phone, username="1002", password=NEW_PASSWORD), 409, "PUT")
     assert api("access")["extensions"][0] == extension
-    trunk = dict(code="GW1", kind="carrier", sourceIp="192.0.2.1", sourcePort=5060, sourceProto="udp",
-                 gatewayIp="192.0.2.1", gatewayPort=5060, gatewayProto="udp", allowSend=True, allowReceive=True)
+    trunk = dict(code="GW1", kind="carrier", sourceIp="127.0.0.3", sourcePort=5070, sourceProto="udp",
+                 gatewayIp="127.0.0.4", gatewayPort=5080, gatewayProto="udp", allowSend=True, allowReceive=True)
     api("trunks", trunk, 201)
-    api("trunks", dict(trunk, code="GW2", sourcePort=5061), 201)
+    api("trunks", dict(trunk, code="GW2", sourcePort=5071, gatewayPort=5081), 201)
     second, first = api("access")["trunks"]
-    assert first["sourceIp"] == "192.0.2.1"
+    assert first["sourceIp"] == "127.0.0.3" and first["gatewayIp"] == "127.0.0.4"
+    assert (second["sourcePort"], second["gatewayPort"]) == (5071, 5081)
+    second_edit = "trunks/" + second["id"]
+    second_config = dict(trunk, code="GW2", sourcePort=5071, gatewayPort=5081)
+    api(second_edit, dict(second_config, kind="customer", accountId=aid), 204, "PUT")
+    assert api("access")["trunks"][0]["accountId"] == aid
+    api(second_edit, second_config, 204, "PUT")
+    assert api("access")["trunks"][0]["accountId"] is None
+    api("trunks", dict(trunk, code="PBX1", kind="customer", accountId=aid,
+                       sourceIp="127.0.0.6", gatewayIp="127.0.0.6", gatewayPort=5090), 201)
+    customer = api("access")["trunks"][0]
+    assert customer["accountId"] == aid
     api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010123",
                         extensionId=extension["id"], enabled=True), 201)
+    api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010124",
+                        targetTrunkId=customer["id"], enabled=True), 201)
     for prefix, priority, target in [("0", 9, first), ("010", 1, first), ("010", 2, second)]:
         api("outbound", dict(accountId=aid, prefix=prefix, priority=priority,
                              targetTrunkId=target["id"], enabled=True), 201)
     number = dict(accountId=aid, number="010123")
     assert api("preview", number)["code"] == "GW2"
+    first_edit = "trunks/" + first["id"]
+    api(first_edit, dict(trunk, kind="customer", accountId=aid), 409, "PUT")
+    api(first_edit, dict(trunk, code="GW2"), 409, "PUT")
+    api(first_edit, dict(trunk, sourcePort=5071), 409, "PUT")
+    api(first_edit, trunk, 204, "PUT")
+    api(first_edit, dict(trunk, code="GW1-EDIT", sourcePort=5075, gatewayPort=5082, allowReceive=False), 204, "PUT")
+    api("trunks/9999", trunk, 404, "PUT")
     api("trunks/" + second["id"], {"allowSend": False}, 204, "PATCH")
-    assert api("preview", number) == dict(code="GW1", prefix="010", priority=1)
-    assert api("access")["inbound"][0]["did"] == "010123"
+    assert api("preview", number) == dict(code="GW1-EDIT", prefix="010", priority=1)
+    updated = next(t for t in api("access")["trunks"] if t["id"] == first["id"])
+    assert updated["sourcePort"] == 5075 and updated["gatewayPort"] == 5082
+    assert not updated["allowReceive"] and updated["allowSend"]
+    to_customer, to_phone = api("access")["inbound"]
+    assert to_customer["did"] == "010124" and to_customer["targetTrunkId"] == customer["id"]
+    assert to_phone["did"] == "010123" and to_phone["extensionId"] == extension["id"]
+    assert to_customer["sourceTrunkId"] == to_phone["sourceTrunkId"] == first["id"]
     return aid, extension["id"]
+
+
+def check_carrier_options(client):
+    api("trunks", dict(code="GW-TCP", kind="carrier", sourceIp="127.0.0.3", sourcePort=5073, sourceProto="tcp",
+                       gatewayIp="127.0.0.4", gatewayPort=5083, gatewayProto="tcp", allowSend=True), 201)
+    api("trunks", dict(code="GW-TIMEOUT", kind="carrier", sourceIp="127.0.0.3", sourcePort=5074, sourceProto="udp",
+                       gatewayIp="127.0.0.4", gatewayPort=5084, gatewayProto="udp", allowSend=True), 201)
+    ids = {t["code"]: t["id"] for t in api("access")["trunks"]}
+    assert all(sample == {} for sample in api("trunks/options").values())
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_ip,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_port,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_proto,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gateway,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as disabled_gateway,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent_gateway,
+          socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_gateway):
+        carrier.bind(("127.0.0.3", 5075))
+        other_ip.bind(("127.0.0.5", 5075))
+        other_port.bind(("127.0.0.3", 5070))
+        other_proto.bind(("127.0.0.3", 5073))
+        gateway.bind(("127.0.0.4", 5082))
+        disabled_gateway.bind(("127.0.0.4", 5081))
+        silent_gateway.bind(("127.0.0.4", 5084))
+        tcp_gateway.bind(("127.0.0.4", 5083))
+        tcp_gateway.listen(1)
+        tcp_gateway.settimeout(5)
+        carrier.settimeout(2)
+        gateway.settimeout(5)
+        uri = "sip:127.0.0.1"
+        # 有意复用会生成不同 Via 地址的请求构造，授权以实际来源为准。
+        request(carrier, "OPTIONS", 1, uri=uri)
+        receive(carrier, "SIP/2.0 200")
+        unmatched = [client, other_ip, other_port, other_proto]
+        for sock in unmatched:
+            request(sock, "OPTIONS", 2, uri=uri)
+            request(sock, "INVITE", 3, uri=uri)
+        assert not select.select(unmatched, [], [], 0.4)[0], "未授权来源收到 SIP 响应"
+        request(carrier, "INFO", 4, uri=uri)
+        receive(carrier, "SIP/2.0 405")
+        request(carrier, "INVITE", 5, uri="sip:010123@127.0.0.1")
+        receive(carrier, "SIP/2.0 404")
+
+        tcp_carrier.bind(("127.0.0.3", 5073))
+        tcp_carrier.settimeout(2)
+        tcp_carrier.connect(("127.0.0.1", 5060))
+        tcp_carrier.sendall(
+            b"OPTIONS sip:127.0.0.1 SIP/2.0\r\n"
+            b"Via: SIP/2.0/TCP 127.0.0.3:5073;branch=z9hG4bK-openvos-tcp;rport\r\n"
+            b"From: <sip:carrier@127.0.0.3>;tag=lab\r\nTo: <sip:127.0.0.1>\r\n"
+            b"Call-ID: carrier-options-tcp\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n")
+        receive(tcp_carrier, "SIP/2.0 200")
+
+        probe, peer = gateway.recvfrom(16384)
+        assert peer[1] == 5060, peer
+        assert probe.startswith(b"OPTIONS sip:127.0.0.4:5082;transport=udp SIP/2.0"), probe
+        respond(gateway, probe.decode())
+        connection, _ = tcp_gateway.accept()
+        with connection:
+            connection.settimeout(3)
+            with connection.makefile("rb") as request_stream:
+                assert request_stream.readline().startswith(b"OPTIONS sip:127.0.0.4:5083;transport=tcp ")
+                headers = []
+                for line in iter(request_stream.readline, b"\r\n"):
+                    assert line, "TCP OPTIONS 请求未结束"
+                    if line.startswith(b"To:"):
+                        line = line.rstrip() + b";tag=carrier\r\n"
+                    if line.startswith((b"Via:", b"From:", b"To:", b"Call-ID:", b"CSeq:")):
+                        headers.append(line)
+                connection.sendall(b"SIP/2.0 200 OK\r\n" + b"".join(headers) + b"Content-Length: 0\r\n\r\n")
+        assert not select.select([disabled_gateway], [], [], 0.2)[0], "收到已关闭送话中继的探测"
+
+        def probe_result():
+            status = api("trunks/options")
+            if not status[ids["GW-TIMEOUT"]].get("outbound"):
+                raise TimeoutError("未记录运营商的 OPTIONS 超时")
+            assert status[ids["GW1-EDIT"]] == dict(inbound="ok", outbound="ok"), status
+            assert status[ids["GW-TCP"]] == dict(inbound="ok", outbound="ok"), status
+            assert status[ids["GW-TIMEOUT"]] == dict(outbound="failed"), status
+            assert status[ids["GW2"]] == {} and ids["PBX1"] not in status, status
+        wait_ready(probe_result)
+
+
+def check_inbound_calls(phone, account_id, seq):
+    trunks = {row["code"]: row for row in api("access")["trunks"]}
+    carrier_id = trunks["GW1-EDIT"]["id"]
+    api("trunks/" + carrier_id, dict(allowReceive=True), 204, "PATCH")
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as pbx, udp() as caller_rtp, udp() as callee_rtp):
+        carrier.bind(("127.0.0.3", 5075))
+        carrier.settimeout(3)
+        pbx.bind(("127.0.0.6", 5090))
+        pbx.settimeout(3)
+        offer = sdp(caller_rtp.getsockname()[1])
+        request(carrier, "INVITE", 1, uri="sip:99999@127.0.0.1", call="unknown-did")
+        receive(carrier, "SIP/2.0 404")
+        api("accounts/" + account_id, dict(enabled=False), 204, "PATCH")
+        request(carrier, "INVITE", 1, uri="sip:010123@127.0.0.1", call="disabled-account", body=offer)
+        receive(carrier, "SIP/2.0 404")
+        api("accounts/" + account_id, dict(enabled=True), 204, "PATCH")
+        for did, target, uri in [
+            ("010123", phone, "sip:1001@127.0.0.2:5064"),
+            ("010124", pbx, "sip:010124@127.0.0.6:5090;transport=udp"),
+        ]:
+            call = "inbound-" + did
+            request(carrier, "INVITE", 1, uri=f"sip:{did}@127.0.0.1", call=call, body=offer)
+            invite = receive(target, f"INVITE {uri} SIP/2.0")
+            # 回应携带该端点的 Contact，供会话内 ACK 和 BYE 使用。
+            contact = f"sip:{did}@{target.getsockname()[0]}:{target.getsockname()[1]}"
+            reply_headers = ["SIP/2.0 200 OK"]
+            for line in invite.splitlines():
+                if line.startswith(("Via:", "Record-Route:", "From:", "To:", "Call-ID:", "CSeq:")):
+                    reply_headers.append(line + (";tag=phone" if line.startswith("To:") else ""))
+            reply_headers.append(f"Contact: <{contact}>")
+            send(target, reply_headers, sdp(callee_rtp.getsockname()[1]))
+            reply = receive(carrier, "SIP/2.0 200")
+            record_route = re.search(r"Record-Route: (.+?)\r\n", reply)[1]
+            request(carrier, "ACK", 1, contact, record_route, call=call)
+            receive(target, f"ACK {contact} SIP/2.0")
+            to_caller, to_callee = relay_port(invite), relay_port(reply)
+            media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
+            media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
+            request(carrier, "BYE", 2, contact, record_route, call=call)
+            bye = receive(target, f"BYE {contact} SIP/2.0")
+            respond(target, bye)
+            receive(carrier, "SIP/2.0 200")
+            assert not ng("list")["calls"], "挂断后 RTPengine 会话未释放"
+
+        did_uri = "sip:010123@127.0.0.1"
+        phone_uri = "sip:1001@127.0.0.2:5064"
+        branch = uuid4().hex
+        request(carrier, "INVITE", 1, did_uri, call="cancel-inbound", branch=branch, body=offer)
+        invite = receive(phone, f"INVITE {phone_uri} SIP/2.0")
+        respond(phone, invite, "180 Ringing")
+        receive(carrier, "SIP/2.0 180")
+        request(carrier, "CANCEL", 1, did_uri, call="cancel-inbound", branch=branch)
+        cancel = receive(phone, f"CANCEL {phone_uri} SIP/2.0")
+        respond(phone, cancel)
+        receive(carrier, "SIP/2.0 200")
+        respond(phone, invite, "487 Request Terminated")
+        receive(phone, f"ACK {phone_uri} SIP/2.0")
+        receive(carrier, "SIP/2.0 487")
+        request(carrier, "ACK", 1, did_uri, call="cancel-inbound", branch=branch, tagged=True)
+        assert not ng("list")["calls"], "取消后 RTPengine 会话未释放"
+
+        register(phone, seq, 200, expires=0)
+        request(carrier, "INVITE", 1, did_uri, call="offline-extension", body=offer)
+        receive(carrier, "SIP/2.0 480")
+        register(phone, seq + 2, 200)
 
 
 def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):
@@ -181,7 +365,8 @@ if __name__ == "__main__" and len(sys.argv) > 1:
 if __name__ == "__main__":
     cookie = sys.stdin.readline().strip()
     account_id, extension_id = provision()
-    with (service("opensips", "-F", "-u", "opensips", "-f", "/tmp/openvos-sip/opensips.cfg"),
+    with (media_service(),
+          service("opensips", "-F", "-u", "opensips", "-f", "/tmp/openvos-sip/opensips.cfg"),
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as second_client):
         client.bind(("127.0.0.2", 5064))
@@ -190,10 +375,13 @@ if __name__ == "__main__":
         second_client.settimeout(0.4)
         assert api("extensions/online") == []
         _, algorithms = wait_ready(lambda: register(client, 1, 200))
+        check_carrier_options(client)
         seq = 3
         for algorithm in algorithms[1:]:
             register(client, seq, 200, algorithm=algorithm)
             seq += 2
+        check_inbound_calls(client, account_id, seq)
+        seq += 4
         assert api("access")["extensions"][0]["online"]
         assert api("extensions/online") == [extension_id]
 
@@ -233,8 +421,6 @@ if __name__ == "__main__":
             seq += 4
         phone = api("access")["extensions"][0]
         assert phone["id"] == extension_id and phone["domain"] == "new.sip.test" and phone["online"]
-        request(client, "OPTIONS", seq, uri="sip:127.0.0.1")
-        receive(client, "SIP/2.0 405")
         api("accounts/" + account_id, {"enabled": False}, 204, "PATCH")
         api("preview", dict(accountId=account_id, number="010123"), 404)
         register(client, seq + 1, 403, domain="new.sip.test", password=NEW_PASSWORD)

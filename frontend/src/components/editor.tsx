@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Access, Extension, Match, Section, request, titles } from "../lib/access";
+import { Access, Extension, Match, Section, Trunk, request, titles } from "../lib/access";
 
 type Mode = Section | "preview";
 
@@ -67,21 +67,35 @@ function ExtensionPassword({ editing }: { editing: boolean }) {
   </div>;
 }
 
-function Endpoint({ name, label }: { name: "source" | "gateway"; label: string }) {
-  return <fieldset><legend>{label}</legend>
+function Endpoint({ name, label, trunk, hidden = false }: {
+  name: "source" | "gateway"; label: string; trunk?: Trunk; hidden?: boolean;
+}) {
+  return <fieldset hidden={hidden} disabled={hidden}><legend>{label}</legend>
     <div className="endpoint">
-      <input aria-label={label + " IP"} placeholder="IP 地址" required name={name + "Ip"} />
-      <input aria-label={label + "端口"} type="number" min={1} max={65535} required defaultValue={5060} name={name + "Port"} />
-      <select aria-label={label + "协议"} name={name + "Proto"}>
+      <input aria-label={label + " IP"} placeholder="IP 地址" required name={name + "Ip"} defaultValue={trunk?.[`${name}Ip`]} />
+      <input aria-label={label + "端口"} type="number" min={1} max={65535} required
+        name={name + "Port"} defaultValue={trunk?.[`${name}Port`] ?? 5060} />
+      <select aria-label={label + "协议"} name={name + "Proto"} defaultValue={trunk?.[`${name}Proto`] ?? "udp"}>
         <option value="udp">UDP</option><option value="tcp">TCP</option>
       </select>
     </div>
   </fieldset>;
 }
 
-function Fields({ mode, data, extension }: { mode: Mode; data: Access; extension?: Extension }) {
-  const [account, setAccount] = useState(extension?.accountId ?? "");
-  const [customer, setCustomer] = useState(false);
+function TrunkEndpoints({ trunk }: { trunk?: Trunk }) {
+  const [separateSource, setSeparateSource] = useState(Boolean(trunk &&
+    (trunk.sourceIp !== trunk.gatewayIp || trunk.sourcePort !== trunk.gatewayPort || trunk.sourceProto !== trunk.gatewayProto)));
+  return <>
+    <Endpoint name="gateway" label="对端地址" trunk={trunk} />
+    <label className="check"><input type="checkbox" checked={separateSource}
+      onChange={e => setSeparateSource(e.target.checked)} />高级设置：单独指定来话来源</label>
+    <Endpoint name="source" label="来话来源" trunk={trunk} hidden={!separateSource} />
+  </>;
+}
+
+function Fields({ mode, data, extension, trunk }: { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk }) {
+  const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? "");
+  const [customer, setCustomer] = useState(trunk?.kind === "customer");
   const [phone, setPhone] = useState(true);
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
@@ -93,8 +107,9 @@ function Fields({ mode, data, extension }: { mode: Mode; data: Access; extension
       <p>当前仅记录付费模式，尚未启用扣费。</p>
     </>}
     {mode === "trunks" && <>
-      <label>中继编码<input name="code" required maxLength={32} pattern="[a-zA-Z0-9_.\-]+" /></label>
-      <label>中继角色<select name="kind" onChange={e => setCustomer(e.target.value === "customer")}>
+      <label>中继编码<input name="code" required maxLength={32} pattern="[a-zA-Z0-9_.\-]+" defaultValue={trunk?.code} /></label>
+      <label>中继角色<select name="kind" defaultValue={trunk?.kind ?? "carrier"}
+        onChange={e => setCustomer(e.target.value === "customer")}>
         <option value="carrier">运营商中继</option><option value="customer">客户中继</option>
       </select></label>
     </>}
@@ -111,9 +126,9 @@ function Fields({ mode, data, extension }: { mode: Mode; data: Access; extension
         <p>保存后无法查看密码原文，注册需要账户和话机均已启用。</p>}
     </>}
     {mode === "trunks" && <>
-      <Endpoint name="source" label="接收来源" /><Endpoint name="gateway" label="送话地址" />
-      <div className="checks"><label><input type="checkbox" name="allowReceive" />允许接收</label>
-      <label><input type="checkbox" name="allowSend" />允许送话</label></div>
+      <TrunkEndpoints trunk={trunk} />
+      <div className="checks"><label><input type="checkbox" name="allowReceive" defaultChecked={trunk?.allowReceive} />允许接收</label>
+      <label><input type="checkbox" name="allowSend" defaultChecked={trunk?.allowSend} />允许送话</label></div>
     </>}
     {(mode === "inbound" || mode === "outbound") &&
       <label>{mode === "inbound" ? "来源运营商" : "出口运营商"}
@@ -145,8 +160,8 @@ function Fields({ mode, data, extension }: { mode: Mode; data: Access; extension
   </>;
 }
 
-type Props = { mode: Mode; data: Access; extension?: Extension; close: () => void; saved: () => void };
-export function Editor({ mode, data, extension, close, saved }: Props) {
+type Props = { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; close: () => void; saved: () => void };
+export function Editor({ mode, data, extension, trunk, close, saved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -162,12 +177,20 @@ export function Editor({ mode, data, extension, close, saved }: Props) {
     const body = Object.fromEntries(Array.from(new FormData(e.currentTarget), ([k, v]) =>
       [k, ["sourcePort", "gatewayPort", "priority"].includes(k) ? Number(v) :
         ["enabled", "allowReceive", "allowSend"].includes(k) ? true : v]));
+    if (mode === "trunks" && !Object.hasOwn(body, "sourceIp")) {
+      body.sourceIp = body.gatewayIp;
+      body.sourcePort = body.gatewayPort;
+      body.sourceProto = body.gatewayProto;
+    }
     setBusy(true);
     setError("");
     try {
       if (mode === "preview") setMatch(await request(mode, "POST", body));
       else {
         if (extension) await request("extensions/" + extension.id, "PUT", { ...body, enabled: body.enabled === true });
+        else if (trunk) await request("trunks/" + trunk.id, "PUT", {
+          ...body, allowReceive: body.allowReceive === true, allowSend: body.allowSend === true,
+        });
         else await request(mode, "POST", body);
         saved();
       }
@@ -176,10 +199,10 @@ export function Editor({ mode, data, extension, close, saved }: Props) {
   }
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit} onChange={() => setMatch(undefined)}>
-      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (extension ? "编辑" : "新增") + titles[mode]}</h2>
+      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (extension || trunk ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <Fields data={data} mode={mode} extension={extension} />
+      <Fields data={data} mode={mode} extension={extension} trunk={trunk} />
       {match && <div role="status" className="result">匹配 {match.prefix} · 优先级 {match.priority} · 出口 {match.code}</div>}
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>

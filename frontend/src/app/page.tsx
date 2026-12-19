@@ -8,13 +8,15 @@ import { Navigation } from "../components/navigation";
 import { Summary } from "../components/summary";
 import { Records } from "../components/records";
 import { AuthGate } from "../components/auth-gate";
-import { Access, Extension, Section, initial, request, titles } from "../lib/access";
+import { Access, Extension, Section, Trunk, TrunkOptionsStatus, initial, request, titles } from "../lib/access";
+
+type OpenEditor = Section | "preview" | { mode: "extensions"; extension: Extension } | { mode: "trunks"; trunk: Trunk };
 
 const descriptions = {
   accounts: "管理计费账户、付费模式与接入权限",
   extensions: "注册状态来自 OpenSIPS 位置表，停用后已有注册可能保留至过期",
-  trunks: "接收和送话分别授权，当前配置尚未发布到 SIP 节点",
-  inbound: "按来源运营商和完整 DID 配置目标，尚未发布到 SIP 节点",
+  trunks: "配置对端地址与方向权限，运营商中继支持 SIP OPTIONS 探测",
+  inbound: "按来源运营商和完整 DID 将来话送到话机或客户中继",
   outbound: "按账户、最长前缀和优先级预览出口，尚未发布到 SIP 节点",
 };
 
@@ -25,8 +27,9 @@ export default function Home() {
 function Dashboard({ logout }: { logout: () => void }) {
   const [section, setSection] = useState<Section>("accounts");
   const [menu, setMenu] = useState(false);
-  const [editor, setEditor] = useState<Section | "preview" | Extension>();
+  const [editor, setEditor] = useState<OpenEditor>();
   const [data, setData] = useState<Access>(initial);
+  const [trunkOptions, setTrunkOptions] = useState<TrunkOptionsStatus | null>();
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -36,6 +39,7 @@ function Dashboard({ logout }: { logout: () => void }) {
     setBusy(true);
     try {
       setData(await request("access"));
+      setTrunkOptions(undefined);
       setTime(new Date().toLocaleTimeString("zh-CN", { hour12: false }));
       setError("");
     } catch (err) { setError((err as Error).message); }
@@ -54,14 +58,19 @@ function Dashboard({ logout }: { logout: () => void }) {
   }, []);
 
   useEffect(() => {
-    if (section !== "extensions" || busy || !loaded) return;
+    if ((section !== "extensions" && section !== "trunks") || busy || !loaded) return;
     const controller = new AbortController();
     let checking = false;
 
-    async function checkOnline() {
+    async function checkStatus() {
       if (checking || document.hidden || controller.signal.aborted) return;
       checking = true;
       try {
+        if (section === "trunks") {
+          const status = await request("trunks/options", "GET", undefined, controller.signal);
+          if (!controller.signal.aborted) setTrunkOptions(status);
+          return;
+        }
         const online = new Set(await request("extensions/online", "GET", undefined, controller.signal));
         if (controller.signal.aborted) return;
         setData(current => {
@@ -72,19 +81,19 @@ function Dashboard({ logout }: { logout: () => void }) {
           }) };
         });
       } catch {
-        // 暂时无法读取时保留上次状态，下一轮继续查询。
+        if (section === "trunks" && !controller.signal.aborted) setTrunkOptions(null);
       } finally {
         checking = false;
       }
     }
 
-    void checkOnline();
-    const timer = window.setInterval(checkOnline, 1000);
-    document.addEventListener("visibilitychange", checkOnline);
+    void checkStatus();
+    const timer = window.setInterval(checkStatus, 1000);
+    document.addEventListener("visibilitychange", checkStatus);
     return () => {
       controller.abort();
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", checkOnline);
+      document.removeEventListener("visibilitychange", checkStatus);
     };
   }, [section, busy, loaded]);
 
@@ -95,7 +104,6 @@ function Dashboard({ logout }: { logout: () => void }) {
   }
   const route = section === "inbound" || section === "outbound";
   const title = titles[section] + (route ? "" : "管理");
-  const editingExtension = typeof editor === "object" ? editor : undefined;
   return <>
     <Navigation section={section} open={menu} close={() => setMenu(false)} />
     <main>
@@ -115,10 +123,12 @@ function Dashboard({ logout }: { logout: () => void }) {
         </header>
         {error && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
         <Summary data={data} loaded={loaded} />
-        {time && <Records key={section} section={section} data={data} pending={busy} change={change} editExtension={setEditor} />}
+        {time && <Records key={section} section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions}
+          editExtension={extension => setEditor({ mode: "extensions", extension })}
+          editTrunk={trunk => setEditor({ mode: "trunks", trunk })} />}
       </div>
     </main>
-    {editor && <Editor mode={typeof editor === "string" ? editor : "extensions"} extension={editingExtension}
+    {editor && <Editor {...(typeof editor === "string" ? { mode: editor } : editor)}
       data={data} close={() => setEditor(undefined)}
       saved={() => { setEditor(undefined); void refresh(); }} />}
   </>;

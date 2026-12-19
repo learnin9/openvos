@@ -8,7 +8,7 @@ test -f "$binary"
 test -f "$runner"
 docker run --rm -i --network none --tmpfs /var/lib/mysql \
     -v "$PWD/database:/database:ro" -v "$PWD/dev:/devtools:ro" \
-    -v "$PWD/opensips:/templates:ro" -v "$binary:/usr/local/bin/openvos:ro" \
+    -v "$PWD/opensips:/templates:ro" -v "$PWD/rtpengine:/media-config:ro" -v "$binary:/usr/local/bin/openvos:ro" \
     -v "$runner:/usr/local/bin/management.test:ro" \
     openvos-db:trixie bash -seu <<'TEST'
 set -o pipefail
@@ -35,10 +35,21 @@ SQL
 # 模拟已有原生订户，验证冲突时新话机也会回滚。
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
 mkdir -p /tmp/openvos-sip/routes
-cp /templates/{opensips,node}.cfg /tmp/openvos-sip/
-cp /templates/routes/{main,registration}.cfg /tmp/openvos-sip/routes/
-printf 's/@DB_PASSWORD@/%s/g\n' "$(sed -n 's/^password=//p' "$secrets/opensips.cnf")" |
-    sed -f - /templates/modules.cfg >/tmp/openvos-sip/modules.cfg
+cp /templates/opensips.cfg /tmp/openvos-sip/
+sed 's/0\.0\.0\.0:5060/127.0.0.1:5060/' /templates/node.cfg >/tmp/openvos-sip/node.cfg
+cp /templates/modules.cfg /tmp/openvos-sip/
+printf '\nxlog_level=3\n' >>/tmp/openvos-sip/node.cfg
+cp /templates/routes/{main,registration,inbound}.cfg /tmp/openvos-sip/routes/
+sed 's/timer_route\[carrier_options, 30\]/timer_route[carrier_options, 3]/' \
+    /templates/routes/trunk-options.cfg >/tmp/openvos-sip/routes/trunk-options.cfg
+if opensips -C -f /tmp/openvos-sip/opensips.cfg >/tmp/missing-database-config.log 2>&1; then
+    echo "缺少数据库参数文件时配置检查应失败" >&2
+    exit 1
+fi
+grep -q 'database.local.cfg' /tmp/missing-database-config.log
+printf 'db_default_url = "mysql://opensips:%s@127.0.0.1/opensips"\n' \
+    "$(sed -n 's/^password=//p' "$secrets/opensips.cnf")" >/tmp/openvos-sip/database.local.cfg
+printf '\nmodparam("tm", "fr_timeout", 2)\n' >>/tmp/openvos-sip/modules.cfg
 chown -R opensips:opensips /tmp/openvos-sip
 opensips -V
 runuser -u opensips -- opensips -C -f /tmp/openvos-sip/opensips.cfg

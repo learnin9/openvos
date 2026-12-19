@@ -10,11 +10,12 @@
 
 ## 1. 配置文件边界
 
-部署使用固定入口 `/etc/opensips/opensips.cfg`。仓库中的 `opensips/opensips.cfg` 包含 `node.cfg`、`modules.cfg`、`routes/main.cfg` 和 `routes/registration.cfg`。注册路由由主路由调用，模块只在 `modules.cfg` 加载。以下是后续接入呼叫的建议布局。
+部署使用固定入口 `/etc/opensips/opensips.cfg`。仓库中的接入入口先读取 `node.cfg` 和私有的 `database.local.cfg`，再加载 `modules.cfg` 及注册、运营商探测路由。以下是后续接入呼叫的建议布局。
 
 ```text
 opensips.cfg
 node.cfg                 本机监听地址、对外通告地址、进程数与日志级别
+database.local.cfg       OpenSIPS 默认数据库连接参数
 modules.cfg              加载模块、模块参数、私有管理接口
 routes/
   main.cfg               请求入口、事务去重、CANCEL 与会话内请求分流
@@ -26,6 +27,7 @@ routes/
 
 ```opensips
 include_file "node.cfg"
+include_file "database.local.cfg"
 include_file "modules.cfg"
 include_file "routes/main.cfg"
 include_file "routes/access.cfg"

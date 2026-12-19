@@ -40,6 +40,9 @@ func TestManagementBoundary(t *testing.T) {
 	}{
 		{"GET", "/api/access", "", false, false, 401},
 		{"GET", "/api/extensions/online", "", false, false, 401},
+		{"GET", "/api/trunks/options", "", false, false, 401},
+		{"PUT", "/api/trunks/1", "{}", false, false, 401},
+		{"PUT", "/api/trunks/0", "{}", true, false, 404},
 		{"POST", "/api/accounts", "{}", true, true, 403},
 		{"POST", "/api/accounts", `{"code":"test","name":"甲","billingMode":"other"}`, true, false, 400},
 		{"POST", "/api/accounts", `{"ignored":1}`, true, false, 400},
@@ -66,7 +69,7 @@ func TestManagementBoundary(t *testing.T) {
 	}
 }
 
-func TestRegistrationRejectsNonlocalRequests(t *testing.T) {
+func TestInternalSIPRejectsNonlocalRequests(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	s := server{log: zap.NewNop()}
 	handler := s.router(config.Config{})
@@ -78,15 +81,24 @@ func TestRegistrationRejectsNonlocalRequests(t *testing.T) {
 		{peer: "192.0.2.1:10000", forwarded: "127.0.0.1"},
 		{peer: "127.0.0.1:10000", forwarded: "192.0.2.1"},
 	} {
-		req := httptest.NewRequest("GET", "/internal/register/sip.test/1001", nil)
-		req.RemoteAddr = tc.peer
-		if tc.forwarded != "" {
-			req.Header.Set("X-Forwarded-For", tc.forwarded)
-		}
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, req)
-		if w.Code != 403 {
-			t.Errorf("内部接口对 %s 返回 %d，预期 403", tc.peer, w.Code)
+		for _, endpoint := range []struct{ method, path string }{
+			{"GET", "/internal/register/sip.test/1001"},
+			{"GET", "/internal/trunks/source/udp/192.0.2.1/5060"},
+			{"GET", "/internal/trunks/probes"},
+			{"GET", "/internal/trunks/inbound/udp/192.0.2.1/5060/12345"},
+			{"POST", "/internal/trunks/options/inbound/udp/192.0.2.1/5060"},
+			{"POST", "/internal/trunks/options/outbound/ok"},
+		} {
+			req := httptest.NewRequest(endpoint.method, endpoint.path, nil)
+			req.RemoteAddr = tc.peer
+			if tc.forwarded != "" {
+				req.Header.Set("X-Forwarded-For", tc.forwarded)
+			}
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			if w.Code != 403 {
+				t.Errorf("内部接口 %s 对 %s 返回 %d，预期 403", endpoint.path, tc.peer, w.Code)
+			}
 		}
 	}
 }

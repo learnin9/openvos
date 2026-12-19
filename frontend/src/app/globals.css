@@ -71,6 +71,8 @@ tbody tr:hover { background: #f6fbfa; }
 .row-edit:hover { text-decoration: underline; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
+.probe-failed { background: #fff1ee; color: #9d3028; }
+.trunk-address { display: inline-block; padding-block: 6px; white-space: pre-line; overflow-wrap: anywhere; }
 .empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 220px; color: var(--muted); }
 .records footer { padding: 8px 16px 8px 20px; gap: 6px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
 .records footer span { margin-right: auto; }

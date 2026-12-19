@@ -19,5 +19,6 @@ Cargo.lock
 /backend/openvos
 /backend/openvos.exe
 openvos.toml
+/opensips/database.local.cfg
 *.log
 /.local/

@@ -10,6 +10,7 @@ export type Trunk = {
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
   allowReceive: boolean; allowSend: boolean;
 };
+export type TrunkOptionsStatus = Record<string, { inbound?: "ok"; outbound?: "ok" | "failed" }>;
 type Rule = { id: string; accountId: string; enabled: boolean };
 export type Inbound = Rule & {
   sourceTrunkId: string; did: string; extensionId: string | null; targetTrunkId: string | null;
@@ -30,6 +31,7 @@ export function request(path: "auth/captcha"): Promise<Captcha>;
 export function request(path: "auth/login" | "auth/password", method: "POST", body: object): Promise<Session>;
 export function request(path: "access", method?: "GET"): Promise<Access>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
+export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
 export function request(path: "preview", method: "POST", body: object): Promise<Match>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
 export async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {
