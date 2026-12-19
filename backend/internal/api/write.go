@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"openvos/internal/billing"
 	"openvos/internal/telephony"
 	"openvos/internal/validation"
 )
@@ -37,13 +38,33 @@ func (s server) failure(c *gin.Context, err error) {
 		c.JSON(404, gin.H{"error": "未找到记录或没有可用路由"})
 		return
 	}
-	if errors.Is(err, telephony.ErrTrunkInUse) {
+	if errors.Is(err, telephony.ErrTrunkInUse) || errors.Is(err, billing.ErrReferenceConflict) {
 		c.JSON(409, gin.H{"error": err.Error()})
 		return
 	}
 	if errors.As(err, &sql) {
 		switch sql.Number {
 		case 1062:
+			if c.FullPath() == "/api/inbound" || c.FullPath() == "/api/inbound/:id" {
+				c.JSON(409, gin.H{"error": "该来源运营商已有相同 DID 的呼入路由"})
+				return
+			}
+			if c.FullPath() == "/api/outbound" || c.FullPath() == "/api/outbound/:id" {
+				c.JSON(409, gin.H{"error": "该账户已有相同号码前缀和优先级的呼出路由"})
+				return
+			}
+			if c.FullPath() == "/api/recharges" {
+				c.JSON(409, gin.H{"error": billing.ErrReferenceConflict.Error()})
+				return
+			}
+			if c.FullPath() == "/api/rates" || c.FullPath() == "/api/rates/:id" {
+				c.JSON(409, gin.H{"error": "组内主被叫前缀组合已存在，请编辑已有费率"})
+				return
+			}
+			if c.FullPath() == "/api/rateGroups" || c.FullPath() == "/api/rateGroups/:id" {
+				c.JSON(409, gin.H{"error": "同类型的费率组名称已存在"})
+				return
+			}
 			c.JSON(409, gin.H{"error": "记录冲突，请检查编码、号码、来源或路由优先级"})
 			return
 		case 1451:
@@ -99,6 +120,20 @@ func (s server) create(newItem func() creator) gin.HandlerFunc {
 var resources = map[string]string{
 	"accounts": "accounts", "extensions": "extensions", "trunks": "trunks",
 	"inbound": "inbound_routes", "outbound": "outbound_routes",
+	"rates": "rates", "rateGroups": "rate_groups",
+}
+
+func (s server) quote(c *gin.Context) {
+	var p billing.QuoteRequest
+	if !decode(c, &p) {
+		return
+	}
+	result, err := p.Preview(s.db.WithContext(c.Request.Context()))
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(200, result)
 }
 
 func (s server) switchState(c *gin.Context) {

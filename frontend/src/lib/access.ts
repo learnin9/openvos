@@ -1,10 +1,13 @@
 export type Account = {
+  balance: string;
+  rateGroupId: string | null;
   id: string; code: string; name: string; billingMode: "prepaid" | "postpaid"; enabled: boolean;
 };
 export type Extension = {
   id: string; accountId: string; username: string; domain: string; online: boolean; enabled: boolean;
 };
 export type Trunk = {
+  rateGroupId: string | null;
   id: string; code: string; accountId: string | null; kind: "carrier" | "customer";
   sourceIp: string; sourcePort: number; sourceProto: string;
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
@@ -16,12 +19,38 @@ export type Inbound = Rule & {
   sourceTrunkId: string; did: string; extensionId: string | null; targetTrunkId: string | null;
 };
 export type Outbound = Rule & { prefix: string; priority: number; targetTrunkId: string };
+export type RateGroup = { id: string; name: string; kind: "sale" | "cost"; enabled: boolean };
+export type Rate = {
+  id: string; groupId: string; calledPrefix: string; callerPrefix: string; enabled: boolean;
+  firstSeconds: number; firstPrice: string; nextSeconds: number; nextPrice: string;
+};
+export type Binding = { id: string; code: string; kind: "account" | Trunk["kind"]; rateGroupId: string | null };
+type Charge = { group: string; calledPrefix: string; callerPrefix: string; seconds: number; amount: string };
+export type Quote = { sale: Charge; cost: Charge; profit: string };
+export type CallRecord = {
+  id: string; createdAt: string; direction: "inbound" | "outbound"; account: string; carrier: string;
+  caller: string; called: string; target: string; callId: string;
+  answeredAt: string | null; endedAt: string | null; endedBy: string; sipCode: number;
+};
+export type Recharge = {
+  id: string; createdAt: string; accountId: string; accountCode: string; reference: string;
+  amount: string; balanceBefore: string; balanceAfter: string; operator: string; note: string;
+};
+export type HistoryPage<T> = { rows: T[]; more: boolean };
 export type Access = {
   accounts: Account[]; extensions: Extension[]; trunks: Trunk[]; inbound: Inbound[]; outbound: Outbound[];
+  rateGroups: RateGroup[]; rates: Rate[];
 };
-export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [] };
-export type Section = keyof Access;
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由" };
+export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [] };
+export type AccessSection = Exclude<keyof Access, "rateGroups">;
+export type Section = AccessSection | "calls" | "recharges";
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", calls: "呼叫记录", recharges: "充值流水" };
+export function sectionTitle(section: Section) {
+  return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
+}
+export function groupLabel(group: RateGroup) {
+  return group.name + (group.enabled ? "" : "（已停用）");
+}
 export type Match = { code: string; prefix: string; priority: number };
 export type Session = { username: string; mustChange: boolean };
 export type Captcha = { id: string; image: string };
@@ -33,6 +62,10 @@ export function request(path: "access", method?: "GET"): Promise<Access>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
 export function request(path: "preview", method: "POST", body: object): Promise<Match>;
+export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
+export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord>>;
+export function request(path: `recharges?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<Recharge>>;
+export function request(path: "recharges", method: "POST", body: object): Promise<{ entry: Recharge; replayed: boolean }>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
 export async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch("/api/" + path, {

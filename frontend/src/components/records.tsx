@@ -1,21 +1,26 @@
 import { ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
 import { ReactNode, useState } from "react";
-import { Access, Extension, Section, Trunk, TrunkOptionsStatus, titles } from "../lib/access";
+import { Access, AccessSection, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
+import type { EditItem } from "./editor";
 
 type Props = {
-  section: Section; data: Access; pending: boolean;
+  section: AccessSection; data: Access; pending: boolean;
+  recharge: (id: string) => void;
+  groupId?: string;
+  editRate: (rate: Rate) => void;
+  bind: (target: Binding) => void;
   change: (id: string, body: object) => void;
-  editExtension: (extension: Extension) => void;
-  editTrunk: (trunk: Trunk) => void;
+  edit: (item: EditItem) => void;
   trunkOptions?: TrunkOptionsStatus | null;
 };
 type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
 const headings = {
-  accounts: ["账户编码", "账户名称", "付费模式", "话机数", "客户中继数"],
+  accounts: ["账户编码", "账户名称", "余额（元）", "付费模式", "话机数", "客户中继数", "销售费率组"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态"],
-  trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态"],
+  trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态", "费率组"],
   inbound: ["完整 DID", "来源运营商", "所属账户", "呼入目标"],
   outbound: ["号码前缀", "优先级", "所属账户", "出口运营商"],
+  rates: ["被叫前缀", "主叫前缀", "首段（秒）", "首段费用（元）", "续段（秒）", "续段费用（元）"],
 };
 const pageSize = 10;
 const address = (ip: string, port: number, proto: string) =>
@@ -32,7 +37,13 @@ function optionsLabel(trunk: Trunk, statuses: Props["trunkOptions"]) {
   return status?.inbound === "ok" ? "仅应答正常" : "待探测";
 }
 
-function rowsFor({ section, data, pending, change, editExtension, editTrunk, trunkOptions }: Props): Row[] {
+function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, editRate, bind, recharge }: Props): Row[] {
+  const groups = new Map(data.rateGroups.map(g => [g.id, groupLabel(g)]));
+  const defaults = new Map(data.accounts.map(a => [a.id, groups.get(a.rateGroupId ?? "")]));
+  function binding(target: Binding) {
+    return <button type="button" disabled={pending} className="row-edit" aria-label={"绑定费率 " + target.code}
+      onClick={() => bind(target)}>费率</button>;
+  }
   const accounts = new Map(data.accounts.map(a => [a.id, a.name + " · " + a.code]));
   const trunks = new Map(data.trunks.map(t => [t.id, t.code]));
   const extensions = new Map(data.extensions.map(e => [e.id, e.username + "@" + e.domain]));
@@ -45,22 +56,29 @@ function rowsFor({ section, data, pending, change, editExtension, editTrunk, tru
   function row(item: { id: string; enabled: boolean }, ...values: string[]): Row {
     return { ...item, values, controls: toggle(item.id, "enabled", item.enabled, item.enabled ? "启用" : "停用") };
   }
+  function editable(record: Row, label: string, onClick: () => void): Row {
+    return { ...record, controls: <div className="directions">
+      {record.controls}
+      <button type="button" className="row-edit" disabled={pending} aria-label={label} onClick={onClick}>编辑</button>
+    </div> };
+  }
   switch (section) {
     case "accounts": {
       const phones = new Map<string, number>(), gateways = new Map<string, number>();
       for (const e of data.extensions) phones.set(e.accountId, (phones.get(e.accountId) || 0) + 1);
       for (const t of data.trunks) if (t.accountId) gateways.set(t.accountId, (gateways.get(t.accountId) || 0) + 1);
-      return data.accounts.map(a => row(a, a.code, a.name, a.billingMode === "prepaid" ? "预付费" : "后付费",
-        String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0)));
+      return data.accounts.map(a => {
+        const record = row(a, a.code, a.name, a.balance, a.billingMode === "prepaid" ? "预付费" : "后付费",
+          String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0), defaults.get(a.id) ?? "未绑定");
+        return { ...record, controls: <div className="directions">{record.controls}{binding({ ...a, kind: "account" })}
+          <button className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
+        </div> };
+      });
     }
     case "extensions":
       return data.extensions.map(e => {
         const record = row(e, e.username, e.domain, accounts.get(e.accountId)!, e.online ? "在线" : "离线");
-        return { ...record, controls: <div className="directions">
-          {record.controls}
-          <button type="button" className="row-edit" disabled={pending}
-            aria-label={`编辑话机 ${e.username}@${e.domain}`} onClick={() => editExtension(e)}>编辑</button>
-        </div> };
+        return editable(record, `编辑话机 ${e.username}@${e.domain}`, () => edit({ mode: "extensions", extension: e }));
       });
     case "trunks":
       return data.trunks.map(t => {
@@ -69,20 +87,35 @@ function rowsFor({ section, data, pending, change, editExtension, editTrunk, tru
         return {
           id: t.id, enabled: t.allowReceive || t.allowSend,
           values: [t.code, t.kind === "customer" ? "客户" : "运营商", accounts.get(t.accountId || "") || "—",
-            source === gateway ? gateway : `来话 ${source}\n出话 ${gateway}`, optionsLabel(t, trunkOptions)],
+            source === gateway ? gateway : `来话 ${source}\n出话 ${gateway}`, optionsLabel(t, trunkOptions),
+            groups.get(t.rateGroupId ?? "") ?? (t.accountId ? "继承 · " + (defaults.get(t.accountId) ?? "未绑定") : "未绑定")],
           controls: <div className="directions">
             {toggle(t.id, "allowReceive", t.allowReceive, "接收")}
             {toggle(t.id, "allowSend", t.allowSend, "送话")}
+            {binding(t)}
             <button type="button" className="row-edit" disabled={pending}
-              aria-label={`编辑中继 ${t.code}`} onClick={() => editTrunk(t)}>编辑</button>
+              aria-label={`编辑中继 ${t.code}`} onClick={() => edit({ mode: "trunks", trunk: t })}>编辑</button>
           </div>,
         };
       });
     case "inbound":
-      return data.inbound.map(r => row(r, r.did, trunks.get(r.sourceTrunkId)!, accounts.get(r.accountId)!,
-        r.extensionId ? extensions.get(r.extensionId)! : trunks.get(r.targetTrunkId!)!));
+      return data.inbound.map(r => {
+        const source = trunks.get(r.sourceTrunkId)!;
+        const record = row(r, r.did, source, accounts.get(r.accountId)!,
+          r.extensionId ? extensions.get(r.extensionId)! : trunks.get(r.targetTrunkId!)!);
+        return editable(record, `编辑呼入路由 ${r.did} · ${source}`, () => edit({ mode: "inbound", inbound: r }));
+      });
     case "outbound":
-      return data.outbound.map(r => row(r, r.prefix, String(r.priority), accounts.get(r.accountId)!, trunks.get(r.targetTrunkId)!));
+      return data.outbound.map(r => {
+        const account = accounts.get(r.accountId)!;
+        const record = row(r, r.prefix, String(r.priority), account, trunks.get(r.targetTrunkId)!);
+        return editable(record, `编辑呼出路由 ${r.prefix} · ${account} · 优先级 ${r.priority}`, () => edit({ mode: "outbound", outbound: r }));
+      });
+    case "rates":
+      return data.rates.filter(r => r.groupId === groupId).map(r => {
+        const record = row(r, r.calledPrefix || "不限", r.callerPrefix || "不限", String(r.firstSeconds), r.firstPrice, String(r.nextSeconds), r.nextPrice);
+        return editable(record, "编辑费率", () => editRate(r));
+      });
   }
 }
 
@@ -96,11 +129,11 @@ export function Records(props: Props) {
     row.values.join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const current = Math.min(pages, page);
-  const controlsHeading = section === "trunks" ? "操作" : "配置状态";
+  const controlsHeading = "操作";
   return <section className="records">
     <div className="tools">
       <label className="search"><Search size={17} />
-        <input type="search" aria-label="搜索记录" placeholder={"搜索" + titles[section] + "…"}
+        <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
           value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
       </label>
       <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); setPage(1); }}>
@@ -122,7 +155,7 @@ export function Records(props: Props) {
       </table>
     </div>
     {!rows.length && <div className="empty"><Inbox size={38} strokeWidth={1.4} />
-      {search || filter ? "没有符合条件的记录" : "暂无" + titles[section] + "，可通过右上方按钮新增"}
+      {search || filter ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
     </div>}
     <footer><span>共 {rows.length} 条记录</span>
       <button disabled={current === 1} aria-label="上一页" onClick={() => setPage(current - 1)}><ChevronLeft size={17} /></button>

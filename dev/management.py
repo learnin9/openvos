@@ -12,6 +12,7 @@ import subprocess
 import termios
 import time
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from smoke import media, ng, receive, relay_port, request, respond, sdp, send, service, udp, wait_ready
@@ -56,12 +57,37 @@ def check_page(host="127.0.0.1"):
     page.close()
 
 
+def check_recharges(aid):
+    credit = dict(accountId=aid, amount="12.000001", reference="ORDER-0001", note="人工入账")
+    api("recharges", credit, 401, login=False)
+    api("recharges", dict(credit, amount="0"), 400)
+    api("recharges", dict(credit, amount="0.0000001"), 400)
+    api("recharges", dict(credit, amount="-1"), 400)
+    api("recharges", dict(credit, accountId="99999"), 404)
+    api("recharges", dict(credit, operator="other"), 400)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: api("recharges", credit), range(4)))
+        assert sum(r["replayed"] for r in results) == 3, results
+        assert len({r["entry"]["id"] for r in results}) == 1
+        list(pool.map(lambda i: api("recharges", dict(credit, amount="0.01", reference=f"NEXT-{i}")), range(4)))
+    api("recharges", dict(credit, amount="13"), 409)
+    assert api("access")["accounts"][0]["balance"] == "12.040001"
+    rows = api("recharges?accountId=" + aid)["rows"]
+    assert len(rows) == 5 and rows[0]["balanceAfter"] == "12.040001" and rows[-1]["balanceBefore"] == "0", rows
+    assert all(a["balanceBefore"] == b["balanceAfter"] for a, b in zip(rows, rows[1:]))
+    assert api("recharges?reference=ORDER-0001")["rows"] == [rows[-1]]
+    assert api("recharges?before=" + rows[0]["id"])["rows"] == rows[1:]
+    assert rows[-1]["operator"] == "admin" and rows[-1]["note"] == "人工入账"
+
+
 def provision():
     api("access", status=401, login=False)
     account = dict(code="A01", name="测试账户", billingMode="prepaid", enabled=True)
     api("accounts", account, 201)
     api("accounts", account, 409)
     aid = api("access")["accounts"][0]["id"]
+    assert api("access")["accounts"][0]["balance"] == "0"
+    check_recharges(aid)
     phone = dict(accountId=aid, username="1001", domain="SIP.TEST", password=PASSWORD, enabled=True)
     api("extensions", phone, 201)
     api("extensions", phone, 409)
@@ -117,7 +143,89 @@ def provision():
     assert to_customer["did"] == "010124" and to_customer["targetTrunkId"] == customer["id"]
     assert to_phone["did"] == "010123" and to_phone["extensionId"] == extension["id"]
     assert to_customer["sourceTrunkId"] == to_phone["sourceTrunkId"] == first["id"]
+    check_rates(aid, customer["id"], first["id"])
+    check_route_edits(first, second, customer)
     return aid, extension["id"]
+
+
+def check_route_edits(first, second, customer):
+    api("accounts", dict(code="A02", name="另一账户", billingMode="postpaid", enabled=True), 201)
+    snapshot = api("access")
+    other = snapshot["accounts"][0]["id"]
+    to_customer, to_phone = snapshot["inbound"]
+    path = "inbound/" + to_phone["id"]
+    api(path, dict(to_phone, did=to_customer["did"]), 409, "PUT")
+    api(path, dict(to_phone, sourceTrunkId=customer["id"]), 400, "PUT")
+    api(path, dict(to_phone, accountId=other), 400, "PUT")
+    api("inbound/9999", to_phone, 404, "PUT")
+    assert api("access")["inbound"] == snapshot["inbound"]
+    changed = dict(accountId=to_phone["accountId"], sourceTrunkId=second["id"], did="001234",
+                   targetTrunkId=customer["id"], enabled=False)
+    api(path, changed, 204, "PUT")
+    assert api("access")["inbound"] == [to_customer, dict(changed, id=to_phone["id"], extensionId=None)]
+    api(path, dict(changed, enabled=True), 204, "PUT")
+    conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)
+    conn.request("GET", f"/internal/trunks/inbound/udp/{second['sourceIp']}/{second['sourcePort']}/001234")
+    response = conn.getresponse()
+    assert response.status == 200 and response.read().startswith(b"trunk|sip:001234@127.0.0.6:5090")
+    conn.close()
+    api(path, to_phone, 204, "PUT")
+    assert api("access")["inbound"] == snapshot["inbound"]
+
+    route = next(r for r in snapshot["outbound"] if r["priority"] == 2)
+    path = "outbound/" + route["id"]
+    api(path, dict(route, priority=1), 409, "PUT")
+    api(path, dict(route, targetTrunkId=customer["id"]), 400, "PUT")
+    api("outbound/9999", route, 404, "PUT")
+    assert api("access")["outbound"] == snapshot["outbound"]
+    changed = dict(accountId=other, prefix="001", priority=0, targetTrunkId=first["id"], enabled=False)
+    api(path, changed, 204, "PUT")
+    assert api("access")["outbound"][0] == dict(changed, id=route["id"])
+    number = dict(accountId=other, number="001234")
+    api("preview", number, 404)
+    api(path, dict(changed, enabled=True), 204, "PUT")
+    assert api("preview", number) == dict(code="GW1-EDIT", prefix="001", priority=0)
+    api(path, route, 204, "PUT")
+    api(path, route, 204, "PUT")
+    assert api("access")["outbound"] == snapshot["outbound"]
+
+
+def check_rates(account, customer, carrier):
+    for kind, name in [("sale", "账户价"), ("cost", "落地价"), ("sale", "客户中继价")]:
+        api("rateGroups", dict(kind=kind, name=name, enabled=True), 201)
+    override, cost, sale = [g["id"] for g in api("access")["rateGroups"]]
+    rule = dict(groupId=sale, calledPrefix="", callerPrefix="", firstSeconds=6,
+                nextSeconds=6, firstPrice="0.012", nextPrice="0.012", enabled=True)
+    api("rates", rule, 201)
+    api("rates", rule, 409)
+    api("rates", dict(rule, groupId=cost, firstSeconds=60, nextSeconds=60,
+                      firstPrice="0.05", nextPrice="0.05"), 201)
+    api("rates", dict(rule, groupId=override, firstPrice="0", nextPrice="0"), 201)
+    api("rate-bindings/" + account, dict(target="account", groupId=cost), 400, "PUT")
+    api("rate-bindings/" + account, dict(target="account", groupId=sale), 204, "PUT")
+    quote = dict(accountId=account, customerId=customer, carrierId=carrier,
+                 called="010123", caller="1001", durationMs=61000)
+    api("quote", quote, 400)
+    api("rate-bindings/" + carrier, dict(target="carrier", groupId=cost), 204, "PUT")
+    snapshot = api("access")
+    assert snapshot["accounts"][0]["rateGroupId"] == sale
+    assert next(t for t in snapshot["trunks"] if t["id"] == carrier)["rateGroupId"] == cost
+    result = api("quote", quote)
+    assert result["sale"]["seconds"] == 66 and result["sale"]["amount"] == "0.132", result
+    assert result["cost"]["seconds"] == 120 and result["profit"] == "0.032", result
+    api("rate-bindings/" + customer, dict(target="customer", groupId=override), 204, "PUT")
+    assert api("quote", quote)["profit"] == "-0.1"
+    api("rate-bindings/" + customer, dict(target="customer", clear=True), 204, "PUT")
+    for called, caller, price in [("", "1001", "1"), ("010", "", "2"), ("010", "10", "3"), ("010", "100", "4")]:
+        api("rates", dict(rule, calledPrefix=called, callerPrefix=caller, firstPrice=price), 201)
+    specific = api("access")["rates"][0]
+    assert api("quote", quote)["sale"]["amount"] == "4.12"
+    api("rates/" + specific["id"], dict(specific, enabled=False), 204, "PUT")
+    assert api("quote", quote)["sale"]["amount"] == "3.12"
+    api("rateGroups/" + sale, dict(enabled=False), 204, "PATCH")
+    api("quote", quote, 400)
+    api("rateGroups/" + sale, dict(enabled=True), 204, "PATCH")
+    assert api("calls")["rows"] == []
 
 
 def check_carrier_options(client):
@@ -284,16 +392,149 @@ def check_inbound_calls(phone, account_id, seq):
         request(carrier, "ACK", 1, did_uri, call="cancel-inbound", branch=branch, tagged=True)
         assert not ng("list")["calls"], "取消后 RTPengine 会话未释放"
 
+        branch = uuid4().hex
+        request(carrier, "INVITE", 1, did_uri, call="busy-extension", branch=branch, body=offer)
+        invite = receive(phone, f"INVITE {phone_uri} SIP/2.0")
+        respond(phone, invite, "486 Busy Here")
+        receive(phone, f"ACK {phone_uri} SIP/2.0")
+        receive(carrier, "SIP/2.0 486")
+        request(carrier, "ACK", 1, did_uri, call="busy-extension", branch=branch, tagged=True)
+
         register(phone, seq, 200, expires=0)
         request(carrier, "INVITE", 1, did_uri, call="offline-extension", body=offer)
         receive(carrier, "SIP/2.0 480")
+        def completed_calls():
+            rows = api("calls?direction=inbound")["rows"]
+            if len(rows) != 5 or not all(c["endedAt"] for c in rows) or sum(bool(c["answeredAt"]) for c in rows) != 2:
+                raise TimeoutError(rows)
+            return rows
+        try:
+            calls = wait_ready(completed_calls)
+        except TimeoutError:
+            raise AssertionError(api("calls?direction=inbound")["rows"]) from None
+        by_call = {c["callId"]: c for c in calls}
+        assert by_call["inbound-010123"]["endedBy"] == "callee", calls
+        assert by_call["inbound-010124"]["endedBy"] == "caller", calls
+        assert by_call["cancel-inbound"]["endedBy"] == "cancelled", calls
+        assert by_call["offline-extension"]["sipCode"] == 480, calls
+        assert by_call["busy-extension"]["sipCode"] == 486, calls
+        assert all(c["caller"] == "pbx" and c["account"] == "A01" for c in calls), calls
+        assert any(c["called"] == "010123" and c["callId"] == "inbound-010123" and c["direction"] == "inbound" for c in calls), calls
+        assert any(c["called"] == "010124" and c["target"] == "PBX1" for c in calls), calls
+        assert api("calls?direction=outbound")["rows"] == []
+        # 重复应答、冲突的挂断方和迟到的成功响应均不能改写既有事件。
+        for call, event in [("inbound-010123", "200"), ("inbound-010123", "caller"), ("busy-extension", "200")]:
+            conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)
+            conn.request("POST", "/internal/trunks/calls/" + by_call[call]["id"] + "/" + event, call)
+            assert conn.getresponse().status == 204
+            conn.close()
+        assert api("calls?direction=inbound")["rows"] == calls
         register(phone, seq + 2, 200)
 
 
-def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):
+def digest_header(header, method, uri, domain, password, algorithm, challenge):
     def digest(value):
         return hashlib.new(DIGEST_ALGORITHMS[algorithm], value.encode()).hexdigest()
 
+    nonce = re.search(r'nonce="([^"]+)"', challenge)[1]
+    cnonce = uuid4().hex
+    ha1 = digest(f"1001:{domain}:{password}")
+    response = digest(f'{ha1}:{nonce}:00000001:{cnonce}:auth:{digest(method + ":" + uri)}')
+    return (f'{header}: Digest username="1001", realm="{domain}", algorithm={algorithm}, '
+            f'nonce="{nonce}", uri="{uri}", qop=auth, nc=00000001, cnonce="{cnonce}", response="{response}"')
+
+
+def check_outbound_call(phone, account_id, extension_id):
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier, udp() as caller_rtp, udp() as callee_rtp):
+        carrier.bind(("127.0.0.4", 5082))
+        carrier.settimeout(2)
+        offer = sdp(caller_rtp.getsockname()[1])
+        source, port = phone.getsockname()
+        phone_uri = "sip:1001@sip.test"
+        upstream = "<sip:127.0.0.1;lr>"
+        carrier_contact = "sip:010123@127.0.0.4:5082"
+
+        def invite(call, called, expected, password=PASSWORD, from_user="1001"):
+            uri = "sip:" + called + "@127.0.0.1"
+            headers = [f"From: <sip:{from_user}@sip.test>;tag=phone", f"To: <{uri}>",
+                       f"Call-ID: {call}", "Max-Forwards: 70", f"Route: {upstream}",
+                       "Contact: <sip:1001@198.18.0.1:55429;ob>"]
+
+            def tx(method, cseq, via, extra, body="", other_headers=None):
+                send(phone, [f"{method} {uri} SIP/2.0", via, f"CSeq: {cseq} {method}"] +
+                     (headers if other_headers is None else other_headers) + extra, body)
+
+            via = f"Via: SIP/2.0/UDP {source}:{port};branch=z9hG4bK"
+            first_via = via + uuid4().hex
+            tx("INVITE", 1, first_via, [], offer)
+            if expected == "silent":
+                assert not select.select([phone], [], [], 0.3)[0], "未注册号码收到 SIP 应答"
+                return
+            denied = receive(phone, "SIP/2.0 407")
+            ack_headers = [line for line in headers if not line.startswith(("Contact:", "To:"))]
+            ack_headers.append(re.search(r"^To: .*", denied, re.M)[0].rstrip())
+            tx("ACK", 1, first_via, [], other_headers=ack_headers)
+            challenge = next(line for line in denied.splitlines() if line.lower().startswith("proxy-authenticate:"))
+            assert 'realm="sip.test"' in challenge
+            auth = digest_header("Proxy-Authorization", "INVITE", uri, "sip.test", password, "MD5", challenge)
+            tx("INVITE", 2, via + uuid4().hex, [auth], offer)
+            if expected:
+                receive(phone, "SIP/2.0 " + str(expected))
+
+        invite("invalid-password", "010123", 407, password=NEW_PASSWORD)
+        invite("different-caller", "010123", "silent", from_user="1002")
+        invite("no-outbound-route", "9191", 404)
+        api("extensions/" + extension_id, dict(enabled=False), 204, "PATCH")
+        invite("disabled-phone", "010123", 404)
+        api("extensions/" + extension_id, dict(enabled=True), 204, "PATCH")
+        api("accounts/" + account_id, dict(enabled=False), 204, "PATCH")
+        invite("disabled-account-outbound", "010123", 404)
+        api("accounts/" + account_id, dict(enabled=True), 204, "PATCH")
+        assert api("calls?direction=outbound")["rows"] == []
+
+        invite("outbound-phone", "010123", None)
+        forwarded = receive(carrier, "INVITE sip:010123@127.0.0.4:5082;transport=udp SIP/2.0")
+        assert "Call-ID: outbound-phone" in forwarded
+        assert "Proxy-Authorization:" not in forwarded and "Route: " + upstream not in forwarded
+        assert f"Contact: <sip:1001@{source}:{port}" in forwarded, forwarded
+        route = re.search(r"^Record-Route: (.+)\r$", forwarded, re.M)[1]
+        reply = ["SIP/2.0 200 OK"]
+        for line in forwarded.splitlines():
+            if line.startswith(("Via:", "Record-Route:", "From:", "To:", "Call-ID:", "CSeq:")):
+                reply.append(line + (";tag=carrier" if line.startswith("To:") else ""))
+        reply.append(f"Contact: <{carrier_contact}>")
+        send(carrier, reply, sdp(callee_rtp.getsockname()[1]), destination=("127.0.0.1", 5060))
+        answer = receive(phone, "SIP/2.0 200")
+        send(phone, [f"ACK {carrier_contact} SIP/2.0",
+                     f"Via: SIP/2.0/UDP {source}:{port};branch=z9hG4bK{uuid4().hex}",
+                     f"From: <{phone_uri}>;tag=phone", next(line for line in reply if line.startswith("To: ")),
+                     "Call-ID: outbound-phone", "CSeq: 2 ACK", "Max-Forwards: 70", f"Route: {route}"])
+        receive(carrier, f"ACK {carrier_contact} SIP/2.0")
+        to_caller, to_callee = relay_port(forwarded), relay_port(answer)
+        media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
+        media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
+
+        caller_contact = re.search(r"^Contact: <([^>]+)>", forwarded, re.M)[1]
+        send(carrier, [f"BYE {caller_contact} SIP/2.0",
+                       f"Via: SIP/2.0/UDP 127.0.0.4:5082;branch=z9hG4bK{uuid4().hex}",
+                       "From: " + next(line[4:] for line in reply if line.startswith("To: ")),
+                       f"To: <{phone_uri}>;tag=phone", "Call-ID: outbound-phone",
+                       "CSeq: 1 BYE", "Max-Forwards: 70", f"Route: {route}"])
+        bye = receive(phone, f"BYE {caller_contact} SIP/2.0")
+        respond(phone, bye)
+        receive(carrier, "SIP/2.0 200")
+        assert not ng("list")["calls"]
+
+        def final_record():
+            rows = api("calls?direction=outbound")["rows"]
+            if not rows or not rows[0]["endedAt"] or not rows[0]["answeredAt"]:
+                raise TimeoutError(rows)
+            assert len(rows) == 1 and rows[0]["endedBy"] == "callee" and rows[0]["sipCode"] == 200, rows
+            assert rows[0]["called"] == "010123" and rows[0]["carrier"] == "GW1-EDIT", rows
+        wait_ready(final_record)
+
+
+def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):
     uri = "sip:127.0.0.1"
     address, port = sock.getsockname()
     aor = f"sip:1001@{domain}"
@@ -319,12 +560,7 @@ def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWOR
         algorithm = algorithm or next(iter(offered))
         selected = offered[algorithm]
         assert f'realm="{domain}"' in selected
-        nonce = re.search(r'nonce="([^"]+)"', selected)[1]
-        cnonce = uuid4().hex
-        ha1 = digest(f"1001:{domain}:{password}")
-        response = digest(f'{ha1}:{nonce}:00000001:{cnonce}:auth:{digest("REGISTER:" + uri)}')
-        auth = (f'Authorization: Digest username="1001", realm="{domain}", algorithm={algorithm}, '
-                f'nonce="{nonce}", uri="{uri}", qop=auth, nc=00000001, cnonce="{cnonce}", response="{response}"')
+        auth = digest_header("Authorization", "REGISTER", uri, domain, password, algorithm, selected)
 
 
 def reset_admin(password, confirmation, success):
@@ -401,6 +637,7 @@ if __name__ == "__main__":
             register(client, seq, 200, algorithm=algorithm)
             seq += 2
         check_inbound_calls(client, account_id, seq)
+        check_outbound_call(client, account_id, extension_id)
         seq += 4
         assert api("access")["extensions"][0]["online"]
         assert api("extensions/online") == [extension_id]

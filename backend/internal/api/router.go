@@ -12,6 +12,7 @@ import (
 
 	"openvos/internal/account"
 	"openvos/internal/auth"
+	"openvos/internal/billing"
 	"openvos/internal/config"
 	"openvos/internal/opensips"
 	"openvos/internal/telephony"
@@ -47,6 +48,7 @@ func (s server) router(cfg config.Config) http.Handler {
 		c.Header("Cache-Control", "no-store")
 		c.Next()
 		if c.Writer.Status() < 500 && (c.FullPath() == "/internal/trunks/source/:proto/:ip/:port" ||
+			(c.FullPath() == "/api/calls" && c.Writer.Status() == http.StatusOK) ||
 			strings.HasPrefix(c.FullPath(), "/internal/trunks/options/")) {
 			return
 		}
@@ -80,6 +82,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	trunks.GET("/source/:proto/:ip/:port", s.carrierSource)
 	trunks.GET("/probes", s.carrierProbes)
 	trunks.GET("/inbound/:proto/:ip/:port/:did", s.inboundCall)
+	trunks.POST("/inbound/:proto/:ip/:port/:did", s.inboundCall)
+	trunks.POST("/outbound/phone/:domain/:number/:called", s.outboundPhoneCall)
+	trunks.POST("/calls/:id/:event", s.callEvent)
 	trunks.POST("/options/inbound/:proto/:ip/:port", s.inboundTrunkOption)
 	trunks.POST("/options/outbound/:state", s.outboundTrunkOption)
 	g := r.Group("/api", func(c *gin.Context) {
@@ -106,9 +111,20 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/trunks", s.create(func() creator { return &telephony.Trunk{} }))
 	g.PUT("/trunks/:id", s.update(func() updater { return &telephony.Trunk{} }))
 	g.POST("/inbound", s.create(func() creator { return &telephony.InboundRoute{} }))
+	g.PUT("/inbound/:id", s.update(func() updater { return &telephony.InboundRoute{} }))
 	g.POST("/outbound", s.create(func() creator { return &telephony.OutboundRoute{} }))
+	g.PUT("/outbound/:id", s.update(func() updater { return &telephony.OutboundRoute{} }))
 	g.PATCH("/:resource/:id", s.switchState)
 	g.POST("/preview", s.preview)
+	g.POST("/rateGroups", s.create(func() creator { return &billing.RateGroup{} }))
+	g.PUT("/rateGroups/:id", s.update(func() updater { return &billing.RateGroup{} }))
+	g.POST("/rates", s.create(func() creator { return &billing.Rate{} }))
+	g.PUT("/rates/:id", s.update(func() updater { return &billing.Rate{} }))
+	g.PUT("/rate-bindings/:id", s.update(func() updater { return &billing.Binding{} }))
+	g.POST("/quote", s.quote)
+	g.GET("/calls", s.calls)
+	g.GET("/recharges", s.recharges)
+	g.POST("/recharges", s.recharge)
 
 	r.NoRoute(func(c *gin.Context) {
 		if webui.Files == nil || c.Request.Method != "GET" || strings.HasPrefix(c.Request.URL.Path, "/api/") {

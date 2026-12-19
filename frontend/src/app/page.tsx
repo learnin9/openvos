@@ -1,23 +1,29 @@
 "use client";
 
 import { Button } from "@heroui/react";
-import { Menu, Plus, RefreshCw, Route, ChevronRight, LogOut } from "lucide-react";
+import { Menu, Plus, RefreshCw, Route, ChevronRight, LogOut, Calculator, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Editor } from "../components/editor";
+import { Editor, EditItem } from "../components/editor";
 import { Navigation } from "../components/navigation";
 import { Summary } from "../components/summary";
 import { Records } from "../components/records";
 import { AuthGate } from "../components/auth-gate";
-import { Access, Extension, Section, Trunk, TrunkOptionsStatus, initial, request, titles } from "../lib/access";
+import { HistoryRecords } from "../components/calls";
+import { RechargeDialog } from "../components/recharge";
+import { RateEditor, RateMode } from "../components/rate-editor";
+import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel } from "../lib/access";
 
-type OpenEditor = Section | "preview" | { mode: "extensions"; extension: Extension } | { mode: "trunks"; trunk: Trunk };
+type OpenEditor = Exclude<AccessSection, "rates"> | "preview" | EditItem;
 
 const descriptions = {
   accounts: "管理计费账户、付费模式与接入权限",
   extensions: "注册状态来自 OpenSIPS 位置表，停用后已有注册可能保留至过期",
   trunks: "配置对端地址与方向权限，运营商中继支持 SIP OPTIONS 探测",
   inbound: "按来源运营商和完整 DID 将来话送到话机或客户中继",
-  outbound: "按账户、最长前缀和优先级预览出口，尚未发布到 SIP 节点",
+  outbound: "按所属账户、最长被叫前缀和优先级为注册话机选择出口",
+  rates: "呼入免费。呼出按客户销售价和运营商成本价分别试算，尚未启用扣费。",
+  calls: "记录命中路由的呼叫。按接听和挂断事件估算通话时长，缺少事件时留空。",
+  recharges: "核对每笔人工充值的金额、入账前后余额和操作员。通话尚未扣费。",
 };
 
 export default function Home() {
@@ -28,6 +34,9 @@ function Dashboard({ logout }: { logout: () => void }) {
   const [section, setSection] = useState<Section>("accounts");
   const [menu, setMenu] = useState(false);
   const [editor, setEditor] = useState<OpenEditor>();
+  const [rateEditor, setRateEditor] = useState<RateMode>();
+  const [rechargeId, setRechargeId] = useState<string>();
+  const [groupId, setGroupId] = useState("");
   const [data, setData] = useState<Access>(initial);
   const [trunkOptions, setTrunkOptions] = useState<TrunkOptionsStatus | null>();
   const [time, setTime] = useState("");
@@ -50,6 +59,8 @@ function Dashboard({ logout }: { logout: () => void }) {
       const hash = window.location.hash.slice(1);
       setSection(Object.hasOwn(titles, hash) ? hash as Section : "accounts");
       setEditor(undefined);
+      setRateEditor(undefined);
+      setRechargeId(undefined);
     }
     navigate();
     window.addEventListener("hashchange", navigate);
@@ -103,13 +114,16 @@ function Dashboard({ logout }: { logout: () => void }) {
     catch (err) { setError((err as Error).message); setBusy(false); }
   }
   const route = section === "inbound" || section === "outbound";
-  const title = titles[section] + (route ? "" : "管理");
+  const history = section === "calls" || section === "recharges";
+  const title = sectionTitle(section);
+  const group = data.rateGroups.find(g => g.id === groupId) ?? data.rateGroups[0];
+  const disabled = !loaded || busy;
   return <>
     <Navigation section={section} open={menu} close={() => setMenu(false)} />
     <main>
       <div className="bar">
         <button className="mobile" aria-label="打开菜单" onClick={() => setMenu(true)}><Menu size={20} /></button>
-        <span>{route ? "路由管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
+        <span>{route ? "路由管理" : section === "rates" || history ? "计费管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
         <small aria-live="polite">{busy ? "正在加载…" : time && "更新于 " + time}</small>
         <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>
         <button aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17} /></button>
@@ -118,16 +132,46 @@ function Dashboard({ logout }: { logout: () => void }) {
         <header><div><h1>{title}</h1><p>{descriptions[section]}</p></div>
           <div className="actions">
             {section === "outbound" && <Button variant="tertiary" isDisabled={!time || busy} onPress={() => setEditor("preview")}><Route size={17} />匹配预览</Button>}
-            <Button isDisabled={!time || busy} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>
+            {section === "rates" ? <>
+              <Button variant="tertiary" isDisabled={disabled} onPress={() => setRateEditor({ mode: "quote" })}><Calculator size={17} />呼出试算</Button>
+              <Button variant="tertiary" isDisabled={disabled || !group} onPress={() => setRateEditor({ mode: "binding" })}><Link2 size={17} />绑定费率</Button>
+              <Button variant={group ? "tertiary" : "primary"} isDisabled={disabled} onPress={() => setRateEditor({ mode: "group" })}><Plus size={17} />新增费率组</Button>
+              {group && <Button isDisabled={disabled} onPress={() => setRateEditor({ mode: "rate" })}><Plus size={17} />新增费率</Button>}
+            </> : section === "recharges" ?
+              <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRechargeId("")}><Plus size={18} />人工充值</Button> :
+              section !== "calls" && <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
           </div>
         </header>
         {error && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
-        <Summary data={data} loaded={loaded} />
-        {time && <Records key={section} section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions}
-          editExtension={extension => setEditor({ mode: "extensions", extension })}
-          editTrunk={trunk => setEditor({ mode: "trunks", trunk })} />}
+        {section === "rates" ? <section className="records rate-group">
+          {group ? <>
+            <div className="tools">
+              <label htmlFor="rate-group">费率组</label>
+              <select id="rate-group" value={group.id} onChange={e => setGroupId(e.target.value)}>
+                {data.rateGroups.map(g => <option key={g.id} value={g.id}>{g.kind === "sale" ? "客户销售" : "运营商成本"} · {groupLabel(g)}</option>)}
+              </select>
+              <button className="row-edit" disabled={busy} onClick={() => setRateEditor({ mode: "group", group })}>编辑费率组</button>
+              <span>已直接绑定 {[...data.accounts, ...data.trunks].filter(t => t.rateGroupId === group.id).length} 个账户或中继</span>
+            </div>
+            <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
+          </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
+        </section> : !history && <Summary data={data} loaded={loaded} />}
+        {history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
+          recharge={setRechargeId}
+          section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
+          editRate={rate => setRateEditor({mode: "rate", rate})}
+          bind={target => setRateEditor({mode: "binding", target})}
+          edit={setEditor} />}
       </div>
     </main>
+    {rechargeId !== undefined && <RechargeDialog accounts={data.accounts} initialId={rechargeId}
+      close={() => setRechargeId(undefined)} saved={() => void refresh()} />}
+    {rateEditor && <RateEditor editor={rateEditor} data={data} active={group} close={() => setRateEditor(undefined)}
+      saved={() => {
+        if (rateEditor.mode === "group" && !rateEditor.group) setGroupId("");
+        setRateEditor(undefined);
+        void refresh();
+      }} />}
     {editor && <Editor {...(typeof editor === "string" ? { mode: editor } : editor)}
       data={data} close={() => setEditor(undefined)}
       saved={() => { setEditor(undefined); void refresh(); }} />}

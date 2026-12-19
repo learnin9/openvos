@@ -10,7 +10,11 @@ SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼
 
 每次启动时 Go 使用 GORM 自动检查和升级 `openvos` 业务库，保留已有数据和管理员密码。旧版部署首次升级请先看[业务库自动升级](./docs/database.md#业务库自动升级)，后续升级无需手动导入增量 SQL。
 
-[管理端开发与注册联调](./docs/management.md)介绍构建、TOML 配置和隔离测试。首批界面支持账户、话机、中继、呼入和呼出规则的新增、查询与启停，以及话机编辑和呼出匹配预览。[OpenSIPS 接入入口](./opensips/opensips.cfg)支持话机注册、运营商 OPTIONS 和按 DID 转发来话。[运营商呼入联调](./docs/debian13.md#运营商呼入联调)介绍上线前的检查。呼出送话和计费待接入。
+[管理端开发与注册联调](./docs/management.md)介绍构建、TOML 配置和隔离测试。管理端支持账户、话机、中继、呼入和呼出规则的维护与呼出匹配预览。[OpenSIPS 接入入口](./opensips/opensips.cfg)支持话机注册、运营商 OPTIONS 和按 DID 转发来话。[运营商呼入联调](./docs/debian13.md#运营商呼入联调)介绍上线前的检查。
+
+[OpenSIPS 呼出路由](./docs/debian13.md#分机呼出联调)在 INVITE 鉴权后，按分机所属账户选择运营商中继。[计费管理](./docs/management.md#计费管理)支持费率试算、余额查询、人工充值和流水核对。呼入免费，呼叫记录可按方向筛选并查看接听、挂断或失败结果。实际扣费待接入。
+
+业务节点的 OpenSIPS 信令日志位于 `/var/log/opensips/opensips.log`。安装日志规则后，可按 Call-ID 跟踪一次呼叫。[日志配置与查看方法](./docs/debian13.md#opensips-信令日志)
 
 ## 安装基础服务
 
@@ -43,7 +47,7 @@ bash install.sh --install
 
 首次初始化双库时，按中文提示输入两次 MariaDB root 新密码，输入不回显。确认一致后脚本会替换原密码，用新密码登录并导入 SQL。已完成的部署重跑时保留密码。请使用交互式终端，远程执行时分配终端（如 `ssh -t`）。
 
-已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。管理端启动后，可单独[启用数据库话机注册](./docs/debian13.md#启用数据库话机注册)。
+已有的 OpenSIPS 和 RTPengine 软件包保留原配置。安装脚本会配置 rsyslog 和 logrotate，将 OpenSIPS 日志写入 `/var/log/opensips/opensips.log` 并启用定时轮转。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。管理端启动后，可单独[启用数据库话机注册](./docs/debian13.md#启用数据库话机注册)。
 
 ### 安装后建议关闭内核自动升级
 

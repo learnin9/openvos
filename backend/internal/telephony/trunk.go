@@ -16,6 +16,7 @@ type Trunk struct {
 	Code         string  `json:"code"`
 	Kind         string  `json:"kind"`
 	AccountID    *uint64 `json:"accountId,string"`
+	RateGroupID  *uint64 `json:"rateGroupId,string" gorm:"->"`
 	SourceIP     string  `json:"sourceIp" gorm:"type:inet6"`
 	SourcePort   uint16  `json:"sourcePort"`
 	SourceProto  string  `json:"sourceProto"`
@@ -75,6 +76,12 @@ func (t *Trunk) Update(db *gorm.DB, id uint64) error {
 			}
 			if referenced {
 				return ErrTrunkInUse
+			}
+			// 更换角色或归属时，不能沿用原合同的费率。
+			if current.RateGroupID != nil {
+				if err := tx.Table("trunks").Where("id=?", id).Update("rate_group_id", nil).Error; err != nil {
+					return err
+				}
 			}
 		}
 

@@ -27,7 +27,8 @@ source /etc/os-release
     fail "仅支持 Debian 13 amd64。"
 [[ -d /run/systemd/system ]] || fail "需要运行 systemd 的 Debian 主机或完整虚拟机。"
 for file in database/{init.sh,opensips/grants.sql,openvos/001_access.sql} \
-    opensips/lab/{opensips,node,modules,routes/main,routes/relay}.cfg rtpengine/{rtpengine,rtpengine-kernel}.conf; do
+    opensips/lab/{opensips,node,modules,routes/main,routes/relay}.cfg \
+    opensips/logging/{rsyslog,logrotate}.conf rtpengine/{rtpengine,rtpengine-kernel}.conf; do
     [[ -s $file ]] || fail "缺少 $file，请使用完整项目目录。"
 done
 installed() {
@@ -61,7 +62,7 @@ if [[ $media == kernel ]]; then
     kernel_notice
 fi
 if [[ $mode == --check ]]; then
-    for service in opensips rtpengine-daemon mariadb; do
+    for service in opensips rtpengine-daemon mariadb rsyslog.service logrotate.timer; do
         echo "$service $(systemctl is-active "$service" || true)"
     done
     echo "仅检查系统、已装版本与文件。安装请运行 bash install.sh --install"
@@ -79,7 +80,7 @@ update_index() { apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 up
 
 echo "1/4 检查软件源和依赖"
 update_index
-apt_install ca-certificates curl openssl
+apt_install ca-certificates curl openssl rsyslog logrotate
 key=/usr/share/keyrings/opensips-org.gpg
 list=/etc/apt/sources.list.d/opensips.list
 repo="deb [signed-by=$key] https://apt.opensips.org trixie 4.0-releases"
@@ -112,6 +113,31 @@ apt_install -s "${packages[@]}" >/dev/null ||
     fail "依赖检查失败，请核对软件源、OpenSIPS 版本和当前内核头文件。"
 
 echo "2/4 安装缺失的软件包，已有服务保留原配置"
+rsyslog_rule=/etc/rsyslog.d/30-openvos-opensips.conf
+rotation_rule=/etc/logrotate.d/openvos-opensips
+if [[ ! -e $rotation_rule && ! -L $rotation_rule ]]; then
+    # 安装前检查是否有其他轮转规则管理同一个日志文件。
+    if ! rotation_check=$(
+        candidate=$(mktemp) || exit 1
+        trap 'rm -f -- "$candidate"' EXIT
+        install -m 0600 "opensips/logging/logrotate.conf" "$candidate" || exit 1
+        logrotate --debug /etc/logrotate.conf "$candidate" 2>&1
+    ); then
+        fail "OpenSIPS 日志轮转配置检查失败：$rotation_check"
+    fi
+    install -D -m 0644 "opensips/logging/logrotate.conf" "$rotation_rule"
+fi
+if [[ ! -e $rsyslog_rule && ! -L $rsyslog_rule ]]; then
+    install -D -m 0644 "opensips/logging/rsyslog.conf" "$rsyslog_rule"
+fi
+rsyslogd -N1 || fail "rsyslog 配置检查失败，请检查 $rsyslog_rule 及现有规则。"
+if ! rotation_check=$(logrotate --debug /etc/logrotate.conf 2>&1); then
+    fail "日志轮转配置检查失败：$rotation_check"
+fi
+systemctl enable rsyslog.service
+systemctl restart rsyslog.service
+systemctl enable --now logrotate.timer
+
 # 在包首次启动前放好回环配置。dpkg 遇到这些配置时保留本地版本。
 if [[ -z $sip ]]; then
     install -d /etc/opensips/routes
@@ -138,7 +164,7 @@ if [[ $media == kernel ]]; then
     systemctl restart rtpengine-daemon
 fi
 systemctl enable --now rtpengine-daemon opensips
-for service in mariadb rtpengine-daemon opensips; do
+for service in mariadb rtpengine-daemon opensips rsyslog.service logrotate.timer; do
     systemctl is-active --quiet "$service" || fail "$service 未正常启动，请查看 journalctl -u $service"
 done
 if [[ $media == kernel ]]; then
@@ -146,6 +172,7 @@ if [[ $media == kernel ]]; then
     rtpengine --config-file=/etc/rtpengine/rtpengine.conf --nftables-status
 fi
 echo "基础服务和数据库检查完成。新装 SIP 仅供回环联调，业务鉴权与路由尚未接入。"
+echo "OpenSIPS 日志：/var/log/opensips/opensips.log，轮转由 logrotate.timer 调度。"
 if [[ $media == kernel ]]; then
     echo "验收后建议按 README.md 关闭内核自动升级，定期手动安装内核安全补丁并验证 RTPengine 内核转发。"
 fi

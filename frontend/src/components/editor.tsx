@@ -1,9 +1,15 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Access, Extension, Match, Section, Trunk, request, titles } from "../lib/access";
+import { Access, AccessSection, Extension, Inbound, Match, Outbound, Trunk, request, titles } from "../lib/access";
 
-type Mode = Section | "preview";
+type Mode = Exclude<AccessSection, "rates"> | "preview";
+export type EditItem =
+  | { mode: "extensions"; extension: Extension }
+  | { mode: "trunks"; trunk: Trunk }
+  | { mode: "inbound"; inbound: Inbound }
+  | { mode: "outbound"; outbound: Outbound };
+type FieldsProps = { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound };
 
 function randomSIPPassword() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -93,10 +99,11 @@ function TrunkEndpoints({ trunk }: { trunk?: Trunk }) {
   </>;
 }
 
-function Fields({ mode, data, extension, trunk }: { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk }) {
-  const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? "");
+function Fields({ mode, data, extension, trunk, inbound, outbound }: FieldsProps) {
+  const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
   const [customer, setCustomer] = useState(trunk?.kind === "customer");
-  const [phone, setPhone] = useState(true);
+  const [phone, setPhone] = useState(!inbound?.targetTrunkId);
+  const [target, setTarget] = useState(inbound?.extensionId ?? inbound?.targetTrunkId ?? "");
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
   return <>
@@ -104,7 +111,7 @@ function Fields({ mode, data, extension, trunk }: { mode: Mode; data: Access; ex
       <label>账户编码<input name="code" placeholder="字母、数字、点、横线或下划线" required pattern="[a-zA-Z0-9_.\-]+" maxLength={64} /></label>
       <label>账户名称<input name="name" required maxLength={128} /></label>
       <label>付费模式<select name="billingMode"><option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>
-      <p>当前仅记录付费模式，尚未启用扣费。</p>
+      <p>新账户余额为 0 元。创建后可人工充值，尚未启用通话扣费。</p>
     </>}
     {mode === "trunks" && <>
       <label>中继编码<input name="code" required maxLength={32} pattern="[a-zA-Z0-9_.\-]+" defaultValue={trunk?.code} /></label>
@@ -114,7 +121,7 @@ function Fields({ mode, data, extension, trunk }: { mode: Mode; data: Access; ex
       </select></label>
     </>}
     {mode !== "accounts" && (mode !== "trunks" || customer) &&
-      <label>所属账户<select name="accountId" required value={account} onChange={e => setAccount(e.target.value)}>
+      <label>所属账户<select name="accountId" required value={account} onChange={e => { setAccount(e.target.value); setTarget(""); }}>
         <option value="">{data.accounts.length ? "请选择账户" : "请先创建账户"}</option>
         {data.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
       </select></label>}
@@ -127,41 +134,46 @@ function Fields({ mode, data, extension, trunk }: { mode: Mode; data: Access; ex
     </>}
     {mode === "trunks" && <>
       <TrunkEndpoints trunk={trunk} />
+      {trunk?.rateGroupId && ((trunk.kind === "customer") !== customer || (customer && trunk.accountId !== account)) &&
+        <p role="alert">更换角色或所属账户后将解除此中继的费率绑定。</p>}
       <div className="checks"><label><input type="checkbox" name="allowReceive" defaultChecked={trunk?.allowReceive} />允许接收</label>
       <label><input type="checkbox" name="allowSend" defaultChecked={trunk?.allowSend} />允许送话</label></div>
     </>}
     {(mode === "inbound" || mode === "outbound") &&
       <label>{mode === "inbound" ? "来源运营商" : "出口运营商"}
-        <select required name={mode === "inbound" ? "sourceTrunkId" : "targetTrunkId"}>
+        <select required name={mode === "inbound" ? "sourceTrunkId" : "targetTrunkId"}
+          defaultValue={inbound?.sourceTrunkId ?? outbound?.targetTrunkId ?? ""}>
           <option value="">{carriers.length ? "请选择中继" : "请先创建运营商中继"}</option>
           {carriers.map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
         </select>
       </label>}
     {mode === "inbound" && <>
-      <label>完整 DID<input name="did" {...digits} /></label>
-      <label>目标类型<select onChange={e => setPhone(e.target.value === "phone")}>
+      <label>完整 DID<input name="did" defaultValue={inbound?.did} {...digits} /></label>
+      <label>目标类型<select value={phone ? "phone" : "trunk"} onChange={e => { setPhone(e.target.value === "phone"); setTarget(""); }}>
         <option value="phone">话机</option><option value="trunk">客户中继</option>
       </select></label>
-      <label>呼入目标<select key={account + String(phone)} name={phone ? "extensionId" : "targetTrunkId"} required>
+      <label>呼入目标<select value={target} onChange={e => setTarget(e.target.value)} name={phone ? "extensionId" : "targetTrunkId"} required>
         <option value="">请选择本账户的目标</option>
         {phone ? data.extensions.filter(t => t.accountId === account).map(t =>
           <option key={t.id} value={t.id}>{t.username}@{t.domain}</option>) :
-          data.trunks.filter(t => t.accountId === account).map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
+          data.trunks.filter(t => t.kind === "customer" && t.accountId === account).map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
       </select></label>
     </>}
     {mode === "outbound" && <>
-      <label>号码前缀<input name="prefix" {...digits} /></label>
-      <label>优先级<input name="priority" required type="number" min={0} max={4294967295} defaultValue={0} /></label>
+      <label>号码前缀<input name="prefix" defaultValue={outbound?.prefix} {...digits} /></label>
+      <label>优先级<input name="priority" required type="number" min={0} max={4294967295} defaultValue={outbound?.priority ?? 0} /></label>
       <p>先匹配最长前缀，相同前缀优先选择数值更大的规则。</p>
     </>}
     {mode === "preview" && <label>被叫号码<input name="number" {...digits} /></label>}
     {mode !== "trunks" && mode !== "preview" &&
-      <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled} />保存后启用</label>}
+      <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled ?? inbound?.enabled ?? outbound?.enabled} />保存后启用</label>}
   </>;
 }
 
-type Props = { mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; close: () => void; saved: () => void };
-export function Editor({ mode, data, extension, trunk, close, saved }: Props) {
+type Props = FieldsProps & { close: () => void; saved: () => void };
+export function Editor({ close, saved, ...fields }: Props) {
+  const { mode, extension, trunk, inbound, outbound } = fields;
+  const editing = extension ?? inbound ?? outbound;
   const dialog = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -187,7 +199,7 @@ export function Editor({ mode, data, extension, trunk, close, saved }: Props) {
     try {
       if (mode === "preview") setMatch(await request(mode, "POST", body));
       else {
-        if (extension) await request("extensions/" + extension.id, "PUT", { ...body, enabled: body.enabled === true });
+        if (editing) await request(mode + "/" + editing.id, "PUT", { ...body, enabled: body.enabled === true });
         else if (trunk) await request("trunks/" + trunk.id, "PUT", {
           ...body, allowReceive: body.allowReceive === true, allowSend: body.allowSend === true,
         });
@@ -199,10 +211,10 @@ export function Editor({ mode, data, extension, trunk, close, saved }: Props) {
   }
   return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit} onChange={() => setMatch(undefined)}>
-      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (extension || trunk ? "编辑" : "新增") + titles[mode]}</h2>
+      <header><h2 id="editor-title">{mode === "preview" ? "呼出匹配预览" : (editing || trunk ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <Fields data={data} mode={mode} extension={extension} trunk={trunk} />
+      <Fields {...fields} />
       {match && <div role="status" className="result">匹配 {match.prefix} · 优先级 {match.priority} · 出口 {match.code}</div>}
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>

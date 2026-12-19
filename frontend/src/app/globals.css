@@ -40,7 +40,27 @@ main { margin-left: 220px; }
 header { justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 h1 { font-size: 26px; font-weight: 650; letter-spacing: -.025em; }
 header p { margin-top: 4px; color: var(--muted); }
-.actions { gap: 10px; }
+.actions { gap: 10px; flex-wrap: wrap; }
+.rate-group, .calls { margin: 24px 0 16px; }
+.calls .tools { flex-wrap: wrap; }
+.calls .tools select { max-width: 100%; }
+.details-row td { display: table-cell; background: #f7f9fb; white-space: normal; text-align: left; }
+.call-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; padding: 16px 0; font-weight: 400; }
+.call-details dt { color: var(--muted); font-size: 13px; }
+.call-details dd { overflow-wrap: anywhere; }
+.call-details div:last-child { grid-column: 1 / -1; }
+.credit { color: var(--accent); }
+.receipt { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.receipt div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.receipt b { overflow-wrap: anywhere; min-width: 0; }
+.rate-group .tools { flex-wrap: wrap; gap: 8px 12px; }
+.rate-group select { max-width: 100%; }
+.rate-group .tools span, .calls .tools span { margin-left: auto; font-size: 13px; color: var(--muted); }
+.rate-group p { padding: 0 20px 16px; color: var(--muted); }
+.rate-fields, .rate-pair { display: grid; gap: 14px; }
+.rate-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.result .loss { color: #9d3028; }
+.result > div { margin-bottom: 8px; }
 .stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; margin: 24px 0; }
 .stats > div, .records { border: 1px solid var(--line); background: white; border-radius: 13px; box-shadow: 0 2px 3px #122c4704; }
 .stats > div { display: flex; align-items: center; gap: 16px; padding: 21px; color: var(--muted); font-size: 13px; }
@@ -101,6 +121,9 @@ tbody tr:hover { background: #f6fbfa; }
   .button, .search, .tools select { min-height: 44px; }
 }
 @media (max-width: 650px) {
+  .details-row td { display: block; }
+  .details-row td::before { display: none; }
+  .call-details { padding: 12px; }
   thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden; display: block; }
   table, tbody, tr { display: block; }
   tbody tr { padding: 12px 14px 4px; border-top: 1px solid var(--line); }

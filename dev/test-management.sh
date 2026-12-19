@@ -36,10 +36,12 @@ SQL
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
 mkdir -p /tmp/openvos-sip/routes
 cp /templates/opensips.cfg /tmp/openvos-sip/
-sed '/^socket=/s/$/ as 127.0.0.1:5060/' /templates/node.cfg >/tmp/openvos-sip/node.cfg
+sed -E 's/^(socket=[^ ]+).*$/\1 as 127.0.0.1:5060/;
+        s/^syslog_enabled=.*/syslog_enabled=no/;
+        s/^stderror_enabled=.*/stderror_enabled=yes/' \
+    /templates/node.cfg >/tmp/openvos-sip/node.cfg
 cp /templates/modules.cfg /tmp/openvos-sip/
-printf '\nxlog_level=3\n' >>/tmp/openvos-sip/node.cfg
-cp /templates/routes/{main,registration,inbound}.cfg /tmp/openvos-sip/routes/
+cp /templates/routes/{main,registration,inbound,outbound}.cfg /tmp/openvos-sip/routes/
 sed 's/timer_route\[carrier_options, 30\]/timer_route[carrier_options, 3]/' \
     /templates/routes/trunk-options.cfg >/tmp/openvos-sip/routes/trunk-options.cfg
 if opensips -C -f /tmp/openvos-sip/opensips.cfg >/tmp/missing-database-config.log 2>&1; then
@@ -70,8 +72,18 @@ TOML
 python3 -B /devtools/management.py --startup
 [[ $(mariadb -BN openvos -e "SELECT failures+blocked_until FROM admin_login_ips WHERE ip='192.0.2.10'") == 2 ]]
 management.test -test.run '^TestManagement$' -test.v -integration
+grep -Fq 'SIP INVITE direction=outbound code=407 call_id=outbound-phone' /tmp/opensips.log
+grep -Fq 'SIP INVITE 转发 direction=outbound call_id=outbound-phone' /tmp/opensips.log
+grep -Fq 'SIP INVITE 应答 code=200 call_id=outbound-phone' /tmp/opensips.log
+grep -Fq 'SIP BYE 转发 call_id=outbound-phone' /tmp/opensips.log
 python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM admin_users WHERE username='admin' AND must_change=0 AND LENGTH(password_hash)=60") == 1 ]]
-[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts") == 2 ]]
+[[ $(mariadb -BN openvos -e "SELECT balance FROM accounts WHERE code='A01'") == 12040001 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges") == 5 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts a JOIN rate_groups g ON a.rate_group_id=g.id WHERE g.kind='sale'") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM rates WHERE first_price=12000") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='inbound' AND ended_at IS NOT NULL") == 5 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 1 ]]
 echo "业务库启动迁移、首登改密、封禁重启保留与管理联调通过"
 TEST

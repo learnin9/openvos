@@ -9,6 +9,7 @@ import (
 
 	"openvos/internal/account"
 	"openvos/internal/auth"
+	"openvos/internal/billing"
 	"openvos/internal/telephony"
 )
 
@@ -34,6 +35,9 @@ func Ensure(db *gorm.DB) error {
 		}
 		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
 			return fmt.Errorf("认证表迁移失败，%w", err)
+		}
+		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &telephony.CallRecord{}, &billing.Recharge{}); err != nil {
+			return fmt.Errorf("费率、呼叫记录与充值流水表迁移失败，%w", err)
 		}
 		return auth.Initialize(conn)
 	})

@@ -23,6 +23,7 @@ bash install.sh --install
 | --- | --- |
 | OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装使用项目回环路由 |
 | RTPengine | 新装默认安装当前内核头文件、DKMS、nftables 和 `rtpengine` 元包。启用严格内核模板，检查模块、表 0 与 nftables 规则。仅做用户态联调可改用 `bash install.sh --install --userspace`，只安装媒体守护进程和用户态模板 |
+| OpenSIPS 日志 | 安装 rsyslog 和 logrotate，补齐 `/etc/rsyslog.d/30-openvos-opensips.conf` 和 `/etc/logrotate.d/openvos-opensips`。校验配置后启用并重启 rsyslog，启用并启动 `logrotate.timer`。重跑时保留同路径已有的规则 |
 | 已有服务 | 已安装的 OpenSIPS 与 RTPengine 不写入项目模板，不主动切换媒体模式。缺少包但存在同名程序或配置目录时停止。不要用此脚本升级已有服务 |
 | MariaDB | 使用 [database/init.sh](../database/init.sh) 的 `ensure` 模式。仅在目标库和账号都不存在时进入首次初始化。先用本机 Unix socket 维护账号改密，再以新密码通过 TCP 登录并导入 7 份原生 SQL 和 `001_access.sql`，生成本机应用账号并验证登录 |
 
@@ -30,7 +31,7 @@ bash install.sh --install
 
 **重复执行**时，脚本用 `/root/openvos-db.XXXXXXXX/001_access.ok` 识别已完成的部署，验证原账号登录、原生表和版本记录、业务表访问，并确保管理端有[业务库自动升级](./database.md#业务库自动升级)所需权限，跳过 SQL 导入。不要移动或公开这个私有目录。缺少完成标记、多个标记、账号冲突或部分导入时停止，保留现场，按[数据库指南](./database.md)核对。脚本不自动清库、补齐残缺表、轮换密码或回滚 APT 和 DDL。
 
-安装结束后检查 `systemctl status mariadb rtpengine-daemon opensips --no-pager`。新装服务只提供本机回环测试，数据库准备完成后仍需单独接入鉴权、注册持久化、业务路由和计费。已有节点按原配置工作。验证真实媒体是否进入内核见[第 4 节](#4-排查内核转发)。
+安装结束后检查 `systemctl status mariadb rtpengine-daemon opensips rsyslog.service logrotate.timer --no-pager`。新装服务只提供本机回环测试，数据库准备完成后仍需单独接入鉴权、注册持久化、业务路由和计费。已有节点按原配置工作。查看日志见[OpenSIPS 信令日志](#opensips-信令日志)，验证真实媒体是否进入内核见[第 4 节](#4-排查内核转发)。
 
 内核转发验收通过后，建议[关闭内核自动升级](../README.md#安装后建议关闭内核自动升级)，在维护窗口手动安装内核安全补丁并复查 DKMS 构建结果。
 
@@ -52,13 +53,14 @@ bash install.sh --install
 
 | 文件 | 职责 |
 | --- | --- |
-| `node.cfg` | 监听所有 IPv4 网卡的 UDP 和 TCP 5060 |
+| `node.cfg` | 监听所有 IPv4 网卡的 UDP 和 TCP 5060，通过 syslog 输出节点日志 |
 | `database.local.cfg` | 本机私有数据库连接参数，由 `database.example.cfg` 创建 |
 | `modules.cfg` | 集中加载模块，设置数据库鉴权和位置表持久化 |
-| `routes/main.cfg` | 分发 REGISTER 和 OPTIONS，静默丢弃未知来源的其他请求 |
+| `routes/main.cfg` | 分发 REGISTER、运营商 OPTIONS、呼入和分机呼出 |
 | `routes/registration.cfg` | Digest 鉴权、管理端授权、保存或注销注册 |
 | `routes/trunk-options.cfg` | 从管理端读取来源授权和运营商 OPTIONS 探测目标 |
-| `routes/inbound.cfg` | 解析运营商呼入规则，转发到分机或客户中继，并交给 RTPengine 代理媒体 |
+| `routes/inbound.cfg` | 查询运营商呼入规则，共用呼入呼出的 SIP 转发、媒体和记录处理 |
+| `routes/outbound.cfg` | 对已注册分机的 INVITE 做代理鉴权，按账户选择落地中继 |
 
 首次部署时，从仓库根目录创建私有参数文件。已有 `/etc/opensips/database.local.cfg` 时，直接编辑该文件。
 
@@ -69,9 +71,9 @@ sudoedit /etc/opensips/database.local.cfg
 
 将 `YOUR_DB_PASSWORD` 替换为初始化生成的私有 `opensips.cnf` 中的信令数据库密码。从旧配置升级时，也可以把现用的数据库连接串移到 `db_default_url`。OpenSIPS 启动时通过 `include_file` 读取该文件，`auth_db` 和 `usrloc` 共用该连接参数。
 
-默认业务授权和探测配置地址为 `127.0.0.1:8080`。管理端使用其他端口时，同时调整 `routes/main.cfg`、`routes/registration.cfg`、`routes/trunk-options.cfg` 和 `routes/inbound.cfg` 中的回环 URL。
+默认业务授权和探测配置地址为 `127.0.0.1:8080`。管理端使用其他端口时，同时调整 `routes/main.cfg`、`routes/registration.cfg`、`routes/trunk-options.cfg`、`routes/inbound.cfg` 和 `routes/outbound.cfg` 中的回环 URL。
 
-更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
+首次部署业务配置时，同时安装下文的日志规则。更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
 
 ```sh
 opensips -C -f "/etc/opensips/opensips.cfg"
@@ -94,7 +96,7 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 
 - 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
 - OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。
-- OpenSIPS 每 30 秒向允许送话的运营商对端地址发送 OPTIONS。节点日志记录未收到 `200` 的探测。在 `node.cfg` 中设置 `xlog_level=3` 可查看成功探测。探测只检查 SIP 可达性。
+- OpenSIPS 每 30 秒向允许送话的运营商对端地址发送 OPTIONS。节点日志记录探测结果。探测只检查 SIP 可达性。
 - 「中继管理」显示最近两分钟的 OPTIONS 应答和探测状态。部署状态展示时须同时更新 OpenVOS 程序以及 `routes/main.cfg` 和 `routes/trunk-options.cfg`。
 - 对接公网运营商时，保留节点已有的 SIP 公告地址配置。通过 NAT 部署的节点应将监听套接字的公告地址和端口设为运营商可回包的映射地址。
 
@@ -105,9 +107,51 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 3. 确认 RTPengine 的 NG 接口与 `modules.cfg` 中的 `rtpengine_sock` 一致，且 SIP 公告地址和 RTPengine 媒体地址均可由对应终端访问。升级时保留已有的 `database.local.cfg` 和节点的通告配置。
 4. 更新 `openvos` 和 OpenSIPS 接入配置。执行 `opensips -C -f "/etc/opensips/opensips.cfg"` 检查，通过后在维护窗口重启。用运营商测试号码检查振铃、接听、双向音频、取消和挂断。
 
-找不到可用呼入规则时返回 `404`，规则命中但分机离线时返回 `480`。当前呼入仅接收带 SDP 的初始 INVITE，支持接听、取消和挂断。呼出送话、会话内媒体重新协商和计费仍待接入。
+找不到可用呼入规则时返回 `404`，规则命中但分机离线时返回 `480`。当前呼入接收带 SDP 的初始 INVITE，支持接听、取消和挂断。
 
 被叫挂断时，话机按收到的 INVITE 中的 `Record-Route` 发送 BYE。公网话机若收到 `0.0.0.0` 或不可达的内网地址，在 `node.cfg` 的相应监听行用 `as` 指定公网 SIP 地址和映射端口，例如 `socket=udp:0.0.0.0:5060 as 203.0.113.10:5060`。检查配置并重启后，重新发起一通电话，核对转发给话机的 INVITE 中的 `Record-Route` 及被叫 BYE 的实际目的地址。
+
+### 分机呼出联调
+
+1. 先升级管理端 `openvos`，再更新 OpenSIPS 的 `opensips.cfg` 和 `routes/main.cfg`、`routes/inbound.cfg`、`routes/outbound.cfg`。保留各节点的监听、公告地址和数据库参数。执行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口加载。
+2. 确认分机已注册，所属账户和话机均已启用。为该账户配置启用的呼出规则，选择已开启「送话」的运营商中继。用「匹配预览」输入实际拨号号码核对出口。
+3. 用该分机拨出带 SDP 的测试呼叫。首个 INVITE 收到 `407 Proxy Authentication Required` 后，话机用注册账户凭据重发 INVITE。OpenSIPS 按最长被叫前缀和同前缀优先级选出口，原被叫数字送到中继对端。接通后核对双向音频、两端挂断和呼出记录。
+
+持续收到 `407` 时检查话机的鉴权账号、密码及 From 域。返回 `404` 时核对分机和账户启停、号码前缀、规则启停和运营商中继的「送话」开关。分机呼出支持对端 IP 中继，实际通话扣费尚未接入。
+
+### OpenSIPS 信令日志
+
+业务节点在 `/var/log/opensips/opensips.log` 写入运行日志和 SIP 事件。文件在收到第一条日志时创建，由 rsyslog 写入，默认权限为 `0640`。可按 Call-ID 核对 REGISTER、OPTIONS、INVITE 路由结果、应答、ACK、CANCEL 和 BYE。信令日志只记录排障字段。
+
+运行 `bash install.sh --install` 时会自动配置日志服务。只需要为原有节点单独部署日志组件时，可在仓库根目录执行下列命令。
+
+```sh
+sudo apt-get install rsyslog logrotate
+sudo install -m 0644 "opensips/logging/rsyslog.conf" "/etc/rsyslog.d/30-openvos-opensips.conf"
+sudo install -m 0644 "opensips/logging/logrotate.conf" "/etc/logrotate.d/openvos-opensips"
+sudo rsyslogd -N1
+sudo systemctl enable --now rsyslog.service logrotate.timer
+sudo systemctl restart rsyslog.service
+```
+
+已有节点在当前 `node.cfg` 合并下列日志设置，保留监听和公告地址。同步最新 `routes/main.cfg`、`routes/registration.cfg`、`routes/inbound.cfg` 和 `routes/outbound.cfg`。执行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口加载。
+
+```cfg
+log_level=2
+xlog_level=3
+syslog_enabled=yes
+syslog_facility=LOG_LOCAL0
+syslog_name="opensips"
+stderror_enabled=no
+```
+
+```sh
+sudo tail -F "/var/log/opensips/opensips.log"
+sudo grep -F -- 'call_id=替换为实际Call-ID' "/var/log/opensips/opensips.log"
+sudo journalctl -t opensips -n 80 --no-pager
+```
+
+如果 journal 已有日志而文件未生成，检查 rsyslog 服务和配置。未注册分机的 INVITE 丢弃事件可临时将 `xlog_level` 调至 `4` 查看，排查完成后恢复为 `3`。轮转规则每日检查，达到 50 MiB 时可在下一次检查提前轮转，保留最近 14 个归档。
 
 ## 1. 安装 OpenSIPS 4.0
 
