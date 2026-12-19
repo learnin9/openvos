@@ -26,17 +26,19 @@ function StatusPanel() {
   const [status, setStatus] = useState<ServiceStatus>();
   const [statusError, setStatusError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [checkedAt, setCheckedAt] = useState("");
   async function refresh() {
     setLoading(true);
     setStatusError("");
     try { setStatus(await request("system/status")); }
     catch (err) { setStatus(undefined); setStatusError((err as Error).message); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setCheckedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); }
   }
   useEffect(() => { void refresh(); }, []);
   const labels = { opensips: "OpenSIPS", rtpengine: "RTPengine", database: "MariaDB" } as const;
   return <section className="records settings-card">
-    <header><h2>服务状态</h2><Button variant="tertiary" isDisabled={loading} onPress={refresh}>重新检测</Button></header>
+    <header><h2>服务状态</h2><Button variant="tertiary" isDisabled={loading} onPress={refresh}>重新检测</Button>
+      {!loading && <small>检测于 {checkedAt}</small>}</header>
     <dl className="service-status">
       {(Object.keys(labels) as (keyof ServiceStatus)[]).map(key => <div key={key}>
         <dt>{labels[key]}</dt>
@@ -62,9 +64,9 @@ function AdminPassword() {
   }
   return <section className="records settings-card">
     <h2>修改 admin 密码</h2>
-    <form onSubmit={change}>
+    <form className="password-settings" onSubmit={change}>
       <label>当前密码<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-      <label>新密码<input name="password" type="password" autoComplete="new-password" minLength={8} required /></label>
+      <label>新密码<input name="password" type="password" autoComplete="new-password" minLength={8} placeholder="至少 8 位" required /></label>
       <label>确认新密码<input name="confirm" type="password" autoComplete="new-password" minLength={8} required /></label>
       <Feedback {...state} />
       <div className="actions"><Button type="submit" isDisabled={state.busy}>保存密码</Button></div>
@@ -92,13 +94,15 @@ function SMTPPanel({ settings, refresh }: { settings: NotificationSettings["smtp
   }
   return <section className="records settings-card">
     <h2>SMTP 邮件</h2>
-    <form onSubmit={submit}>
-      <div className="settings-fields">
+    <form className="smtp-settings" onSubmit={submit}>
+      <div className="settings-fields smtp-server">
         <label>SMTP 主机<input name="host" defaultValue={settings.host} placeholder="smtp.example.com" maxLength={253} required /></label>
         <label>端口<input name="port" type="number" min={1} max={65535} defaultValue={settings.port} required /></label>
         <label>连接加密<select name="mode" defaultValue={settings.mode}>
           <option value="starttls">STARTTLS</option><option value="tls">SSL/TLS</option></select></label>
-        <label>发件邮箱<input name="from" type="email" defaultValue={settings.from} maxLength={254} required /></label>
+      </div>
+      <label>发件邮箱<input name="from" type="email" defaultValue={settings.from} maxLength={254} required /></label>
+      <div className="settings-fields">
         <label>SMTP 账号<input name="username" defaultValue={settings.username} maxLength={254} autoComplete="off" /></label>
         <label>SMTP 密码或授权码<input name="password" type="password" maxLength={1024} autoComplete="new-password"
           placeholder={settings.passwordSet ? "已设置，留空沿用" : undefined} /></label>

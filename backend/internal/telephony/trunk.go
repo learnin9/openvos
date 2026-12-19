@@ -24,6 +24,7 @@ type Trunk struct {
 	GatewayIP        string  `json:"gatewayIp" gorm:"type:inet6"`
 	GatewayPort      uint16  `json:"gatewayPort"`
 	GatewayProto     string  `json:"gatewayProto"`
+	MaxCalls         uint16  `json:"maxCalls" gorm:"not null;default:0"`
 	AllowReceive     bool    `json:"allowReceive"`
 	AllowSend        bool    `json:"allowSend"`
 }
@@ -89,7 +90,7 @@ func (t *Trunk) Update(db *gorm.DB, id uint64) error {
 		}
 
 		return tx.Model(&current).Select("Code", "Kind", "AccountID", "SourceIP", "SourcePort", "SourceProto",
-			"GatewayIP", "GatewayPort", "GatewayProto", "AllowReceive", "AllowSend").Updates(t).Error
+			"GatewayIP", "GatewayPort", "GatewayProto", "MaxCalls", "AllowReceive", "AllowSend").Updates(t).Error
 	})
 }
 

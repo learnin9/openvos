@@ -214,11 +214,14 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	}
 	// 在一次性数据库模拟旧月表，验证启动补索引及对原有话单计算时长。
 	if err := db.Exec("ALTER TABLE " + oldTable + ` DROP INDEX call_caller_period, DROP INDEX call_called_period,
-		DROP INDEX call_trunk_ip_period, DROP INDEX call_connected_period, DROP COLUMN trunk_ip, DROP COLUMN connected_seconds`).Error; err != nil {
+		DROP INDEX call_trunk_ip_period, DROP INDEX call_connected_period, DROP COLUMN trunk_ip, DROP COLUMN connected_seconds, DROP COLUMN failure_reason`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := schema.Ensure(db); err != nil {
 		t.Fatal(err)
+	}
+	if !db.Migrator().HasColumn(oldTable, "failure_reason") {
+		t.Fatal("已有月表缺少失败原因字段")
 	}
 	for _, name := range []string{"call_caller_period", "call_called_period", "call_trunk_ip_period", "call_connected_period"} {
 		if !db.Migrator().HasIndex(oldTable, name) {
@@ -228,7 +231,7 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	call := batch[1]
 	at := time.Now().UTC()
 	for _, code := range []int{200, 0, 0} {
-		if err := telephony.RecordEvent(db, call.ID, call.CallID, code, "callee", at.Add(time.Second)); err != nil {
+		if err := telephony.RecordEvent(db, call.ID, call.CallID, code, "callee", "", at.Add(time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}

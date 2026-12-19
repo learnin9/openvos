@@ -54,6 +54,14 @@ func reportOutcome(r telephony.CallRecord) string {
 	case "cancelled":
 		return "已取消"
 	case "failed":
+		if r.SIPCode == 480 {
+			switch r.FailureReason {
+			case "over_limit":
+				return "并发已满 480"
+			case "offline":
+				return "话机离线 480"
+			}
+		}
 		return "未接通 " + strconv.Itoa(int(r.SIPCode))
 	}
 	if r.AnsweredAt != nil {

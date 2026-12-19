@@ -16,6 +16,10 @@ const callTimeZone = "Asia/Shanghai";
 
 function outcome(c: CallRecord) {
   if (c.endedBy === "cancelled") return "已取消";
+  if (c.endedBy === "failed" && c.sipCode === 480) {
+    if (c.failureReason === "over_limit") return "并发已满";
+    if (c.failureReason === "offline") return "话机离线";
+  }
   if (c.endedBy === "failed") return ({ 480: "暂不可用", 486: "忙线", 408: "请求超时" } as Record<number, string>)[c.sipCode] ?? "未接通";
   if (c.endedAt) return c.endedBy === "caller" ? "主叫挂断" : "被叫挂断";
   return c.answeredAt ? "已接听" : "已收到请求";
@@ -44,7 +48,7 @@ function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) 
     {!customer && <div><dt>路由目标</dt><dd>{row.target}</dd></div>}
     <div><dt>接听时间</dt><dd>{date(row.answeredAt, callTimeZone)}</dd></div>
     <div><dt>结束时间</dt><dd>{date(row.endedAt, callTimeZone)}</dd></div>
-    <div><dt>INVITE 响应</dt><dd>{row.sipCode || "—"}</dd></div>
+    <div><dt>INVITE 响应</dt><dd>{row.sipCode || "—"}{row.failureReason && " · " + outcome(row)}</dd></div>
     {row.charges && <>
       <div><dt>客户应收</dt><dd>{row.charges.sale} 元 · 计费 {row.charges.saleSeconds} 秒</dd></div>
       {!customer && <>
@@ -90,7 +94,8 @@ function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
     row.account, settlementLabel(row), trunkCell, row.trunkIp || "—",
     row.charges?.sale ?? (incoming ? "0" : "—"), row.charges?.cost ?? (incoming ? "0" : "—"),
     row.charges?.profit ?? (incoming ? "0" : "—"),
-    <span className="call-stack" key="outcome"><span>{outcome(row)} · {duration}</span><small>{pricing(row)}</small></span>];
+    <span className="call-stack" key="outcome"><span className={row.failureReason === "over_limit" ? "debt" : undefined}>
+      {outcome(row)}{duration !== "—" && " · " + duration}</span><small>{pricing(row)}</small></span>];
   return customer ? values.filter((_, i) => !internalColumns.includes(i)) : values;
 }
 
@@ -139,8 +144,10 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const [data, setData] = useState<HistoryPage<CallRecord | Recharge> & { totals?: CallTotals }>();
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [totalsRequested, setTotalsRequested] = useState(false);
   const callTable = useRef<HTMLDivElement>(null);
+  const minSeconds = useRef<HTMLInputElement>(null);
   const reconcile = Boolean(carrierAccount || customer || period || callSearch);
   const live = section === "calls" && callPage === 1 && !reconcile;
   const query = new URLSearchParams(callSearch);
@@ -194,9 +201,14 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
     };
   }, [section, filter, reference, pages, access, live, callQuery, callPage, pageSize, totalsRequested]);
   const columns = customer ? headings.calls.filter((_, i) => !internalColumns.includes(i)) : headings[section];
-  return <section className="records calls">
+  const filterCount = [filter, carrierAccount, customer, pageSize !== "20", query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
+  return <section className={"records calls" + (filtersOpen ? " filters-open" : "")}>
     <div className={section === "calls" ? "tools call-filter-toolbar" : "tools"}>
       {section === "calls" && <CallTimeRange period={period} onApply={value => { setPeriod(value); resetPage(); }} />}
+      {section === "calls" && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
+        onClick={() => {
+          if (!filtersOpen || minSeconds.current?.reportValidity()) setFiltersOpen(!filtersOpen);
+        }}>{filtersOpen ? "收起" : "筛选"}{filterCount ? " · " + filterCount : ""}</button>}
       <select aria-label={section === "calls" ? "呼叫方向" : "充值账户"} value={filter}
         disabled={section === "calls" && !!carrierAccount}
         onChange={e => { setFilter(e.target.value); resetPage(); }}>
@@ -249,8 +261,8 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       }} onReset={() => { setCallSearch(""); resetPage(); }}>
         <label><span>主叫</span><input type="search" name="caller" placeholder="如 *30*" maxLength={128} /></label>
         <label><span>被叫</span><input type="search" name="called" placeholder="如 *135*" maxLength={64} /></label>
-        <label><span>接通时长 ≥</span><input type="number" name="minSeconds" min="0" max="4294967295" step="1" placeholder="秒" aria-label="最低接通时长（秒）" /></label>
-        <label><span>中继 IP</span><input type="search" name="trunkIp" placeholder="IPv4 或 IPv6" maxLength={45} /></label>
+        <label className="advanced-filter"><span>接通时长 ≥</span><input ref={minSeconds} type="number" name="minSeconds" min="0" max="4294967295" step="1" placeholder="秒" aria-label="最低接通时长（秒）" onInvalid={() => setFiltersOpen(true)} /></label>
+        <label className="advanced-filter"><span>中继 IP</span><input type="search" name="trunkIp" placeholder="IPv4 或 IPv6" maxLength={45} /></label>
         <button type="submit" className="button button--primary">查询</button>
         <button type="reset" className="row-edit">清空</button>
       </form>}
@@ -259,7 +271,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
     <div className={section === "calls" ? "scroll call-table-scroll" : "scroll"} ref={section === "calls" ? callTable : undefined}
       tabIndex={section === "calls" ? 0 : undefined} role={section === "calls" ? "region" : undefined}
       aria-label={section === "calls" ? "话单列表滚动区" : undefined}>
-      <table className={section === "calls" ? "call-list" : undefined} aria-label={titles[section]}><thead><tr>{columns.map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <table className={section === "calls" ? "call-list" : "recharge-list"} aria-label={titles[section]}><thead><tr>{columns.map(h => <th key={h} data-label={h}>{h}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => <Fragment key={row.id}>
           <tr>{cells(row, !!customer).map((cell, i) => <td key={columns[i]} data-label={columns[i]}>{cell}</td>)}
             {"direction" in row && <td data-label="操作"><button type="button" className="row-edit"

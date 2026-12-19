@@ -15,7 +15,16 @@ body { margin: 0; background: #f4f7fa; color: var(--ink); font: 14px/1.55 "Segoe
 button, select { cursor: pointer; }
 button { display: inline-flex; align-items: center; justify-content: center; }
 button:disabled { cursor: default; opacity: .5; }
-:focus-visible { outline: 3px solid #249fdb; outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+aside :focus-visible { outline-color: #82efd2; }
+.saved-notice { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); border-radius: 10px; padding: 10px 18px;
+  background: #113a38; color: white; box-shadow: 0 6px 20px #142a3a22; z-index: 2; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  button:not([role=tab]), .row-edit { transition: background-color .15s, color .15s, scale .09s; }
+  button:enabled:is(:active,[data-pressed=true]), .row-edit:active { scale: .98; }
+  .saved-notice, .shade, .call-time-panel { animation: shade-in .15s ease-out; }
+  .toggle span { transition: background-color .16s; }
+}
 .button { border-radius: 9px; padding: 0 17px; min-height: 42px; gap: 7px; font-weight: 600; }
 .button--primary { background: var(--accent); color: white; }
 .button--primary:hover { background: #066252; }
@@ -57,6 +66,7 @@ header p { margin-top: 4px; color: var(--muted); }
 .call-time-presets, .call-time-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .call-time-presets button { flex: 1 0 auto; min-height: 32px; padding-inline: 8px; border-radius: 16px; background: #eff3f7; color: var(--ink); }
 .call-time-presets button:hover { background: #e1eaef; }
+.call-time-presets button[aria-pressed=true] { color: white; background: var(--accent); }
 .call-time-actions { justify-content: space-between; }
 .call-time-actions label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .call-time-actions input { width: 140px; min-height: 36px; padding-inline: 7px; border: 1px solid #d5dee6; border-radius: 7px; }
@@ -68,10 +78,11 @@ header p { margin-top: 4px; color: var(--muted); }
 .calls .call-search { padding-block: 4px 10px; gap: 8px 12px; }
 .call-search label { display: flex; align-items: center; gap: 6px; flex: 1 1 180px; min-width: 0; }
 .call-search label span { color: var(--muted); white-space: nowrap; }
-.calls .call-search input { width: 100%; min-width: 0; height: 38px; border: 1px solid #d5dee6; border-radius: 8px; padding: 0 8px; }
+.calls .call-search input { width: 100%; min-width: 0; height: 38px; border: 1px solid #8395a5; border-radius: 8px; padding: 0 8px; }
 .calls .call-filter-toolbar > :is(select, .row-edit), .calls .call-time-trigger, .calls .call-search > button { height: 38px; min-height: 38px; }
 .export-trigger { gap: 5px; }
-.export-dialog { width: min(620px, 94vw); padding: 14px 20px 20px; }
+.export-dialog { width: min(620px, 94vw); padding: 0 20px 20px; }
+.export-dialog > header { position: sticky; top: 0; background: white; padding-inline: 0; }
 .export-dialog h2 { font-size: 18px; font-weight: 650; }
 .export-dialog h3 { margin: 14px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 650; }
 .export-dialog p { color: var(--muted); }
@@ -91,18 +102,29 @@ header p { margin-top: 4px; color: var(--muted); }
 .call-totals dt, .call-stack small { color: var(--muted); font-size: 13px; }
 .call-totals dd { font-weight: 650; }
 .call-list :is(th, td) { padding-inline: 12px; }
-.call-list td:nth-child(5) { white-space: normal; overflow-wrap: anywhere; }
-.call-list td:is([data-label="来源 / 落地中继"], [data-label="中继 IP"]) { white-space: normal; overflow-wrap: anywhere; }
+.call-list td:is([data-label="来源 / 落地中继"], [data-label="运营商结算账户"]) { white-space: normal; overflow-wrap: anywhere; min-width: 110px; }
+.filter-toggle { display: none; }
 .settings-tabs { margin-top: 20px; min-width: 0; }
 .settings-tab-scroll { overflow-x: auto; padding-block: 4px; }
+.settings-tab-scroll > button { display: revert-layer; width: 40px; height: 40px; color: var(--ink); }
+.settings-tab-scroll > button:hover { background: #e4eeef; }
+.settings-tab-scroll > button svg { width: 16px; height: 16px; }
+.settings-tab-scroll > .tabs__list-container__scroller { scroll-padding-inline: 20px; }
 .settings-tabs [role="tablist"] { width: max-content; }
+.settings-tabs [role="tab"] { white-space: nowrap; }
 .settings-tabs [role="tabpanel"] { margin-top: 16px; }
-.settings-tabs [role="tabpanel"]:is([inert], [data-inert]) { display: none; }
+.settings-tabs [data-slot="tabs-panel"][data-inert] { display: none; }
 .settings-card { padding: 18px 20px; }
 .settings-card h2 { font-size: 18px; font-weight: 650; }
-.settings-card form { padding: 14px 0 0; }
+.settings-card header { justify-content: flex-start; }
+.settings-card header small { color: var(--muted); font-size: 13px; }
+.settings-card form { padding: 16px 0 0; max-width: 640px; }
+.settings-card .password-settings { max-width: 480px; }
+.settings-card .smtp-settings { max-width: 840px; }
+.settings-card [role=status] { color: var(--accent); }
 .settings-card > p { margin-top: 8px; color: var(--muted); }
 .settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.smtp-server { grid-template-columns: minmax(0, 1fr) 140px 150px; }
 .settings-test { border-top: 1px solid var(--line); margin-top: 18px; }
 .settings-card .check { min-height: 30px; }
 .service-status { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 12px; }
@@ -150,17 +172,16 @@ header p { margin-top: 4px; color: var(--muted); }
 .stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 16px; margin: 24px 0; }
 .stats > div, .records { border: 1px solid var(--line); background: white; border-radius: 13px; box-shadow: 0 2px 3px #122c4704; }
 .stats > div { display: flex; align-items: center; gap: 16px; padding: 21px; color: var(--muted); font-size: 13px; }
-.tile { color: var(--accent); width: 44px; height: 44px; }
+.tile { color: var(--accent); width: 44px; height: 44px; background: color-mix(in srgb, currentColor 8%, white); }
 .stats > div:nth-child(2) .tile { color: #285db2; }
 .stats > div:nth-child(3) .tile { color: #7155b9; }
 .stats > div:nth-child(4) .tile { color: #a8590c; }
 .stats strong { display: block; font-size: 26px; color: var(--ink); line-height: 1.35; }
 .stats small { color: var(--muted); font-size: 14px; font-weight: 400; }
 .tools { padding: 18px 20px; gap: 12px; }
-.tools select, .search { height: 42px; border: 1px solid #d5dee6; border-radius: 8px; padding: 0 12px; }
+.tools select, .search { height: 42px; border: 1px solid #8395a5; border-radius: 8px; padding: 0 12px; }
 .search { width: min(320px, 60%); gap: 10px; color: var(--muted); }
 .search input { min-width: 0; flex: 1; outline: none; color: var(--ink); }
-.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px #08776626; }
 .scroll { overflow: auto; }
 .call-table-scroll { max-height: clamp(240px, calc(100dvh - 365px), 720px); scrollbar-gutter: stable; overscroll-behavior-y: contain; }
 .call-table-scroll th { position: sticky; top: 0; z-index: 1; }
@@ -175,12 +196,52 @@ tbody tr:hover { background: #f6fbfa; }
 .toggle[aria-checked=true] span { background: var(--accent); }
 .toggle[aria-checked=true] span::before { transform: translateX(13px); }
 .directions { gap: 16px; }
-.row-edit { min-height: 44px; padding: 0 8px; color: var(--accent); font-weight: 600; }
-.row-edit:hover { text-decoration: underline; }
+.row-edit { min-height: 36px; padding: 0 8px; border-radius: 7px; color: var(--accent); font-weight: 600; }
+.row-edit:enabled:hover, a.row-edit:hover { background: #e4f4ef; color: #055d50; }
+.row-edit:enabled:active, .row-edit[aria-expanded=true] { background: #ccebe2; color: #064f44; }
+.debt { color: #a03928; font-weight: 600; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
 .probe-failed { background: #fff1ee; color: #9d3028; }
 .record-lines { display: inline-block; padding-block: 6px; white-space: pre-line; overflow-wrap: anywhere; }
+.record-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.record-extra dl { flex: 1 1 300px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr)); }
+.record-extra dl > :not(.detail-only) { display: none; }
+.record-extra dl div:last-child { grid-column: auto; }
+.record-extra .record-lines { padding: 0; }
+@media (min-width: 651px) {
+  :is(.access-list, .recharge-list, .call-list) :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
+  .access-list .directions { gap: 4px; }
+  .directions .toggle { margin-right: 8px; }
+  .trunks td[data-label="对端地址"] .record-lines { white-space: pre; }
+  .access-list :is(th,td)[data-label$="（元）"],
+  .recharge-list :is(th,td):nth-child(n+3):nth-child(-n+5),
+  .call-list [data-label$="（元）"] { text-align: right; }
+  :is(.access-list, .call-list) tr:not(.details-row) > :last-child {
+    position: sticky; right: 0; width: 1%; background: white; box-shadow: -5px 0 8px -7px #20364b47;
+  }
+  :is(.access-list, .call-list) thead tr:not(.details-row) > th:last-child { background: #f7f9fb; z-index: 2; }
+  :is(.access-list, .call-list) tr:not(.details-row):hover > td:last-child { background: #f6fbfa; }
+  .call-list [data-label="呼叫时间"] { white-space: normal; min-width: 104px; }
+  .call-list [data-label="呼叫结果"] { min-width: 115px; }
+  .recharge-list td:is([data-label="备注"],[data-label="入账时间"]) { white-space: normal; overflow-wrap: anywhere; min-width: 90px; }
+}
+@media (min-width: 651px) and (max-width: 1440px) {
+  .call-list [data-label="运营商结算账户"] { display: none; }
+}
+@media (min-width: 651px) and (max-width: 1230px) {
+  .access-list .secondary-column,
+  .call-list :is([data-label="来源 / 落地中继"],[data-label="核算成本（元）"],[data-label="毛利（元）"]) { display: none; }
+  .record-extra dl > .secondary-column { display: block; }
+}
+@media (min-width: 651px) and (max-width: 1150px) {
+  .access-list .trunk-account { display: none; }
+  .record-extra dl > .trunk-account { display: block; }
+}
+@media (min-width: 651px) and (max-width: 1010px) {
+  .access-list .billing-mode, .call-list [data-label="中继 IP"] { display: none; }
+  .record-extra dl > .billing-mode { display: block; }
+}
 .empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 220px; color: var(--muted); }
 .records footer { padding: 8px 16px 8px 20px; gap: 6px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
 .records footer span { margin-right: auto; }
@@ -196,7 +257,7 @@ tbody tr:hover { background: #f6fbfa; }
 }
 @media (max-width: 850px) {
   .mobile { display: inline-flex; }
-  .brand button { margin-left: auto; }
+  .brand button { margin-left: auto; width: 44px; height: 44px; }
   aside { display: none; }
   aside.open { display: flex; width: min(280px,86vw); }
   .shade { display: block; position: fixed; inset: 0; background: #0c203580; z-index: 2; }
@@ -211,9 +272,34 @@ tbody tr:hover { background: #f6fbfa; }
   .tools { padding: 12px; }
   .tools select { padding: 0 5px; }
   th, td { padding: 0 14px; }
-  .button, .search, .tools select { min-height: 44px; }
+  .button, .search, .tools select, .row-edit { min-height: 44px; }
+  .smtp-server { grid-template-columns: minmax(0, 1fr) 110px 128px; }
 }
 @media (max-width: 650px) {
+  .settings-tab-scroll { padding-inline: 44px; }
+  .settings-tabs [role="tab"] { padding-inline: 12px; min-height: 40px; }
+  .settings-fields { grid-template-columns: minmax(0, 1fr); }
+  .settings-card { padding: 16px; }
+  .stats { display: block; margin: 12px 0; }
+  .stats > div:not(.current) { display: none; }
+  .stats > .current { padding: 6px 12px; gap: 6px; }
+  .stats .current > div { display: flex; align-items: center; justify-content: space-between; flex: 1; }
+  .stats strong { font-size: 18px; }
+  .workspace { padding-top: 14px; }
+  .workspace > header { gap: 10px; }
+  .workspace h1 { font-size: 23px; }
+  .calls { margin-top: 14px; }
+  .call-time-presets button { min-height: 40px; }
+  .filter-toggle { display: inline-flex; }
+  .calls:not(.filters-open) :is(.call-filter-toolbar select, .advanced-filter) { display: none; }
+  .calls .call-search label { flex-basis: 42%; }
+  .calls .call-search label.advanced-filter { flex-basis: 100%; }
+  .calls .call-search > button { flex: 1; }
+  .calls .call-filter-toolbar > :is(select, .row-edit), .calls .call-time-trigger, .calls .call-search > button { min-height: 44px; height: auto; }
+  .call-list :is([data-label="来源 / 落地中继"],[data-label="运营商结算账户"],[data-label="中继 IP"],[data-label="核算成本（元）"],[data-label="毛利（元）"]) { display: none; }
+  .call-table-scroll { max-height: none; scrollbar-gutter: auto; }
+  .record-extra dl { padding: 0; }
+  .record-extra { padding-bottom: 10px; }
   .live-toolbar { padding-inline: 12px; }
   .live-counts { column-gap: 12px; }
   .live-counts div { gap: 4px; }
@@ -232,7 +318,6 @@ tbody tr:hover { background: #f6fbfa; }
   .directions { flex-wrap: wrap; gap: 8px; }
 }
 @media (max-width: 420px) {
-  .settings-fields { grid-template-columns: minmax(0, 1fr); }
   .call-time-fields { grid-template-columns: minmax(0, 1fr); gap: 13px; }
   .bar span, .bar > svg { display: none; }
   .stats > div { flex-wrap: wrap; }

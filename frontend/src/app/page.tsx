@@ -2,7 +2,7 @@
 
 import { Button } from "@heroui/react";
 import { Menu, Plus, RefreshCw, Route, ChevronRight, LogOut, Calculator, Link2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor, EditItem } from "../components/editor";
 import { Navigation } from "../components/navigation";
 import { Summary } from "../components/summary";
@@ -22,7 +22,7 @@ const descriptions = {
   extensions: "注册状态来自 OpenSIPS 位置表，停用后已有注册可能保留至过期",
   trunks: "配置对端地址与方向权限，运营商中继支持 SIP OPTIONS 探测",
   inbound: "按来源运营商和完整 DID 将来话送到话机或客户中继",
-  outbound: "按所属账户、最长被叫前缀和优先级为注册话机选择出口",
+  outbound: "按账户、最长被叫前缀与优先级选择出口",
   rates: "配置客户销售价和运营商成本价，可试算呼出应收、成本和毛利。",
   carrierAccounts: "维护上家账单账号与默认成本价。在中继管理绑定落地，在呼叫记录按账期对账。",
   calls: "",
@@ -38,6 +38,23 @@ export default function Home() {
 function Dashboard({ logout }: { logout: () => void }) {
   const [section, setSection] = useState<Section>("accounts");
   const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenu(false), []);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 2300);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (!menu) return;
+    const desktop = window.matchMedia("(min-width: 851px)");
+    desktop.addEventListener("change", closeMenu);
+    return () => {
+      desktop.removeEventListener("change", closeMenu);
+      menuButton.current?.focus({ preventScroll: true });
+    };
+  }, [menu, closeMenu]);
   const [editor, setEditor] = useState<OpenEditor>();
   const [rateEditor, setRateEditor] = useState<RateMode>();
   const [rechargeId, setRechargeId] = useState<string>();
@@ -48,6 +65,25 @@ function Dashboard({ logout }: { logout: () => void }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const loaded = Boolean(time);
+  const savedButton = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (editor || rateEditor || rechargeId !== undefined) setNotice("");
+  }, [editor, rateEditor, rechargeId]);
+  useEffect(() => {
+    // 刷新期间按钮会被暂时禁用。恢复焦点时尊重用户已经选择的新位置。
+    if (busy || !savedButton.current) return;
+    if (document.activeElement === document.body) savedButton.current.focus({ preventScroll: true });
+    savedButton.current = null;
+  }, [busy]);
+
+  function saved(button: HTMLElement | null) {
+    savedButton.current = button;
+    if (rateEditor?.mode === "group" && !rateEditor.group) setGroupId("");
+    setNotice(rateEditor ? "费率设置已保存" : "已保存");
+    setRateEditor(undefined);
+    setEditor(undefined);
+    void refresh();
+  }
 
   async function refresh() {
     setBusy(true);
@@ -64,6 +100,8 @@ function Dashboard({ logout }: { logout: () => void }) {
       const hash = window.location.hash.slice(1);
       const next = Object.hasOwn(titles, hash) ? hash as Section : "accounts";
       setSection(next);
+      setMenu(false);
+      setNotice("");
       setEditor(undefined);
       setRateEditor(undefined);
       setRechargeId(undefined);
@@ -127,10 +165,10 @@ function Dashboard({ logout }: { logout: () => void }) {
   const group = data.rateGroups.find(g => g.id === groupId) ?? data.rateGroups[0];
   const disabled = !loaded || busy;
   return <>
-    <Navigation section={section} open={menu} close={() => setMenu(false)} />
-    <main>
+    <Navigation section={section} open={menu} close={closeMenu} />
+    <main inert={menu}>
       <div className="bar">
-        <button className="mobile" aria-label="打开菜单" onClick={() => setMenu(true)}><Menu size={20} /></button>
+        <button ref={menuButton} className="mobile" aria-label="打开菜单" aria-controls="navigation" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} /></button>
         <span>{operations ? "系统运维" : route ? "路由管理" : section === "rates" || section === "carrierAccounts" || history ? "计费管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
         <small aria-live="polite">{!operations && (busy ? "正在加载…" : time && "更新于 " + time)}</small>
         {!operations && <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>}
@@ -164,7 +202,7 @@ function Dashboard({ logout }: { logout: () => void }) {
             </div>
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
-        </section> : !history && !operations && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} />}
+        </section> : !history && !operations && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
         {section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
           recharge={setRechargeId}
@@ -173,17 +211,12 @@ function Dashboard({ logout }: { logout: () => void }) {
           bind={target => setRateEditor({mode: "binding", target})}
           edit={setEditor} />}
       </div>
+      {notice && !editor && !rateEditor && rechargeId === undefined && <div role="status" className="saved-notice">{notice}</div>}
     </main>
     {rechargeId !== undefined && <RechargeDialog accounts={data.accounts} initialId={rechargeId}
       close={() => setRechargeId(undefined)} saved={() => void refresh()} />}
-    {rateEditor && <RateEditor editor={rateEditor} data={data} active={group} close={() => setRateEditor(undefined)}
-      saved={() => {
-        if (rateEditor.mode === "group" && !rateEditor.group) setGroupId("");
-        setRateEditor(undefined);
-        void refresh();
-      }} />}
+    {rateEditor && <RateEditor editor={rateEditor} data={data} active={group} close={() => setRateEditor(undefined)} saved={saved} />}
     {editor && <Editor {...(typeof editor === "string" ? { mode: editor } : editor)}
-      data={data} close={() => setEditor(undefined)}
-      saved={() => { setEditor(undefined); void refresh(); }} />}
+      data={data} close={() => setEditor(undefined)} saved={saved} />}
   </>;
 }

@@ -1,5 +1,6 @@
 import { Download, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useDialog } from "./use-dialog";
 import { Access, CallExport, request } from "../lib/access";
 
 export function CallExports({ query, scope, access }: { query: string; scope: "" | "customer" | "carrier"; access: Access }) {
@@ -7,12 +8,10 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, close } = useDialog(() => setOpen(false), open);
 
   useEffect(() => {
-    const element = dialog.current;
-    if (!open || !element) return;
-    element.showModal();
+    if (!open) return;
     const controller = new AbortController();
     let loading = false;
     async function refresh() {
@@ -32,7 +31,6 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
     return () => {
       controller.abort();
       window.clearInterval(timer);
-      element.close();
     };
   }, [open]);
 
@@ -63,9 +61,9 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
       <Download size={16} />导出
     </button>
     {open && <dialog ref={dialog} className="export-dialog" aria-labelledby="call-export-title"
-      onCancel={event => { event.preventDefault(); setOpen(false); }}>
+      onCancel={event => { event.preventDefault(); close(); }}>
       <header><h2 id="call-export-title">话单导出</h2>
-        <button type="button" className="row-edit" aria-label="关闭导出" onClick={() => setOpen(false)}><X size={18} /></button>
+        <button type="button" className="row-edit" aria-label="关闭导出" onClick={close}><X size={18} /></button>
       </header>
       {scope ? <>
         <p>按当前查询条件导出{kind}。</p>

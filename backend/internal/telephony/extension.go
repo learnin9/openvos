@@ -19,6 +19,7 @@ type Extension struct {
 	AccountID uint64 `json:"accountId,string"`
 	Username  string `json:"username"`
 	Domain    string `json:"domain"`
+	MaxCalls  uint16 `json:"maxCalls" gorm:"not null;default:0"`
 	Enabled   bool   `json:"enabled"`
 	Online    bool   `json:"online" gorm:"->;-:migration"`
 }

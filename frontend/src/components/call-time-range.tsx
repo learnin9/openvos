@@ -49,6 +49,8 @@ export function CallTimeRange({ period, onApply }: { period: CallPeriod; onApply
   const [draft, setDraft] = useState<TimeRange>(todayRange);
   const [draftMonth, setDraftMonth] = useState("");
   const [clamped, setClamped] = useState(false);
+  const [preset, setPreset] = useState("");
+  const [appliedPreset, setAppliedPreset] = useState("今天");
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -73,12 +75,14 @@ export function CallTimeRange({ period, onApply }: { period: CallPeriod; onApply
     if (!open) {
       setDraft(appliedMonth ? fullMonth(appliedMonth) : appliedRange);
       setDraftMonth(appliedMonth);
+      setPreset(appliedPreset);
       setClamped(false);
     }
     setOpen(!open);
   }
 
-  function setRecent(days: number) {
+  function setRecent(label: string, days: number) {
+    setPreset(label);
     const first = new Date(today);
     first.setUTCDate(first.getUTCDate() - days + 1);
     const firstInMonth = currentMonth + "-01";
@@ -89,6 +93,7 @@ export function CallTimeRange({ period, onApply }: { period: CallPeriod; onApply
   }
 
   function setMonth(month: string) {
+    setPreset(month === currentMonth ? "本月" : "");
     setDraftMonth(month);
     if (/^[1-9]\d{3}-\d{2}$/.test(month)) setDraft(fullMonth(month));
     setClamped(false);
@@ -111,6 +116,7 @@ export function CallTimeRange({ period, onApply }: { period: CallPeriod; onApply
     {open && <form id={panel} className="call-time-panel" aria-label="选择查询时间" onSubmit={event => {
       event.preventDefault();
       if (error) return;
+      setAppliedPreset(preset);
       if (draftMonth) onApply({ month: draftMonth });
       else onApply(draft.startTime === todayRange.startTime && draft.endTime === todayRange.endTime ? null : draft);
       close();
@@ -123,17 +129,16 @@ export function CallTimeRange({ period, onApply }: { period: CallPeriod; onApply
               aria-invalid={!!error} aria-describedby={error || clamped ? hint : undefined} onChange={event => {
                 setDraft({ ...draft, [field.key]: exactSeconds(event.target.value) });
                 setDraftMonth("");
+                setPreset("");
                 setClamped(false);
               }} />
             <span className="call-time-value" aria-hidden="true">{draft[field.key] ? displayTime(draft[field.key], "/") : "年/月/日 时:分:秒"}</span>
           </label>)}
       </div>
       <div className="call-time-presets">
-        <button type="button" onClick={() => setRecent(1)}>今天</button>
-        <button type="button" onClick={() => setRecent(7)}>近 7 天</button>
-        <button type="button" onClick={() => setRecent((today.getUTCDay() + 6) % 7 + 1)}>本周</button>
-        <button type="button" onClick={() => setRecent(30)}>近 30 天</button>
-        <button type="button" onClick={() => setMonth(currentMonth)}>本月</button>
+        {Object.entries({ "今天": 1, "近 7 天": 7, "本周": (today.getUTCDay() + 6) % 7 + 1, "近 30 天": 30 }).map(([label, days]) =>
+          <button type="button" key={label} aria-pressed={preset === label} onClick={() => setRecent(label, days)}>{label}</button>)}
+        <button type="button" aria-pressed={preset === "本月"} onClick={() => setMonth(currentMonth)}>本月</button>
       </div>
       {error && <p id={hint} role="alert">{error}</p>}
       {!error && clamped && <p id={hint}>快捷范围从本月 1 日起算。</p>}

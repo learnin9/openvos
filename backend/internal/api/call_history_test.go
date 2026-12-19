@@ -28,6 +28,24 @@ func TestCallCSVText(t *testing.T) {
 	}
 }
 
+func TestReportFailureReason(t *testing.T) {
+	for _, test := range []struct {
+		code         uint16
+		reason, want string
+	}{
+		{480, "over_limit", "并发已满 480"},
+		{480, "offline", "话机离线 480"},
+		{480, "", "未接通 480"},
+		{480, "other", "未接通 480"},
+		{486, "over_limit", "未接通 486"},
+	} {
+		row := telephony.CallRecord{EndedBy: "failed", SIPCode: test.code, FailureReason: test.reason}
+		if got := reportOutcome(row); got != test.want {
+			t.Errorf("呼叫结果 %q，要求 %q", got, test.want)
+		}
+	}
+}
+
 func TestCustomerReportFields(t *testing.T) {
 	record := telephony.CallRecord{Direction: "outbound", Account: "客户A", Carrier: "上游落地", CarrierAccountName: "专用上家",
 		CarrierAccountNumber: "上家账单0001", SentCalled: "上家号码",

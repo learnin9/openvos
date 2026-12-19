@@ -34,6 +34,7 @@ type CallRecord struct {
 	ConnectedSeconds     *int64             `json:"-" gorm:"->;type:bigint GENERATED ALWAYS AS (CASE WHEN ended_at >= answered_at THEN TIMESTAMPDIFF(SECOND, answered_at, ended_at) END) PERSISTENT;index:call_connected_period,priority:1"`
 	EndedBy              string             `json:"endedBy" gorm:"size:12;not null;default:''"`
 	SIPCode              uint16             `json:"sipCode" gorm:"column:sip_code;not null;default:0"`
+	FailureReason        string             `json:"failureReason,omitempty" gorm:"size:16;not null;default:''"`
 	RateSnapshot         *billing.RatePair  `json:"-" gorm:"type:longtext;serializer:json"`
 	PricingIssue         string             `json:"pricingIssue,omitempty" gorm:"size:255;not null;default:''"`
 	RatedAt              *time.Time         `json:"ratedAt,omitempty"`
@@ -63,7 +64,7 @@ func (r *CallRecord) AfterFind(*gorm.DB) error {
 
 // RecordEvent 以记录 ID 和 Call-ID 关联信令，在同一事务保存事件、话单金额和余额扣费。
 // 已处理的事件不会覆盖时间，收到迟到的应答后可为先到达的 BYE 补齐核算。
-func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy string, at time.Time) error {
+func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reason string, at time.Time) error {
 	at = at.Truncate(time.Millisecond)
 	return db.Transaction(func(tx *gorm.DB) error {
 		var call CallRecord
@@ -110,6 +111,10 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy string
 			fields["ended_at"], fields["ended_by"] = at, endedBy
 			if code >= 300 {
 				fields["sip_code"] = code
+				// 上游 480 不一定是本机限流或话机离线，只记录明确上报的原因。
+				if code == 480 && (reason == "over_limit" || reason == "offline") {
+					fields["failure_reason"] = reason
+				}
 			}
 		}
 		if call.Direction == "outbound" && call.EndedAt != nil && call.RatedAt == nil {

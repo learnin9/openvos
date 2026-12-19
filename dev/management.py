@@ -105,25 +105,28 @@ def provision():
     aid = api("access")["accounts"][0]["id"]
     assert api("access")["accounts"][0]["balance"] == "0"
     check_recharges(aid)
-    phone = dict(accountId=aid, username="1001", domain="SIP.TEST", password=PASSWORD, enabled=True)
+    phone = dict(accountId=aid, username="1001", domain="SIP.TEST", password=PASSWORD, enabled=True, maxCalls=2)
+    api("extensions", dict(phone, maxCalls=-1), 400)
     api("extensions", phone, 201)
     api("extensions", phone, 409)
     api("extensions", dict(phone, username="1002"), 409)
     assert len(api("access")["extensions"]) == 1
     extension = api("access")["extensions"][0]
-    assert extension["domain"] == "sip.test" and not extension["online"]
+    assert extension["domain"] == "sip.test" and not extension["online"] and extension["maxCalls"] == 2
     edit = f"extensions/{extension['id']}"
     del phone["password"]
+    phone["maxCalls"] = 1
     api(edit, phone, 204, "PUT")
     api(edit, dict(phone, domain="new.sip.test"), 400, "PUT")
     api(edit, dict(phone, username="1002", password=NEW_PASSWORD), 409, "PUT")
-    assert api("access")["extensions"][0] == extension
+    assert api("access")["extensions"][0] == dict(extension, maxCalls=1)
     trunk = dict(code="GW1", kind="carrier", sourceIp="127.0.0.3", sourcePort=5070, sourceProto="udp",
                  gatewayIp="127.0.0.4", gatewayPort=5080, gatewayProto="udp", allowSend=True, allowReceive=True)
+    api("trunks", dict(trunk, maxCalls=65536), 400)
     api("trunks", trunk, 201)
     api("trunks", dict(trunk, code="GW2", sourcePort=5071, gatewayPort=5081), 201)
     second, first = api("access")["trunks"]
-    assert first["sourceIp"] == "127.0.0.3" and first["gatewayIp"] == "127.0.0.4"
+    assert first["sourceIp"] == "127.0.0.3" and first["gatewayIp"] == "127.0.0.4" and first["maxCalls"] == 0
     assert (second["sourcePort"], second["gatewayPort"]) == (5071, 5081)
     second_edit = "trunks/" + second["id"]
     second_config = dict(trunk, code="GW2", sourcePort=5071, gatewayPort=5081)
@@ -131,10 +134,10 @@ def provision():
     assert api("access")["trunks"][0]["accountId"] == aid
     api(second_edit, second_config, 204, "PUT")
     assert api("access")["trunks"][0]["accountId"] is None
-    api("trunks", dict(trunk, code="PBX1", kind="customer", accountId=aid,
+    api("trunks", dict(trunk, code="PBX1", kind="customer", accountId=aid, maxCalls=1,
                        sourceIp="127.0.0.6", gatewayIp="127.0.0.6", gatewayPort=5090), 201)
     customer = api("access")["trunks"][0]
-    assert customer["accountId"] == aid
+    assert customer["accountId"] == aid and customer["maxCalls"] == 1
     api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010123",
                         extensionId=extension["id"], enabled=True), 201)
     api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010124",
@@ -399,6 +402,10 @@ def check_inbound_calls(phone, account_id, seq):
             media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
             media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
             if target is phone:
+                branch = uuid4().hex
+                request(carrier, "INVITE", 1, f"sip:{did}@127.0.0.1", call="limit-connected", branch=branch, body=offer)
+                assert_over_limit(receive(carrier, "SIP/2.0 480"))
+                request(carrier, "ACK", 1, f"sip:{did}@127.0.0.1", call="limit-connected", branch=branch, tagged=True)
                 # 被叫依据收到的 Record-Route 决定 BYE 发往哪里。
                 route = re.search(r"^Record-Route: (.+)\r$", invite, re.M)[1]
                 route_host = re.fullmatch(r"<sip:127\.0\.0\.1(?::(\d+))?;.*>", route)
@@ -455,10 +462,10 @@ def check_inbound_calls(phone, account_id, seq):
 
         register(phone, seq, 200, expires=0)
         request(carrier, "INVITE", 1, did_uri, call="offline-extension", body=offer)
-        receive(carrier, "SIP/2.0 480")
+        receive(carrier, "SIP/2.0 480 Extension Unavailable")
         def completed_calls():
             rows = api("calls?direction=inbound")["rows"]
-            if len(rows) != 5 or not all(c["endedAt"] for c in rows) or sum(bool(c["answeredAt"]) for c in rows) != 2:
+            if len(rows) != 6 or not all(c["endedAt"] for c in rows) or sum(bool(c["answeredAt"]) for c in rows) != 2:
                 raise TimeoutError(rows)
             return rows
         try:
@@ -471,6 +478,7 @@ def check_inbound_calls(phone, account_id, seq):
         assert by_call["inbound-010124"]["endedBy"] == "caller", calls
         assert by_call["cancel-inbound"]["endedBy"] == "cancelled", calls
         assert by_call["offline-extension"]["sipCode"] == 480, calls
+        assert by_call["offline-extension"]["failureReason"] == "offline", calls
         assert by_call["busy-extension"]["sipCode"] == 486, calls
         assert all(c["caller"] == "pbx" and c["account"] == "A01" for c in calls), calls
         assert any(c["called"] == "010123" and c["callId"] == "inbound-010123" and c["direction"] == "inbound" for c in calls), calls
@@ -535,6 +543,8 @@ def check_outbound_call(phone, account_id, extension_id):
             tx("INVITE", 2, second_via, [auth], offer)
             if expected:
                 final = receive(phone, "SIP/2.0 " + str(expected))
+                if expected == "480 over limit":
+                    assert_over_limit(final)
                 ack_headers = [line for line in headers if not line.startswith(("Contact:", "To:"))]
                 ack_headers.append(re.search(r"^To: .*", final, re.M)[0].rstrip())
                 tx("ACK", 2, second_via, [], other_headers=ack_headers)
@@ -611,6 +621,93 @@ def check_outbound_call(phone, account_id, extension_id):
 
         check_credit_limit(account_id, rate, invite)
         check_carrier_report(settled, original, replacement)
+        check_call_limits(phone, invite, offer)
+
+
+def assert_over_limit(reply):
+    assert reply.splitlines()[0] == "SIP/2.0 480 over limit", reply
+    assert 'Reason: SIP;cause=480;text="over limit"' in reply.splitlines(), reply
+
+
+def check_call_limits(phone, outbound, offer):
+    gateway = next(t for t in api("access")["trunks"] if t["code"] == "GW1-EDIT")
+    path = "trunks/" + gateway["id"]
+    phone_uri = "sip:010123@127.0.0.1"
+    pbx_uri = "sip:010124@127.0.0.1"
+    branches = {}
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as pbx):
+        carrier.bind(("127.0.0.3", 5075))
+        carrier.settimeout(2)
+        pbx.bind(("127.0.0.6", 5090))
+        pbx.settimeout(2)
+
+        def inbound(call, uri=phone_uri, body=offer):
+            branches[call] = uuid4().hex
+            request(carrier, "INVITE", 1, uri, call=call, branch=branches[call], body=body)
+
+        def final(uri, status="480 over limit"):
+            reply = receive(carrier, "SIP/2.0 " + status)
+            if status == "480 over limit":
+                assert_over_limit(reply)
+            call = re.search(r"^Call-ID: (\S+)", reply, re.M)[1]
+            request(carrier, "ACK", 1, uri, call=call, branch=branches.pop(call), tagged=True)
+
+        def busy(target, invite, uri):
+            respond(target, invite, "486 Busy Here")
+            receive(target, "ACK ")
+            final(uri, "486")
+
+        # 四个工作进程竞争客户中继的最后一路，运营商不限。
+        for i in range(4):
+            inbound(f"limit-pbx-{i}", pbx_uri)
+        pbx_invite = receive(pbx, "INVITE sip:010124@")
+        for _ in range(3):
+            final(pbx_uri)
+        assert len(branches) == 1 and len(ng("list")["calls"]) == 1
+        respond(pbx, pbx_invite, "180 Ringing")
+        receive(carrier, "SIP/2.0 180")
+        # 原事务的 INVITE 重传只重发振铃响应。
+        call, branch = next(iter(branches.items()))
+        request(carrier, "INVITE", 1, pbx_uri, call=call, branch=branch, body=offer)
+        receive(carrier, "SIP/2.0 180")
+
+        # 从不限调到一路，进行中的呼入应同时阻止同一运营商的新呼入和新呼出。
+        api(path, dict(gateway, maxCalls=1), 204, "PUT")
+        inbound("limit-carrier-in")
+        final(phone_uri)
+        outbound("limit-carrier-out", "010123", "480 over limit")
+        api(path, dict(gateway, maxCalls=0), 204, "PUT")
+
+        # 放开运营商后两类目标可同时振铃，话机仍独立限一路。
+        inbound("limit-ringing")
+        ringing = receive(phone, "INVITE sip:1001@")
+        respond(phone, ringing, "180 Ringing")
+        receive(carrier, "SIP/2.0 180")
+        inbound("limit-phone-in")
+        final(phone_uri)
+        outbound("limit-phone-out", "010123", "480 over limit")
+        assert len(ng("list")["calls"]) == 2
+        live = api("calls/live")
+        assert live["early"] == 2 and {c["callId"] for c in live["calls"]} == set(branches), live
+        busy(phone, ringing, phone_uri)
+        busy(pbx, pbx_invite, pbx_uri)
+
+        # 本地拒绝和下游拒接都必须立即释放两端名额。
+        api(path, dict(gateway, maxCalls=1), 204, "PUT")
+        inbound("limit-no-sdp", body="")
+        final(phone_uri, "488")
+        inbound("limit-retry")
+        busy(phone, receive(phone, "INVITE sip:1001@"), phone_uri)
+        assert not branches and not ng("list")["calls"]
+
+    def rejected():
+        rows = [r for r in api("calls?direction=outbound")["rows"] if r["callId"].startswith("limit-")]
+        if len(rows) != 2 or any(not r["endedAt"] for r in rows):
+            raise TimeoutError(rows)
+        assert all(r["sipCode"] == 480 and r["failureReason"] == "over_limit" and not r["answeredAt"] and r["charges"]["sale"] == "0"
+                   and not r.get("debit") for r in rows), rows
+    wait_ready(rejected)
 
 
 def check_carrier_report(cdr, original, replacement):
@@ -888,7 +985,7 @@ if __name__ == "__main__":
 
         edit = f"extensions/{extension_id}"
         updated = dict(accountId=account_id, username="1001", domain="new.sip.test",
-                       password=NEW_PASSWORD, enabled=True)
+                       password=NEW_PASSWORD, enabled=True, maxCalls=3)
         api(edit, updated, 204, "PUT")
         api(edit, updated, 204, "PUT")
         for algorithm in algorithms:

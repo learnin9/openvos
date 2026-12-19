@@ -35,6 +35,7 @@ func (s server) outboundPhoneCall(c *gin.Context) {
 		Called: c.Param("called"),
 	}
 	var uri string
+	var limits telephony.CallLimits
 	var record telephony.CallRecord
 	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		target, err := call.Lookup(tx)
@@ -42,6 +43,7 @@ func (s server) outboundPhoneCall(c *gin.Context) {
 			return err
 		}
 		uri = target.URI(call.Called)
+		limits = target.CallLimits
 		if uri == "" {
 			return errors.New("无效运营商目标地址")
 		}
@@ -75,6 +77,8 @@ func (s server) outboundPhoneCall(c *gin.Context) {
 	case err != nil:
 		s.log.Warn("呼出路由或话单写入失败")
 		c.Status(http.StatusServiceUnavailable)
+	case c.Query("limits") == "1":
+		writeLimitedRoute(c, "trunk", uri, record.ID, limits)
 	default:
 		c.String(http.StatusOK, "trunk|%s|%d", uri, record.ID)
 	}

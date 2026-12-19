@@ -1,6 +1,7 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
+import { useDialog } from "./use-dialog";
 import { Access, Binding, Quote, Rate, RateGroup, groupLabel, request } from "../lib/access";
 
 export type RateMode =
@@ -11,7 +12,7 @@ export type RateMode =
 
 type Props = {
   editor: RateMode; data: Access; active?: RateGroup;
-  close: () => void; saved: () => void;
+  close: () => void; saved: (button: HTMLElement | null) => void;
 };
 
 const digits = { inputMode: "numeric" as const, pattern: "[0-9]*", maxLength: 64 };
@@ -98,26 +99,20 @@ function Result({ quote }: { quote: Quote }) {
   </div>;
 }
 
-export function RateEditor({ editor, data, active, close, saved }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
+export function RateEditor({ editor, data, active, close: onClose, saved }: Props) {
+  const { dialog, close, finish } = useDialog(onClose);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [quote, setQuote] = useState<Quote>();
   const title = editor.mode === "group" ? (editor.group ? "编辑" : "新增") + "费率组" :
     editor.mode === "rate" ? (editor.rate ? "编辑" : "新增") + "费率" : editor.mode === "quote" ? "呼出试算" : "绑定费率";
   useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
-    const el = dialog.current;
-    if (el && (quote || error)) el.scrollTop = el.scrollHeight;
-  }, [quote, error]);
+    if (quote) dialog.current?.querySelector(".result")?.scrollIntoView({ block: "nearest" });
+  }, [quote, dialog]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || dialog.current?.inert) return;
     const fields = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const enabled = fields.enabled === "on";
     setBusy(true);
@@ -141,7 +136,7 @@ export function RateEditor({ editor, data, active, close, saved }: Props) {
         await request(rate ? "rates/" + rate.id : "rates", rate ? "PUT" : "POST",
           { ...fields, groupId: rate?.groupId ?? active!.id, firstSeconds: Number(fields.firstSeconds), nextSeconds: Number(fields.nextSeconds), enabled });
       }
-      saved();
+      finish(saved);
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
@@ -150,19 +145,21 @@ export function RateEditor({ editor, data, active, close, saved }: Props) {
       <header><h2 id="rate-title">{title}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <fieldset className="rate-fields" disabled={busy}>
-        {editor.mode === "group" && <>
-          <label>费率组名称<input name="name" required maxLength={64} defaultValue={editor.group?.name} /></label>
-          <label>费率类型<select name="kind" disabled={!!editor.group} defaultValue={editor.group?.kind}>
-            <option value="sale">客户销售 · 应收</option><option value="cost">运营商落地 · 成本</option>
-          </select></label>
-          <label className="check"><input name="enabled" type="checkbox" defaultChecked={editor.group?.enabled ?? true} />启用费率组</label>
-        </>}
-        {editor.mode === "rate" && <RateFields rate={editor.rate} group={active!} />}
-        {editor.mode === "binding" && <BindingFields data={data} target={editor.target} active={active} />}
-        {editor.mode === "quote" && <QuoteFields data={data} />}
-      </fieldset>
-      {quote && <Result quote={quote} />}
+      <div className="dialog-body">
+        <fieldset className="rate-fields" disabled={busy}>
+          {editor.mode === "group" && <>
+            <label>费率组名称<input name="name" required maxLength={64} defaultValue={editor.group?.name} /></label>
+            <label>费率类型<select name="kind" disabled={!!editor.group} defaultValue={editor.group?.kind}>
+              <option value="sale">客户销售 · 应收</option><option value="cost">运营商落地 · 成本</option>
+            </select></label>
+            <label className="check"><input name="enabled" type="checkbox" defaultChecked={editor.group?.enabled ?? true} />启用费率组</label>
+          </>}
+          {editor.mode === "rate" && <RateFields rate={editor.rate} group={active!} />}
+          {editor.mode === "binding" && <BindingFields data={data} target={editor.target} active={active} />}
+          {editor.mode === "quote" && <QuoteFields data={data} />}
+        </fieldset>
+        {quote && <Result quote={quote} />}
+      </div>
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>
         <Button type="submit" isDisabled={busy}>{busy ? "处理中…" : editor.mode === "quote" ? "试算" : "保存"}</Button></footer>

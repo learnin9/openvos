@@ -1,6 +1,7 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
+import { useDialog } from "./use-dialog";
 import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Match, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
 
 type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
@@ -103,6 +104,13 @@ function TrunkEndpoints({ trunk }: { trunk?: Trunk }) {
   </>;
 }
 
+const callLimitHelp = <p id="max-calls-help">呼入和呼出合计，振铃也占用名额。填 0 表示不限。</p>;
+
+function CallLimit({ value }: { value?: number }) {
+  return <label>并发上限（路）<input name="maxCalls" type="number" min={0} max={65535} required
+    defaultValue={value ?? 0} aria-describedby="max-calls-help" /></label>;
+}
+
 function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount }: FieldsProps) {
   const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
   const [customer, setCustomer] = useState(trunk?.kind === "customer");
@@ -143,9 +151,9 @@ function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount
         <label>电子邮箱<input type="email" name="email" maxLength={254} defaultValue={accountProfile?.email} /></label>
         <label>手机号码<input type="tel" name="mobile" maxLength={21} defaultValue={accountProfile?.mobile} /></label>
       </>}
-      {!accountProfile && <><label>欠费额度（元）<input name="creditLimit" inputMode="decimal" required
-        pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={creditAccount?.creditLimit ?? "0"} /></label>
-      <p>余额加上欠费额度用于判断能否发起付费呼出。填 0 表示仅使用现有余额。</p></>}
+      {!accountProfile && <><label>欠费额度<span className="amount-field"><input name="creditLimit" inputMode="decimal" required
+        aria-describedby="credit-help" pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={creditAccount?.creditLimit ?? "0"} /><span>元</span></span></label>
+      <p id="credit-help">可用金额为余额加额度。填 0 仅使用余额。</p></>}
     </>}
     {mode === "trunks" && <>
       <label>中继编码<input name="code" required maxLength={32} pattern="[a-zA-Z0-9_.\-]+" defaultValue={trunk?.code} /></label>
@@ -160,10 +168,14 @@ function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount
         {data.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
       </select></label>}
     {mode === "extensions" && <>
-      <label>话机号码<input name="username" defaultValue={extension?.username} autoComplete="off" {...digits} /></label>
+      <div className="field-pair">
+        <label>话机号码<input name="username" defaultValue={extension?.username} autoComplete="off" {...digits} /></label>
+        <CallLimit value={extension?.maxCalls} />
+      </div>
+      {callLimitHelp}
       <label>SIP 域名<input name="domain" defaultValue={extension?.domain} required placeholder="sip.example.com" maxLength={64} /></label>
       <ExtensionPassword editing={Boolean(extension)} />
-      {extension ? <p>仅修改所属账户或启停状态时可留空。修改号码或域名需要填写注册密码。</p> :
+      {extension ? <p>仅修改号码或域名时需要填写注册密码，其他修改可留空。</p> :
         <p>保存后无法查看密码原文，注册需要账户和话机均已启用。</p>}
     </>}
     {mode === "trunks" && <>
@@ -172,6 +184,8 @@ function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount
         <p role="alert">更换角色或所属账户后将解除此中继的直接费率和结算账户绑定。</p>}
       <div className="checks"><label><input type="checkbox" name="allowReceive" defaultChecked={trunk?.allowReceive} />允许接收</label>
       <label><input type="checkbox" name="allowSend" defaultChecked={trunk?.allowSend} />允许送话</label></div>
+      <CallLimit value={trunk?.maxCalls} />
+      {callLimitHelp}
     </>}
     {(mode === "inbound" || mode === "outbound") &&
       <label>{mode === "inbound" ? "来源运营商" : "出口运营商"}
@@ -204,24 +218,19 @@ function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount
   </>;
 }
 
-type Props = FieldsProps & { close: () => void; saved: () => void };
-export function Editor({ close, saved, ...fields }: Props) {
+type Props = FieldsProps & { close: () => void; saved: (button: HTMLElement | null) => void };
+export function Editor({ close: onClose, saved, ...fields }: Props) {
   const { mode, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount } = fields;
   const editing = extension ?? inbound ?? outbound;
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, close, finish } = useDialog(onClose);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [match, setMatch] = useState<Match>();
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || dialog.current?.inert) return;
     const body = Object.fromEntries(Array.from(new FormData(e.currentTarget), ([k, v]) =>
-      [k, ["sourcePort", "gatewayPort", "priority"].includes(k) ? Number(v) :
+      [k, ["sourcePort", "gatewayPort", "priority", "maxCalls"].includes(k) ? Number(v) :
         ["enabled", "allowReceive", "allowSend"].includes(k) ? true : v]));
     if (mode === "trunks" && !Object.hasOwn(body, "sourceIp")) {
       body.sourceIp = body.gatewayIp;
@@ -246,18 +255,19 @@ export function Editor({ close, saved, ...fields }: Props) {
           ...body, allowReceive: body.allowReceive === true, allowSend: body.allowSend === true,
         });
         else await request(mode, "POST", body);
-        saved();
+        finish(saved);
       }
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={submit} onChange={() => setMatch(undefined)}>
+  return <dialog ref={dialog} className={creditAccount || mode === "carrierBinding" ? "compact-dialog" : undefined}
+    aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
+    <form onSubmit={submit} onChange={() => { setMatch(undefined); setError(""); }}>
       <header><h2 id="editor-title">{mode === "carrierBinding" ? "绑定运营商结算账户" : creditAccount ? "调整欠费额度" :
         mode === "preview" ? "呼出匹配预览" : (editing || trunk || carrierAccount || accountProfile ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <Fields {...fields} />
+      <div className="dialog-body"><Fields {...fields} /></div>
       {match && <div role="status" className="result">匹配 {match.prefix} · 优先级 {match.priority} · 出口 {match.code}</div>}
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>

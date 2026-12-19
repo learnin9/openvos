@@ -38,6 +38,7 @@ mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', '
 mkdir -p /tmp/openvos-sip/routes
 cp /templates/opensips.cfg /tmp/openvos-sip/
 sed -E 's/^(socket=[^ ]+).*$/\1 as 127.0.0.1:5060/;
+        s/^udp_workers=.*/udp_workers=4/;
         s/^syslog_enabled=.*/syslog_enabled=no/;
         s/^stderror_enabled=.*/stderror_enabled=yes/' \
     /templates/node.cfg >/tmp/openvos-sip/node.cfg
@@ -88,7 +89,10 @@ python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT LENGTH(smtp_password)>0 AND smtp_password<>'local-only-secret' AND LENGTH(wecom_key)>0 AND wecom_key<>'local-test-only-0001' FROM settings WHERE id=1") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts a JOIN rate_groups g ON a.rate_group_id=g.id WHERE g.kind='sale'") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM rates WHERE first_price=12000") == 1 ]]
-[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='inbound' AND ended_at IS NOT NULL") == 5 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM trunks WHERE code IN ('GW1-EDIT', 'PBX1') AND max_calls=1") == 2 ]]
+[[ $(mariadb -BN openvos -e "SELECT max_calls FROM extensions WHERE username='1001'") == 3 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='inbound' AND ended_at IS NOT NULL") == 15 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id LIKE 'limit-%' AND sip_code=480 AND failure_reason='over_limit' AND ended_by='failed' AND answered_at IS NULL") == 8 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 3 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id='outbound-phone' AND charge_sale=3000000 AND charge_cost=50000 AND charge_profit=2950000") == 1 ]]
 echo "业务库启动迁移、首登改密、封禁重启保留与管理联调通过"

@@ -7,6 +7,7 @@ export type Account = {
 };
 export type Extension = {
   id: string; accountId: string; username: string; domain: string; online: boolean; enabled: boolean;
+  maxCalls: number;
 };
 export type Trunk = {
   rateGroupId: string | null;
@@ -14,7 +15,7 @@ export type Trunk = {
   id: string; code: string; accountId: string | null; kind: "carrier" | "customer";
   sourceIp: string; sourcePort: number; sourceProto: string;
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
-  allowReceive: boolean; allowSend: boolean;
+  allowReceive: boolean; allowSend: boolean; maxCalls: number;
 };
 export type CarrierAccount = { id: string; name: string; number: string; rateGroupId: string | null };
 export type TrunkOptionsStatus = Record<string, { inbound?: "ok"; outbound?: "ok" | "failed" }>;
@@ -35,6 +36,7 @@ export type CallRecord = {
   id: string; createdAt: string; direction: "inbound" | "outbound"; account: string; carrier: string;
   caller: string; called: string; target: string; callId: string;
   answeredAt: string | null; endedAt: string | null; endedBy: string; sipCode: number;
+  failureReason?: "over_limit" | "offline";
   pricingIssue?: string;
   charges?: { saleSeconds: number; costSeconds: number; sale: string; cost: string; profit: string };
   debit?: { createdAt: string; amount: string; balanceBefore: string; balanceAfter: string };

@@ -1,9 +1,46 @@
-dialog { margin: auto; border: none; padding: 0; color: var(--ink); width: min(480px, 94vw); max-height: 92dvh; border-radius: 16px; box-shadow: 0 16px 64px #13253c33; }
-dialog::backdrop { background: #091c3580; }
+body:has(dialog[open], aside.open) { overflow: hidden; }
+dialog { --pad: 20px; margin: auto; border: none; padding: 0; color: var(--ink); width: min(480px, 94vw); max-height: 92dvh; border-radius: 16px; box-shadow: 0 16px 46px #10283b26, 0 3px 10px #10283b0c; }
+.compact-dialog { width: min(384px, 94vw); }
+dialog::backdrop { background: #10273b66; }
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] { animation: dialog-in .18s cubic-bezier(.16,.74,.28,1); }
+  dialog[open]::backdrop { animation: shade-in .16s ease-out; }
+  dialog[open].closing { animation: dialog-out .11s ease-in forwards; }
+  dialog[open].closing::backdrop { animation: shade-in .11s ease-in reverse forwards; }
+}
+@keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes dialog-out { to { opacity: 0; transform: translateY(3px) scale(.99); } }
+@keyframes shade-in { from { opacity: 0; } }
 form { background: white; padding: 20px 24px 24px; display: grid; gap: 16px; }
-form h2 { font-size: 20px; font-weight: 600; }
+dialog > form { display: flex; flex-direction: column; gap: 0; padding: 0; max-height: 92dvh; }
+dialog header { flex: none; flex-wrap: nowrap; padding: 10px 10px 6px var(--pad); }
+dialog header button { flex-shrink: 0; }
+dialog h2 { font-size: 18px; font-weight: 650; }
+.dialog-body { display: grid; gap: 14px; padding: 4px var(--pad) 18px; overflow: auto; overscroll-behavior: contain; scroll-padding: 12px; overflow-wrap: anywhere; }
+.dialog-body > p:not(:first-child), .rate-fields > p:not(:first-child) { margin-top: -7px; }
+dialog form > :is([role=alert], .result) { margin: 0 var(--pad) 12px; flex: none; max-height: 22dvh; overflow: auto; }
+dialog form footer { flex: none; padding: 12px var(--pad) 16px; }
+dialog .button { min-height: 40px; }
+.field-pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(130px,35%); gap: 12px; }
+.amount-field { position: relative; }
+.amount-field span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 400; pointer-events: none; }
+form .amount-field input:not([type=checkbox]) { padding-right: 36px; }
 form label, legend { display: grid; font-weight: 500; gap: 6px; }
-form input:not([type=checkbox]), form select { width: 100%; min-width: 0; height: 44px; border-radius: 8px; border: 1px solid #cbd5df; padding: 0 10px; font-weight: 400; background: white; }
+form input:not([type=checkbox]), form select { width: 100%; min-width: 0; height: 40px; border-radius: 8px; border: 1px solid #8395a5; padding: 0 10px; font-weight: 400; background: white; }
+input::placeholder { color: #63758a; opacity: 1; }
+form input:disabled { color: var(--muted); }
+:is(form input:not([type=checkbox]), form select, .tools select, .search, .call-time-trigger) { transition: box-shadow .15s, border-color .15s; }
+:is(form input:not([type=checkbox]), form select, .tools select, .call-time-trigger):focus, .search:focus-within {
+  border-color: var(--accent); box-shadow: 0 0 0 2px #08776624; outline: none;
+}
+:is(form input:not([type=checkbox]), form select, .tools select, .call-time-trigger):focus-visible, .search:has(:focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: -2px;
+}
+form input:not([type=checkbox]):user-invalid { border-color: #ad3625; }
+form input:not([type=checkbox]):user-invalid:focus { outline-color: #ad3625; box-shadow: 0 0 0 2px #ad362520; }
+@media (forced-colors: active) {
+  :is(input, select, button):focus-visible, .search:focus-within { outline: 2px solid Highlight !important; }
+}
 form fieldset, form label { min-width: 0; }
 form p { color: var(--muted); font-size: 13px; }
 form footer { justify-content: flex-end; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -18,8 +55,19 @@ form input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accen
 [role=alert] { background: #fff1ee; color: #9d3028; }
 .workspace > [role=alert] { margin-top: 18px; }
 [role=alert] button { text-decoration: underline; }
+@media (max-width: 850px) {
+  dialog .button, form input:not([type=checkbox]), form select { min-height: 44px; }
+  form input:not([type=checkbox]), form select, .tools :is(input, select) { font-size: 16px; }
+}
+@media (max-height: 480px) {
+  dialog header, dialog form footer { padding-block: 4px; }
+}
 @media (max-width: 480px) {
+  dialog { --pad: 16px; }
   form { padding: 14px; }
   .endpoint { grid-template-columns: 1fr 1fr; }
   .endpoint input:first-child { grid-column: span 2; }
+}
+@media (max-width: 360px) {
+  .field-pair, .rate-pair { grid-template-columns: minmax(0,1fr); }
 }

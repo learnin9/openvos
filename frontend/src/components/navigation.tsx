@@ -1,14 +1,22 @@
 import { Activity, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet, Building2 } from "lucide-react";
 import { Section, sectionTitle } from "../lib/access";
+import { useEffect, useRef } from "react";
 
 const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, settings: Settings };
 
 export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
+  const dismiss = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) dismiss.current?.focus();
+  }, [open]);
   return <>
-    {open && <button className="shade" aria-label="关闭菜单" onClick={close} />}
-    <aside className={open ? "open" : ""}>
+    {open && <div className="shade" aria-hidden onClick={close} />}
+    <aside id="navigation" className={open ? "open" : ""} role={open ? "dialog" : undefined}
+      aria-modal={open || undefined} aria-label="导航菜单" onKeyDown={event => {
+        if (open && event.key === "Escape") close();
+      }}>
       <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="44" height="44" />OpenVOS
-        <button aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
+        <button ref={dismiss} aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
       </div>
       <nav aria-label="业务导航">
         {(Object.keys(icons) as Section[]).map(key => {

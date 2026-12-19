@@ -27,7 +27,8 @@ func (e *ExtensionInput) Update(db *gorm.DB, id uint64) error {
 			}
 		}
 		return tx.Model(&current).Updates(map[string]any{
-			"username": e.Username, "domain": e.Domain, "account_id": e.AccountID, "enabled": e.Enabled,
+			"username": e.Username, "domain": e.Domain, "account_id": e.AccountID,
+			"max_calls": e.MaxCalls, "enabled": e.Enabled,
 		}).Error
 	})
 }

@@ -12,7 +12,17 @@ type InboundCall struct {
 	DID    string
 }
 
+// CallLimits 用业务主键关联两个方向的对话，改名或调整上限时仍计入已有通话。
+type CallLimits struct {
+	CarrierID     uint64
+	CarrierLimit  uint16
+	ExtensionID   uint64
+	CustomerID    uint64
+	EndpointLimit uint16
+}
+
 type InboundTarget struct {
+	CallLimits
 	Account      string
 	Carrier      string
 	Customer     string
@@ -29,7 +39,9 @@ func (c InboundCall) Lookup(db *gorm.DB) (InboundTarget, error) {
 		return target, gorm.ErrRecordNotFound
 	}
 	err := db.Table("inbound_routes AS r").
-		Select("a.code AS account, src.code AS carrier, t.code AS customer, e.username, e.domain, t.gateway_ip, t.gateway_port, t.gateway_proto").
+		Select(`a.code AS account, src.code AS carrier, t.code AS customer, e.username, e.domain,
+			t.gateway_ip, t.gateway_port, t.gateway_proto, src.id AS carrier_id, src.max_calls AS carrier_limit,
+			e.id AS extension_id, t.id AS customer_id, COALESCE(e.max_calls, t.max_calls) AS endpoint_limit`).
 		Joins("JOIN trunks AS src ON src.id=r.source_trunk_id AND src.kind='carrier' AND src.allow_receive=1").
 		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1").
 		Joins("LEFT JOIN extensions AS e ON e.id=r.extension_id AND e.account_id=r.account_id AND e.enabled=1").
