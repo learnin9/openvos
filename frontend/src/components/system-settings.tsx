@@ -1,6 +1,6 @@
 import { Button, Tabs } from "@heroui/react";
 import { FormEvent, useEffect, useState } from "react";
-import { NotificationSettings, request, ServiceStatus } from "../lib/access";
+import { NotificationSettings, request, ServiceStatus, SngrepStatus } from "../lib/access";
 import { ServiceConfigPanel } from "./service-config";
 
 function useSubmit() {
@@ -47,6 +47,31 @@ function StatusPanel() {
       </div>)}
     </dl>
     {statusError && <div role="alert">{statusError}</div>}
+  </section>;
+}
+
+function SignalSettings() {
+  const [status, setStatus] = useState<SngrepStatus>();
+  const state = useSubmit();
+  const load = async () => setStatus(await request("system/sngrep"));
+  useEffect(() => { void state.run(load, ""); }, []);
+  return <section className="records settings-card">
+    <header><h2>实时信令跟踪</h2>
+      <button type="button" className="toggle" role="switch" aria-label="启用实时信令跟踪"
+        aria-checked={!!status?.enabled} disabled={state.busy || !status || (!status.available && !status.enabled)}
+        onClick={() => void state.run(async () => {
+          await request("system/sngrep", "PUT", { enabled: !status?.enabled });
+          await load();
+        }, status?.enabled ? "已关闭，现有终端已停止" : "已允许打开信令终端")}>
+        <span />{status?.enabled ? "已启用" : "已关闭"}
+      </button>
+      <button className="row-edit" disabled={state.busy} onClick={() => void state.run(load, "")}>刷新状态</button>
+    </header>
+    <p>启用后，在「信令跟踪」选择一个运营商中继、客户中继或在线话机，再打开终端。仅启用开关不会抓取报文。</p>
+    <p>一次仅允许一个终端，最长运行 10 分钟。关闭开关会立即停止跟踪，管理端重启后开关恢复关闭。</p>
+    {status && !status.available && <div role="alert">未检测到可用的 sngrep 或 prlimit，请检查 Debian 软件包和可执行文件权限。</div>}
+    <Feedback {...state} />
+    {status?.enabled && <a className="row-edit" href="#sngrep">前往信令跟踪 →</a>}
   </section>;
 }
 
@@ -175,6 +200,7 @@ export function SystemSettings() {
     <Tabs.ListContainer className="settings-tab-scroll">
       <Tabs.List aria-label="系统设置类别">
         <Tabs.Tab id="status">服务状态<Tabs.Indicator /></Tabs.Tab>
+        <Tabs.Tab id="sngrep">信令跟踪<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="opensips-config">OpenSIPS 配置<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="rtpengine-config">RTPengine 配置<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="password">管理员密码<Tabs.Indicator /></Tabs.Tab>
@@ -184,6 +210,7 @@ export function SystemSettings() {
       </Tabs.List>
     </Tabs.ListContainer>
     <Tabs.Panel id="status"><StatusPanel /></Tabs.Panel>
+    <Tabs.Panel id="sngrep"><SignalSettings /></Tabs.Panel>
     <Tabs.Panel id="opensips-config" shouldForceMount>{configVisited.includes("opensips-config") && <ServiceConfigPanel service="opensips" />}</Tabs.Panel>
     <Tabs.Panel id="rtpengine-config" shouldForceMount>{configVisited.includes("rtpengine-config") && <ServiceConfigPanel service="rtpengine" />}</Tabs.Panel>
     <Tabs.Panel id="password"><AdminPassword /></Tabs.Panel>

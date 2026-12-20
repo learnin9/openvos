@@ -19,7 +19,7 @@ test("groupLabel 标注停用费率组", () => {
 
 test("titles 覆盖全部页面键", () => {
   const keys = ["accounts", "extensions", "trunks", "inbound", "outbound", "rates",
-    "carrierAccounts", "calls", "recharges", "callMonitor", "auditLogs", "settings"];
+    "carrierAccounts", "calls", "recharges", "callMonitor", "sngrep", "auditLogs", "settings"];
   assert.deepEqual(Object.keys(titles).sort(), keys.sort());
 });
 

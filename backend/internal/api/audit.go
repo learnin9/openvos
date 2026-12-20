@@ -86,6 +86,10 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "test", "试发 SMTP 邮件"
 	case "/api/system/wecom":
 		entry.Detail = "保存企业微信配置"
+	case "/api/system/sngrep":
+		entry.Detail = "调整实时信令跟踪开关"
+	case "/api/system/sngrep/:kind/:id":
+		entry.Action, entry.Detail = "query", "打开实时信令终端"
 	case "/api/system/opensips-config/test":
 		entry.Action, entry.Detail = "test", "测试 OpenSIPS 节点配置"
 	case "/api/system/opensips-config/restart":
@@ -126,7 +130,10 @@ func (s server) auditResult(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 3*time.Second)
 	defer cancel()
-	entry.Status = c.Writer.Status()
+	// WebSocket 升级后 HTTP 状态不再反映终端会话的处理结果。
+	if entry.Status == 0 {
+		entry.Status = c.Writer.Status()
+	}
 	if err := s.db.WithContext(ctx).Session(&gorm.Session{SkipDefaultTransaction: true}).
 		Model(entry).Select("Operator", "TargetID", "Detail", "Status").Updates(entry).Error; err != nil {
 		s.log.Error("操作日志结果写入失败", zap.Uint64("id", entry.ID), zap.String("resource", entry.Resource),

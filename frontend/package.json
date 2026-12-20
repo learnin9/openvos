@@ -11,6 +11,8 @@
   "dependencies": {
     "@heroui/react": "^3.0.0",
     "@heroui/styles": "^3.0.0",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
     "lucide-react": "^0.577.0",
     "next": "^16.2.0",
     "react": "^19.2.0",

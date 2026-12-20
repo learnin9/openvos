@@ -1,0 +1,37 @@
+.signal-console { margin-top: 20px; }
+.signal-controls { padding: 20px; }
+.signal-controls form { padding: 0; grid-template-columns: minmax(140px, 190px) minmax(180px, 420px) auto auto; align-items: end; justify-content: start; }
+.signal-controls p { color: var(--muted); font-size: 13px; margin-top: 10px; }
+.signal-controls [role=alert] { margin-top: 10px; }
+.signal-controls [role=status] { color: var(--ink); }
+.signal-controls a, .settings-card a.row-edit { color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; padding-inline: 4px; }
+.signal-controls a:hover, .settings-card a.row-edit:hover { text-decoration: underline; }
+.signal-shell { display: flex; flex-direction: column; background: #101b29; color: #e0edf5; border-radius: 12px; overflow: hidden; }
+.signal-shell.expanded { position: fixed; inset: 0; border-radius: 0; z-index: 10; }
+body:has(.signal-shell.expanded) { overflow: hidden; }
+.signal-shell header { justify-content: flex-start; gap: 10px; padding: 6px 12px 6px 18px; background: #182a3c; }
+.signal-shell header span { color: #c0d4e6; overflow-wrap: anywhere; }
+.signal-shell header small { color: #82efd2; margin-left: auto; font-size: 13px; }
+.signal-shell button { padding: 0 9px; min-height: 40px; border-radius: 7px; gap: 7px; font-size: 13px; }
+.signal-shell button:hover { background: #2e4459; }
+.signal-shell button:focus-visible { outline-color: #82efd2; }
+.signal-shell header button:last-child { color: #ffbdb8; }
+.signal-screen { margin: 10px; height: clamp(470px, 57dvh, 900px); overflow: auto; min-height: 0; }
+.expanded .signal-screen { flex: 1; }
+.signal-screen:focus-within, .signal-screen:focus { outline: 1px solid #3a9f91; outline-offset: 4px; }
+.signal-screen .xterm { min-width: 80ch; height: 100%; }
+.signal-screen .xterm-viewport { scrollbar-width: none; }
+.signal-keys { background: #182a3c; display: flex; gap: 3px; overflow: auto; padding: 6px 10px; }
+.signal-keys button { flex-shrink: 0; }
+.signal-keys kbd { font: 600 13px Consolas, monospace; color: #a7f6df; background: #243e50; border: 1px solid #426076; border-radius: 5px; padding: 3px 6px; }
+.signal-shell p { color: #afc2d3; padding: 10px 16px; font-size: 13px; }
+@media (max-width: 1000px) {
+  .signal-controls form { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .signal-controls label { grid-column: 1 / -1; }
+  .signal-shell button { min-height: 44px; }
+  .signal-shell header { gap: 4px 8px; }
+  .signal-shell header span { order: 1; width: 100%; font-size: 12px; }
+  .signal-shell header small { display: none; }
+  .signal-shell header b { margin-right: auto; }
+  .signal-controls { padding: 14px; }
+}

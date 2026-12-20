@@ -68,8 +68,8 @@ export type Access = {
 };
 export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
-export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "auditLogs" | "settings";
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", auditLogs: "系统日志", settings: "系统设置" };
+export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings";
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
 export function sectionTitle(section: Section) {
   return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
 }
@@ -80,6 +80,7 @@ export type Match = { code: string; prefix: string; priority: number };
 export type Session = { username: string; mustChange: boolean };
 export type Captcha = { id: string; image: string };
 export type ServiceStatus = { opensips: boolean; rtpengine: boolean; database: boolean };
+export type SngrepStatus = { enabled: boolean; available: boolean; busy: boolean };
 export type ServiceConfig = { content: string; revision: string };
 export type ConfigurableService = "opensips" | "rtpengine";
 type ServiceConfigPath = `system/${ConfigurableService}-config`;
@@ -100,6 +101,7 @@ export function request(path: "access", method?: "GET"): Promise<Access>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
 export function request(path: "system/status"): Promise<ServiceStatus>;
+export function request(path: "system/sngrep"): Promise<SngrepStatus>;
 export function request(path: ServiceConfigPath): Promise<ServiceConfig>;
 export function request(path: `${ServiceConfigPath}/test`, method: "POST", body: ServiceConfig): Promise<{ token: string }>;
 export function request(path: `${ServiceConfigPath}/restart`, method: "POST", body: { token: string }): Promise<ServiceConfig>;

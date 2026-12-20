@@ -81,6 +81,10 @@ func TestManagementBoundary(t *testing.T) {
 		{"GET", "/api/access", "", false, false, 401},
 		{"GET", "/api/system/status", "", false, false, 401},
 		{"GET", "/api/system/notifications", "", false, false, 401},
+		{"GET", "/api/system/sngrep", "", false, false, 401},
+		{"PUT", "/api/system/sngrep", `{"enabled":true}`, true, true, 403},
+		{"GET", "/api/system/sngrep/carrier/1", "", false, false, 401},
+		{"GET", "/api/system/sngrep/carrier/1", "", true, false, 403},
 		{"GET", "/api/system/logs", "", false, false, 401},
 		{"GET", "/api/system/logs?ip=bad", "", true, false, 400},
 		{"GET", "/api/system/logs?result=other", "", true, false, 400},
@@ -147,6 +151,32 @@ func TestManagementBoundary(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		if w.Code != test.want {
 			t.Errorf("%s %s: got %d, want %d", test.method, test.path, w.Code, test.want)
+		}
+	}
+}
+
+func TestSignalHandshake(t *testing.T) {
+	const path = "/api/system/sngrep/carrier/1"
+	r := gin.New()
+	r.GET("/api/system/sngrep/:kind/:id", server{secure: true}.signalStream)
+	for _, tc := range []struct {
+		path, origin, protocol string
+		want                   int
+	}{
+		{path, "https://other.test", signalProtocol, 403},
+		{path, "http://manager.test", signalProtocol, 403},
+		{path, "https://manager.test", "", 403},
+		{path + "?filter=udp", "https://manager.test", signalProtocol, 403},
+		{"/api/system/sngrep/all/1", "https://manager.test", signalProtocol, 400},
+		{"/api/system/sngrep/customer/0", "https://manager.test", signalProtocol, 400},
+	} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "https://manager.test"+tc.path, nil)
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("Sec-WebSocket-Protocol", tc.protocol)
+		r.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("信令终端握手 %s，实际 %d，预期 %d", tc.path, w.Code, tc.want)
 		}
 	}
 }

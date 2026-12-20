@@ -13,6 +13,7 @@ import { RechargeDialog } from "../components/recharge";
 import { RateEditor, RateMode } from "../components/rate-editor";
 import { SystemSettings } from "../components/system-settings";
 import { CallMonitor } from "../components/call-monitor";
+import { SignalConsole } from "../components/signal-console";
 import { AuditLogs } from "../components/audit-logs";
 import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel } from "../lib/access";
 
@@ -29,8 +30,9 @@ const descriptions = {
   calls: "",
   recharges: "核对每笔人工充值的金额、入账前后余额和操作员。",
   callMonitor: "",
+  sngrep: "选择一个信令对端，在 sngrep 终端中实时查看 SIP 消息和呼叫流程。",
   auditLogs: "",
-  settings: "检查服务状态，维护管理员密码及通知通道。",
+  settings: "检查服务状态，配置信令跟踪、节点服务、管理员密码和通知通道。",
 };
 
 export default function Home() {
@@ -162,7 +164,7 @@ function Dashboard({ logout }: { logout: () => void }) {
   }
   const route = section === "inbound" || section === "outbound";
   const history = section === "calls" || section === "recharges";
-  const operations = section === "settings" || section === "callMonitor" || section === "auditLogs";
+  const operations = section === "settings" || section === "callMonitor" || section === "sngrep" || section === "auditLogs";
   const title = sectionTitle(section);
   const group = data.rateGroups.find(g => g.id === groupId) ?? data.rateGroups[0];
   const disabled = !loaded || busy;
@@ -191,7 +193,7 @@ function Dashboard({ logout }: { logout: () => void }) {
               <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
           </div>
         </header>
-        {error && !operations && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
+        {error && (!operations || section === "sngrep") && <div role="alert">{error} <button onClick={refresh}>重新加载</button></div>}
         {section === "rates" ? <section className="records rate-group">
           {group ? <>
             <div className="tools">
@@ -205,7 +207,8 @@ function Dashboard({ logout }: { logout: () => void }) {
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
         </section> : !history && !operations && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
-        {section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs /> :
+        {section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
+         section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
           recharge={setRechargeId}
           section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}

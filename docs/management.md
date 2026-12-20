@@ -105,13 +105,35 @@ Reason: SIP;cause=480;text="over limit"
 
 程序启动时在 `openvos` 业务库自动创建 `operation_logs`。系统在执行相关操作前登记日志，操作返回后更新结果。登记失败时管理端返回 503，登记后结果写入失败时页面保留「结果待确认」，运行日志记录对应条目及状态。日志记录操作元数据，密码、验证码、会话凭据、请求正文和通知密钥不写入日志。
 
-「系统设置」提供服务状态、OpenSIPS 配置、RTPengine 配置、管理员密码、SMTP 邮件、企业微信和短信通道。切换标签会保留服务配置草稿及 SMTP 和企业微信尚未提交的表单内容。
+「系统设置」提供服务状态、信令跟踪、OpenSIPS 配置、RTPengine 配置、管理员密码、SMTP 邮件、企业微信和短信通道。切换标签会保留服务配置草稿及 SMTP 和企业微信尚未提交的表单内容。
 
 「呼叫监控」每 3 秒读取 OpenSIPS 的对话和并发计数，显示主被叫号码、方向、状态、发起时间和接通时长。MI 返回不完整的对话列表时会缩小每次读取的批量。短暂读取失败时页面保留上次数据并标明延迟。部署时按[通话并发控制](./debian13.md#通话并发控制)同步配置并重启 OpenSIPS。管理端需能访问默认的 `/run/opensips/openvos-mi.sock`，可通过管理员身份或 `opensips` 组获得权限。自定义地址可在 `[monitor]` 设置，RTPengine NG 地址须为回环地址。
 
 SMTP 可用 STARTTLS（常见端口 587）或 SSL/TLS（常见端口 465），管理端校验证书。保存配置后输入测试收件邮箱即可试发，成功表示 SMTP 服务器已接收邮件。企业微信可填写群机器人的官方 Webhook，启用后在扣费使账户余额由非负转为负数时异步发送通知。失败最多尝试五次。在欠费期间继续扣费只会产生正常扣费流水。短信通道显示为待接入。
 
 SMTP 密码和机器人密钥加密后保存到业务库。配置目录里的 `openvos-notify.key` 用于解密这两项凭据，第一次保存时由运行账号创建，迁移或备份时须和业务库配套保留。管理页面只显示凭据是否已配置。
+
+### 实时信令跟踪
+
+1. 在「系统运维 → 系统设置 → 信令跟踪」启用开关。仅打开开关不会抓包。管理端每次启动时开关都处于关闭状态。
+2. 进入「系统运维 → 信令跟踪」，选择一个运营商中继、客户中继或在线话机，点击「打开终端」，再发起测试呼叫。
+3. 用方向键选择对话，按 Enter 查看流程图，Esc 返回列表。按 `p` 暂停或继续，F1 查看帮助，F5 清屏，F6 查看原文，F7 筛选。流程图中按 F2 查看 SDP，F8 切换语法高亮，`s` 压缩显示，`t` 切换报文预览。Shift + Tab 将键盘焦点移出终端。网页禁用保存文件、列设置和程序配置，原生界面仍可能显示对应的按键提示。
+4. 点击「停止跟踪」或离开页面结束会话。关闭系统开关会停止正在运行的终端。管理端也会在断线、登录失效或到达 10 分钟时限后回收进程。排障结束后请关闭开关。
+
+每个管理端进程最多运行一个终端。启动时按中继的来话来源和送话地址，或话机当前有效注册的 `received` 地址（为空时用 `contact`）确定 IP、端口及协议。地址变更后需重新打开终端。共享同一网络对端的多个账号可能同时出现，其他对端的信令不会自动拼入流程图。仅支持可解析的明文 SIP 报文。
+
+管理端在独立进程中运行 `sngrep`，无需改动 OpenSIPS 路由。终端循环保留最近 200 个对话，进程虚拟内存上限为 256 MiB，高负载时可能丢包。系统日志记录开关和终端操作，原始报文不入库，关闭后无法回放。报文可能包含号码和鉴权信息，请限制管理端的访问范围并使用 HTTPS 和 WSS。
+
+新版 `install.sh` 会安装依赖，已有 Debian 13 节点可用 `sudo apt-get install sngrep util-linux` 补齐。使用下文的 systemd 部署时，子进程以 `nobody` 运行，只保留抓包所需的 `CAP_NET_RAW`。网页仅能发送预设按键和窗口尺寸，不能指定命令、启动参数或抓包表达式。
+
+反向代理须保留浏览器访问的 Host（含非默认端口）和 Origin，并支持 WebSocket 升级。例如在 Nginx 已有的管理端代理配置中为 `/api/system/sngrep/` 路径设置以下指令，同时保留[客户端 IP 转发设置](#反向代理的客户端-ip)。
+
+```nginx
+proxy_http_version 1.1;
+proxy_set_header Host $http_host;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection "upgrade";
+```
 
 ### 在网页测试和发布 OpenSIPS 配置
 
@@ -238,6 +260,8 @@ proxy_ip_header = "X-Forwarded-For"
 | `POST /api/{resource}` | 新增配置，资源名为 `accounts`、`extensions`、`trunks`、`inbound`、`outbound`、`rateGroups` 或 `rates` |
 | `PUT /api/accounts/{id}` | 编辑账户名称、付费模式，以及可留空的公司、邮箱和手机。账户编码和余额用于既有路由与账务关联 |
 | `GET /api/system/status`、`GET /api/calls/live` | 查询服务状态和实时对话。后者支持 `page` 和 `size`，旧 `offset` 参数仍可独立使用 |
+| `GET /api/system/sngrep`、`PUT /api/system/sngrep` | 查询启用、可用和占用状态，或提交布尔字段 `enabled` 更新运行期开关 |
+| `GET /api/system/sngrep/{kind}/{id}` | 同源 WebSocket，使用 `openvos.sngrep.v1` 子协议。`kind` 为 `carrier`、`customer` 或 `extension`，`id` 为已存在的对象编号 |
 | `GET /api/system/logs` | 查询操作日志，支持 `resource`、`action`、`result`、`ip` 筛选和 `page`、`size` 分页，旧 `before` 游标仍可单独使用 |
 | `GET /api/system/notifications`、`PUT /api/system/smtp`、`POST /api/system/smtp/test`、`PUT /api/system/wecom` | 查询通知状态、保存 SMTP 或企业微信机器人配置，或使用已保存的 SMTP 发测试邮件 |
 | `PUT /api/accounts/{id}/credit-limit` | 传入元的十进制字符串 `creditLimit`，更新账户欠费额度 |

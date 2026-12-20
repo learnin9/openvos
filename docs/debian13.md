@@ -24,6 +24,7 @@ bash install.sh --install
 | OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装将 `opensips/` 中的业务配置和路由复制到 `/etc/opensips/`，从初始化凭据生成私有 `database.local.cfg`，校验后启动 |
 | RTPengine | 新装默认安装当前内核头文件、DKMS、nftables 和 `rtpengine` 元包。启用严格内核模板，检查模块、表 0 与 nftables 规则。仅做用户态联调可改用 `bash install.sh --install --userspace`，只安装媒体守护进程和用户态模板 |
 | OpenSIPS 日志 | 安装 rsyslog 和 logrotate，补齐 `/etc/rsyslog.d/30-openvos-opensips.conf` 和 `/etc/logrotate.d/openvos-opensips`。校验配置后启用并重启 rsyslog，启用并启动 `logrotate.timer`。重跑时保留同路径已有的规则 |
+| 实时信令跟踪 | 安装 Debian 的 `sngrep` 和提供 `prlimit` 的 `util-linux`，检查 `/usr/bin/sngrep -V`。默认关闭，仅在管理员[打开信令终端](./management.md#实时信令跟踪)时启动 |
 | 已有服务 | 已安装的 OpenSIPS 与 RTPengine 不写入项目模板，不主动切换媒体模式。缺少包但存在同名程序或配置目录时停止。不要用此脚本升级已有服务 |
 | MariaDB | 使用 [database/init.sh](../database/init.sh) 的 `ensure` 模式。仅在目标库和账号都不存在时进入首次初始化。先用本机 Unix socket 维护账号改密，再以新密码通过 TCP 登录并导入 7 份原生 SQL 和 `001_access.sql`，生成本机应用账号并验证登录 |
 

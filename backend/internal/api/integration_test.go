@@ -161,6 +161,7 @@ func TestManagement(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("实时信令终端", func(t *testing.T) { checkSignalTerminal(t, db, cfg.Database.OpenSIPSName, cookie) })
 	checkCallArchive(t, db, func(path string, body any, status int) *http.Response { return call(path, body, cookie, status) })
 	checkAuditLogs(t, func(path string) *http.Response { return call(path, nil, cookie, http.StatusOK) })
 	// 单独验证封禁边界。复用临时库中的测试账号，不对外部节点发起请求。

@@ -32,11 +32,13 @@ type server struct {
 	exports          *callExports
 	monitor          telephony.Monitor
 	notifications    notification.Store
+	terminal         *signalTerminal
 }
 
 func New(ctx context.Context, db *gorm.DB, log *zap.Logger, cfg config.Config) (http.Handler, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	s := server{db: db, log: log, guard: auth.NewGuard(), secure: cfg.Admin.SecureCookie, exports: newCallExports(ctx, db, log)}
+	s.terminal = &signalTerminal{parent: ctx}
 	noticesDone := make(chan struct{})
 	go func() {
 		defer close(noticesDone)
@@ -46,6 +48,9 @@ func New(ctx context.Context, db *gorm.DB, log *zap.Logger, cfg config.Config) (
 }
 
 func (s server) router(cfg config.Config) http.Handler {
+	if s.terminal == nil {
+		s.terminal = &signalTerminal{parent: context.Background()}
+	}
 	s.opensipsDatabase = cfg.Database.OpenSIPSName
 	s.monitor = telephony.Monitor{OpenSIPSSocket: cfg.Monitor.OpenSIPSSocket, RTPengineNG: cfg.Monitor.RTPengineNG}
 	s.notifications = notification.Store{KeyFile: cfg.NotificationKeyFile}
@@ -121,6 +126,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.Use(s.requireSession(false), s.auditRequest)
 	g.GET("/access", s.snapshot)
 	g.GET("/system/logs", s.listAudit)
+	g.GET("/system/sngrep", s.terminal.status)
+	g.PUT("/system/sngrep", s.terminal.toggle)
+	g.GET("/system/sngrep/:kind/:id", s.signalStream)
 	sipConfig := serviceConfigAPI{label: "OpenSIPS", setting: "[opensips_config]", log: s.log}
 	if cfg.OpenSIPSConfig.Enabled {
 		sipConfig.editor, sipConfig.err = serviceconfig.NewOpenSIPS(s.monitor.OpenSIPSReady)

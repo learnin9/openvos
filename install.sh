@@ -44,6 +44,7 @@ installed() {
 sip=$(installed opensips)
 rtp=$(installed rtpengine-daemon)
 db=$(installed mariadb-server)
+sngrep_version=$(installed sngrep)
 [[ -z $sip || $sip == 4.0.* ]] || fail "发现不兼容的 OpenSIPS $sip，停止安装。"
 [[ -z $rtp || $rtp == 12.5.* ]] || fail "发现不兼容的 RTPengine $rtp，停止安装。"
 [[ -z $db || ${db#*:} == 11.8.* ]] || fail "发现不兼容的 MariaDB $db，停止安装。"
@@ -65,6 +66,7 @@ elif [[ ${2:-} == --userspace ]]; then media=userspace
 fi
 echo "Debian 13 amd64，内核 $(uname -r)"
 echo "OpenSIPS ${sip:-待安装}，RTPengine ${rtp:-待安装}（$media），MariaDB ${db:-待安装}"
+echo "sngrep ${sngrep_version:-待安装}（按需启动）"
 if [[ $media == kernel ]]; then
     kernel_notice
 fi
@@ -106,7 +108,7 @@ fi
 
 release=${sip:-$(apt-cache policy opensips | awk '/Candidate:/ {print $2}')}
 [[ $release == 4.0.* ]] || fail "未找到 OpenSIPS 4.0.x，请检查候选版本。"
-packages=(mariadb-server mariadb-client)
+packages=(mariadb-server mariadb-client sngrep util-linux)
 for pkg in opensips opensips-auth-modules opensips-mysql-module opensips-mysql-dbschema opensips-restclient-module; do
     current=$(installed "$pkg")
     [[ -z $current || $current == "$release" ]] || fail "$pkg 与 OpenSIPS $release 版本不一致。"
@@ -166,6 +168,7 @@ fi
 apt_install "${packages[@]}"
 opensips -V
 rtpengine --version
+/usr/bin/sngrep -V
 
 echo "3/4 准备 MariaDB，首次初始化时设置 root 密码并导入双库 SQL"
 systemctl enable --now mariadb

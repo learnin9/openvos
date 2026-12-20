@@ -1,6 +1,8 @@
 import "./globals.css";
 import "./forms.css";
 import "./login.css";
+import "@xterm/xterm/css/xterm.css";
+import "./signal-console.css";
 
 export const metadata = {
   title: "OpenVOS 系统 · 接入管理",
