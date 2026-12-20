@@ -196,8 +196,13 @@ def check_carrier_accounts(account, first, second, customer):
 
 
 def check_route_edits(first, second, customer):
-    api("accounts", dict(code="A02", name="另一账户", billingMode="postpaid", enabled=True), 201)
+    account = dict(code="广州电信-A02", name="另一账户", billingMode="postpaid", enabled=True)
+    for invalid in ("", "广州 电信", "广州/电信", "广" * 65):
+        api("accounts", dict(account, code=invalid), 400)
+    api("accounts", account, 201)
+    api("accounts", account, 409)
     snapshot = api("access")
+    assert snapshot["accounts"][0]["code"] == account["code"]
     other = snapshot["accounts"][0]["id"]
     to_customer, to_phone = snapshot["inbound"]
     path = "inbound/" + to_phone["id"]

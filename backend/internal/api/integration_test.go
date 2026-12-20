@@ -262,7 +262,7 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) *http.Response) {
 	t.Helper()
 	var customer account.Account
-	if err := db.Where("code=?", "A02").Take(&customer).Error; err != nil {
+	if err := db.Where("code=?", "广州电信-A02").Take(&customer).Error; err != nil {
 		t.Fatal(err)
 	}
 	day := telephony.CallDay(time.Now())

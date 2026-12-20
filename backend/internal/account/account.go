@@ -30,7 +30,7 @@ type Profile struct {
 	Company     string `json:"company" gorm:"size:128;not null;default:''"`
 }
 
-var code = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+var code = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9_.-]{1,64}$`)
 var mobile = regexp.MustCompile(`^\+?[0-9]{5,20}$`)
 
 func (p *Profile) validate() error {
@@ -77,7 +77,7 @@ func (a *Account) Create(db *gorm.DB) error {
 		return validation.Error("欠费额度须为非负金额且小于 100 万元")
 	}
 	if !code.MatchString(a.Code) {
-		return validation.Error("请检查账户编码")
+		return validation.Error("账户编码须为 1 至 64 个字符，仅支持汉字、英文字母、数字、点、横线或下划线")
 	}
 	if err := a.Profile.validate(); err != nil {
 		return err

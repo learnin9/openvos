@@ -142,8 +142,9 @@ function Fields({ mode, data, extension, trunk, inbound, outbound, creditAccount
   return <>
     {mode === "accounts" && <>
       {creditAccount ? <p>{creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p> : <>
-        <label>账户编码<input name="code" placeholder="字母、数字、点、横线或下划线" required pattern="[a-zA-Z0-9_.\-]+"
-          maxLength={64} defaultValue={accountProfile?.code} disabled={!!accountProfile} /></label>
+        <label>账户编码<input name="code" placeholder="汉字、字母、数字、点、横线或下划线" required
+          pattern="[\p{Script=Han}a-zA-Z0-9_.\-]{1,64}" title="请输入 1 至 64 个汉字、英文字母、数字、点、横线或下划线"
+          defaultValue={accountProfile?.code} disabled={!!accountProfile} /></label>
         <label>账户名称<input name="name" required maxLength={128} defaultValue={accountProfile?.name} /></label>
         <label>付费模式<select name="billingMode" defaultValue={accountProfile?.billingMode}>
           <option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>
