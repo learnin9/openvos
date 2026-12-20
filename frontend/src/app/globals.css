@@ -206,14 +206,19 @@ header p { margin-top: 4px; color: var(--muted); }
 .record-ip-filter .search span { flex-shrink: 0; }
 .record-filters .search:has([aria-invalid=true]) { border-color: #ad3625; }
 .record-filter-error { grid-column: 1 / -1; display: block; margin-top: 3px; color: #9d3028; font-size: 13px; }
+main:has(.audit-logs) { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
+.workspace:has(> .audit-logs) { display: flex; flex-direction: column; width: 100%; min-width: 0; margin-block: 0; }
+.audit-logs { display: flex; flex-direction: column; min-height: 0; }
+.audit-logs .empty { min-height: min(220px, 20dvh); }
 .audit-filters { flex-wrap: wrap; }
 .audit-filters select { width: auto; max-width: 100%; }
 .audit-filters input[type=search] { width: min(100%, 220px); }
 .audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
 .audit-list td:is([data-label="操作对象"], :last-child) { white-space: normal; overflow-wrap: anywhere; }
 .scroll { overflow: auto; }
-.call-table-scroll { max-height: clamp(240px, calc(100dvh - 365px), 720px); scrollbar-gutter: stable; overscroll-behavior-y: contain; }
-.call-table-scroll th { position: sticky; top: 0; z-index: 1; }
+.call-table-scroll { max-height: clamp(240px, calc(100dvh - 365px), 720px); }
+.call-table-scroll, .audit-logs > .scroll { scrollbar-gutter: stable; overscroll-behavior-y: contain; }
+.call-table-scroll th, .audit-list th { position: sticky; top: 0; z-index: 1; }
 table { width: 100%; white-space: nowrap; text-align: left; border-collapse: collapse; }
 th, td { padding: 0 20px; height: 60px; border-bottom: 1px solid #edf0f4; }
 th { font-weight: 500; height: 45px; color: var(--muted); background: #f7f9fb; font-size: 13px; border-top: 1px solid var(--line); }
@@ -357,8 +362,15 @@ tbody tr:hover { background: #f6fbfa; }
 }
 @media (max-width: 420px) {
   .call-time-fields { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .audit-filters .button { width: 100%; }
   .bar span, .bar > svg { display: none; }
   .stats > div { flex-wrap: wrap; }
+}
+@media (max-height: 480px) {
+  .workspace:has(> .audit-logs), .audit-filters, .audit-logs .pagination { padding-block: 4px; }
+  .audit-filters { gap: 6px; }
+  .audit-logs .empty { grid-auto-flow: column; justify-content: center; min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

@@ -1,5 +1,5 @@
 import { Inbox } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AuditEntry, HistoryPage, request } from "../lib/access";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 
@@ -22,12 +22,14 @@ export function AuditLogs() {
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [data, setData] = useState<HistoryPage<AuditEntry>>();
   const [error, setError] = useState("");
+  const results = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const search = new URLSearchParams(query);
     search.set("page", String(page));
     search.set("size", String(pageSize));
+    if (results.current) results.current.scrollTop = 0;
     setData(undefined);
     setError("");
     request(`system/logs?${search}`, "GET", undefined, controller.signal).then(result => {
@@ -66,7 +68,7 @@ export function AuditLogs() {
       <button type="submit" className="button button--primary">查询</button>
     </form>
     {error && <div role="alert">{error}</div>}
-    <div className="scroll">
+    <div className="scroll" ref={results} tabIndex={0} role="region" aria-label="系统日志列表滚动区">
       <table className="audit-list" aria-label="系统日志列表">
         <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => {
@@ -83,8 +85,8 @@ export function AuditLogs() {
             <td key={columns[index]} data-label={columns[index]}>{value}</td>)}</tr>;
         })}</tbody>
       </table>
+      {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "没有符合条件的日志" : "正在加载…"}</div>}
     </div>
-    {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "没有符合条件的日志" : "正在加载…"}</div>}
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="系统日志分页" />}
   </section>;
 }
