@@ -2,6 +2,7 @@ import { Inbox } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AuditEntry, HistoryPage, request } from "../lib/access";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
+import { RecordScroll } from "./record-scroll";
 
 const resources: Record<string, string> = {
   auth: "登录与密码", accounts: "账户", recharges: "充值", trunks: "中继", extensions: "话机",
@@ -40,7 +41,7 @@ export function AuditLogs() {
     return () => controller.abort();
   }, [query, page, pageSize]);
 
-  return <section className="records audit-logs">
+  return <section className="records record-list audit-logs">
     <form className="tools audit-filters" aria-label="日志筛选" onSubmit={event => {
       event.preventDefault();
       const search = new URLSearchParams();
@@ -68,7 +69,7 @@ export function AuditLogs() {
       <button type="submit" className="button button--primary">查询</button>
     </form>
     {error && <div role="alert">{error}</div>}
-    <div className="scroll" ref={results} tabIndex={0} role="region" aria-label="系统日志列表滚动区">
+    <RecordScroll ref={results} label="系统日志列表滚动区">
       <table className="audit-list" aria-label="系统日志列表">
         <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => {
@@ -86,7 +87,7 @@ export function AuditLogs() {
         })}</tbody>
       </table>
       {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "没有符合条件的日志" : "正在加载…"}</div>}
-    </div>
+    </RecordScroll>
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="系统日志分页" />}
   </section>;
 }

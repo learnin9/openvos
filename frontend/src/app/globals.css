@@ -48,6 +48,15 @@ main { margin-left: 220px; }
 .bar button, .records footer button, form header button { width: 44px; height: 44px; border-radius: 9px; }
 .bar button:hover, .records footer button:hover, form header button:hover { background: #edf3f6; }
 .workspace { padding: 30px 34px; max-width: 1660px; margin: auto; }
+main:has(.record-list) { display: grid; height: 100dvh; grid-template-rows: auto minmax(min-content, 1fr); }
+.workspace:has(> .record-list) { display: flex; flex-direction: column; width: 100%; min-width: 0; margin-block: 0; }
+.workspace:has(> .record-list) > :not(.record-list), .record-list > :not(.record-scroll) { flex: none; }
+.record-list { display: flex; flex: 1; flex-direction: column; min-height: min-content; }
+.record-scroll {
+  flex: 1; min-width: 0; min-height: min(7rem, 30dvh); contain: size; isolation: isolate; overflow: auto;
+  scrollbar-gutter: stable; overscroll-behavior-y: contain; scroll-padding-top: 45px;
+}
+.record-scroll th { position: sticky; top: 0; z-index: 1; }
 header { justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 h1 { font-size: 26px; font-weight: 650; letter-spacing: -.025em; }
 header p { margin-top: 4px; color: var(--muted); }
@@ -157,9 +166,8 @@ header p { margin-top: 4px; color: var(--muted); }
 .live-update { display: flex; align-items: center; gap: 5px; }
 .live-update button { min-height: 34px; }
 .live-error { margin: 0 18px 11px; }
-.live-calls .scroll { max-height: min(64dvh, 912px); }
 .live-calls table { table-layout: fixed; }
-.live-calls th { position: sticky; top: 0; z-index: 1; height: 38px; }
+.live-calls th { height: 38px; }
 .live-calls th:nth-child(-n+2) { width: 23%; }
 .live-calls th:nth-child(3) { width: 10%; }
 .live-calls th:nth-child(4) { width: 14%; }
@@ -206,19 +214,11 @@ header p { margin-top: 4px; color: var(--muted); }
 .record-ip-filter .search span { flex-shrink: 0; }
 .record-filters .search:has([aria-invalid=true]) { border-color: #ad3625; }
 .record-filter-error { grid-column: 1 / -1; display: block; margin-top: 3px; color: #9d3028; font-size: 13px; }
-main:has(.audit-logs) { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
-.workspace:has(> .audit-logs) { display: flex; flex-direction: column; width: 100%; min-width: 0; margin-block: 0; }
-.audit-logs { display: flex; flex-direction: column; min-height: 0; }
-.audit-logs .empty { min-height: min(220px, 20dvh); }
 .audit-filters { flex-wrap: wrap; }
 .audit-filters select { width: auto; max-width: 100%; }
 .audit-filters input[type=search] { width: min(100%, 220px); }
 .audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
 .audit-list td:is([data-label="操作对象"], :last-child) { white-space: normal; overflow-wrap: anywhere; }
-.scroll { overflow: auto; }
-.call-table-scroll { max-height: clamp(240px, calc(100dvh - 365px), 720px); }
-.call-table-scroll, .audit-logs > .scroll { scrollbar-gutter: stable; overscroll-behavior-y: contain; }
-.call-table-scroll th, .audit-list th { position: sticky; top: 0; z-index: 1; }
 table { width: 100%; white-space: nowrap; text-align: left; border-collapse: collapse; }
 th, td { padding: 0 20px; height: 60px; border-bottom: 1px solid #edf0f4; }
 th { font-weight: 500; height: 45px; color: var(--muted); background: #f7f9fb; font-size: 13px; border-top: 1px solid var(--line); }
@@ -288,6 +288,7 @@ tbody tr:hover { background: #f6fbfa; }
   .call-list [data-label="中继 IP"] { display: none; }
 }
 .empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 220px; color: var(--muted); }
+.record-scroll .empty { min-height: min(220px, 20dvh); }
 .records footer { padding: 8px 16px 8px 20px; gap: 6px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
 .records footer span { margin-right: auto; }
 .records .pagination { flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
@@ -342,7 +343,7 @@ tbody tr:hover { background: #f6fbfa; }
   .calls .call-search > button { flex: 1; }
   .calls .call-filter-toolbar > :is(select, .row-edit), .calls .call-time-trigger, .calls .call-search > button { min-height: 44px; height: auto; }
   .call-list :is([data-label="来源 / 落地中继"],[data-label="运营商结算账户"],[data-label="中继 IP"],[data-label="核算成本（元）"],[data-label="毛利（元）"]) { display: none; }
-  .call-table-scroll { max-height: none; scrollbar-gutter: auto; }
+  .record-scroll:has(table:not(.accounts, .trunks)) { scroll-padding-top: 0; }
   .live-toolbar { padding-inline: 12px; }
   .live-counts { column-gap: 12px; }
   .live-counts div { gap: 4px; }
@@ -367,10 +368,15 @@ tbody tr:hover { background: #f6fbfa; }
   .bar span, .bar > svg { display: none; }
   .stats > div { flex-wrap: wrap; }
 }
+@media (max-height: 700px) {
+  .workspace:has(> .record-list) { padding-block: 12px; }
+  .workspace:has(> .record-list) > :is(.stats, .rate-group) { margin-block: 12px; }
+  .record-list:is(.calls, .live-calls) { margin-block: 12px 0; }
+}
 @media (max-height: 480px) {
-  .workspace:has(> .audit-logs), .audit-filters, .audit-logs .pagination { padding-block: 4px; }
+  .workspace:has(> .record-list), .audit-filters, .record-list .pagination { padding-block: 4px; }
   .audit-filters { gap: 6px; }
-  .audit-logs .empty { grid-auto-flow: column; justify-content: center; min-height: 40px; }
+  .record-scroll .empty { grid-auto-flow: column; justify-content: center; min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }

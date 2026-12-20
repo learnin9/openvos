@@ -4,6 +4,7 @@ import { Access, CallRecord, CallTotals, HistoryPage, Recharge, request, titles 
 import { CallExports } from "./call-exports";
 import { CallPeriod, CallTimeRange } from "./call-time-range";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
+import { RecordScroll } from "./record-scroll";
 
 const headings = {
   calls: ["呼叫时间", "方向", "主叫 / 被叫", "客户账户", "运营商结算账户", "来源 / 落地中继", "中继 IP", "客户应收（元）", "核算成本（元）", "毛利（元）", "呼叫结果", "操作"],
@@ -123,7 +124,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const [expanded, setExpanded] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [totalsRequested, setTotalsRequested] = useState(false);
-  const callTable = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const minSeconds = useRef<HTMLInputElement>(null);
   const reconcile = Boolean(carrierAccount || customer || period || callSearch);
   const live = section === "calls" && page === 1 && !reconcile;
@@ -144,7 +145,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   useEffect(() => {
     const controller = new AbortController();
     let pending = false;
-    if (callTable.current) callTable.current.scrollTop = 0;
+    if (results.current) results.current.scrollTop = 0;
     setData(undefined);
     setExpanded("");
     setError("");
@@ -175,7 +176,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   }, [section, filter, reference, access, live, callQuery, page, pageSize, totalsRequested]);
   const columns = customer ? headings.calls.filter((_, i) => !internalColumns.includes(i)) : headings[section];
   const filterCount = [filter, carrierAccount, customer, pageSize !== defaultPageSize, query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
-  return <section className={"records calls" + (filtersOpen ? " filters-open" : "")}>
+  return <section className={"records record-list calls" + (filtersOpen ? " filters-open" : "")}>
     <div className={section === "calls" ? "tools call-filter-toolbar" : "tools"}>
       {section === "calls" && <CallTimeRange period={period} onApply={value => { setPeriod(value); resetPage(); }} />}
       {section === "calls" && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
@@ -239,9 +240,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       </form>}
     {data?.totals && <ReportTotals totals={data.totals} />}
     {error && <div role="alert">{error}</div>}
-    <div className={section === "calls" ? "scroll call-table-scroll" : "scroll"} ref={section === "calls" ? callTable : undefined}
-      tabIndex={section === "calls" ? 0 : undefined} role={section === "calls" ? "region" : undefined}
-      aria-label={section === "calls" ? "话单列表滚动区" : undefined}>
+    <RecordScroll ref={results} label={section === "calls" ? "话单列表滚动区" : "充值流水滚动区"}>
       <table className={section === "calls" ? "call-list" : "recharge-list"} aria-label={titles[section]}><thead><tr>{columns.map(h => <th key={h} data-label={h}>{h}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => <Fragment key={row.id}>
           <tr>{cells(row, !!customer).map((cell, i) => <td key={columns[i]} data-label={columns[i]}>{cell}</td>)}
@@ -254,8 +253,8 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           </tr>}
         </Fragment>)}</tbody>
       </table>
-    </div>
-    {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "暂无符合条件的" + titles[section] : "正在加载…"}</div>}
+      {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "暂无符合条件的" + titles[section] : "正在加载…"}</div>}
+    </RecordScroll>
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label={section === "calls" ? "话单分页" : "充值流水分页"} />}
   </section>;
 }

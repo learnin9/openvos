@@ -1,9 +1,10 @@
 import { Inbox, Search } from "lucide-react";
-import { ReactNode, useId, useState } from "react";
+import { ReactNode, useId, useRef, useState } from "react";
 import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
 import { AmountComparison, amountInMicros, matchesAmount, normalizeIP } from "../lib/record-filters";
 import type { EditItem } from "./editor";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
+import { RecordScroll } from "./record-scroll";
 
 type Props = {
   section: AccessSection; data: Access; pending: boolean;
@@ -187,6 +188,11 @@ export function Records(props: Props) {
   const [peerIP, setPeerIP] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
+  const results = useRef<HTMLDivElement>(null);
+  function goToPage(nextPage: number) {
+    if (results.current) results.current.scrollTop = 0;
+    setPage(nextPage);
+  }
   const balance = amountInMicros(balanceFilter.value);
   const credit = amountInMicros(creditFilter.value);
   const ip = normalizeIP(peerIP);
@@ -211,39 +217,39 @@ export function Records(props: Props) {
   const current = Math.min(pages, page);
   const controlsHeading = "操作";
   const columns = headings[section];
-  return <section className="records">
+  return <section className="records record-list">
     <div className="tools record-filters">
       <label className="search"><Search size={17} />
         <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
-          value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
+          value={search} onChange={e => { setSearch(e.target.value); goToPage(1); }} />
       </label>
-      {section !== "carrierAccounts" && <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); setPage(1); }}>
+      {section !== "carrierAccounts" && <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); goToPage(1); }}>
         <option value="">全部状态</option>
         <option value="true">{section === "trunks" ? "有方向开启" : "已启用"}</option>
         <option value="false">{section === "trunks" ? "双向关闭" : "已停用"}</option>
       </select>}
       {section === "accounts" && <>
-        <select aria-label="筛选付费模式" value={billingMode} onChange={e => { setBillingMode(e.target.value as typeof billingMode); setPage(1); }}>
+        <select aria-label="筛选付费模式" value={billingMode} onChange={e => { setBillingMode(e.target.value as typeof billingMode); goToPage(1); }}>
           <option value="">全部付费模式</option>
           <option value="prepaid">预付费</option>
           <option value="postpaid">后付费</option>
         </select>
         <AmountFilterInput label="余额" filter={balanceFilter} invalid={balanceFilter.value.trim() !== "" && balance === null}
-          onChange={value => { setBalanceFilter(value); setPage(1); }} />
+          onChange={value => { setBalanceFilter(value); goToPage(1); }} />
         <AmountFilterInput label="欠费额度" filter={creditFilter} invalid={creditFilter.value.trim() !== "" && credit === null}
-          onChange={value => { setCreditFilter(value); setPage(1); }} />
+          onChange={value => { setCreditFilter(value); goToPage(1); }} />
       </>}
       {section === "trunks" && <div className="record-ip-filter">
         <label className="search"><span>对端 IP</span>
           <input type="search" value={peerIP} placeholder="IPv4 或 IPv6" spellCheck={false}
             aria-invalid={invalidIP} aria-describedby={invalidIP ? ipErrorId : undefined}
-            onChange={e => { setPeerIP(e.target.value); setPage(1); }} />
+            onChange={e => { setPeerIP(e.target.value); goToPage(1); }} />
         </label>
         {invalidIP && <small id={ipErrorId} className="record-filter-error" role="status">请输入完整的 IPv4 或 IPv6 地址</small>}
       </div>}
-      <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
+      <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); goToPage(1); }} />
     </div>
-    <div className="scroll">
+    <RecordScroll ref={results} label={titles[section] + "列表滚动区"}>
       <table className={"access-list " + section} aria-label={titles[section] + "列表"}>
         <thead><tr>{columns.map(title => <th key={title} data-label={title}>{title}</th>)}<th>{controlsHeading}</th></tr></thead>
         <tbody>{rows.slice((current - 1) * pageSize, current * pageSize).map(row =>
@@ -254,10 +260,10 @@ export function Records(props: Props) {
             <td data-label={controlsHeading}>{row.controls}</td>
           </tr>)}</tbody>
       </table>
-    </div>
-    {!rows.length && <div className="empty"><Inbox size={38} strokeWidth={1.4} />
-      {isFiltered ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
-    </div>}
-    <PageControls pagination={{ page: current, pages, total: rows.length }} go={setPage} label={titles[section] + "分页"} />
+      {!rows.length && <div className="empty"><Inbox size={38} strokeWidth={1.4} />
+        {isFiltered ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
+      </div>}
+    </RecordScroll>
+    <PageControls pagination={{ page: current, pages, total: rows.length }} go={goToPage} label={titles[section] + "分页"} />
   </section>;
 }
