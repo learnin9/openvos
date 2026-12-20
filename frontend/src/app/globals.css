@@ -132,7 +132,6 @@ header p { margin-top: 4px; color: var(--muted); }
 .service-status div { display: grid; gap: 4px; }
 .settings-card > [role="alert"] { margin-top: 12px; }
 .sip-config-editor { display: grid; margin-top: 14px; position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f7f9fc; }
-.sip-config-editor:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sip-config-editor :is(pre, textarea) { grid-area: 1 / 1; margin: 0; padding: 12px 14px; border: 0; font: 14px/1.65 "IBM Plex Mono", Consolas, monospace; tab-size: 4; white-space: pre; overflow-wrap: normal; }
 .sip-config-editor pre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sip-config-editor textarea { z-index: 1; min-width: 0; width: 100%; height: clamp(260px, 48vh, 520px); resize: vertical; overflow: auto; outline: none; background: transparent; color: transparent; caret-color: var(--ink); }

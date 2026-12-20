@@ -47,18 +47,17 @@ select option:enabled:checked { background-color: var(--accent); color: var(--ac
 }
 input::placeholder { color: #63758a; opacity: 1; }
 form input:disabled { color: var(--muted); }
-:is(form input:not([type=checkbox]), select, .search, .call-time-trigger) { transition: box-shadow .15s, border-color .15s; }
-:is(form input:not([type=checkbox]), .call-time-trigger):focus, select:focus, .search:focus-within {
-  border-color: var(--accent); box-shadow: 0 0 0 2px #08776624; outline: none;
+:is(input:not(:where([type=checkbox], [type=radio], [type=hidden], .search input)), textarea:not(:where(.sip-config-editor textarea)), select, .call-time-trigger):enabled:is(:hover, :focus),
+:is(.search, .sip-config-editor):has(:enabled):is(:hover, :focus-within) {
+  border-color: var(--field-active-border, var(--accent));
+  outline: none;
 }
-:is(form input:not([type=checkbox]), .call-time-trigger):focus-visible, .search:has(:focus-visible) {
-  outline: 2px solid var(--accent); outline-offset: -2px;
-}
-select:enabled:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-form input:not([type=checkbox]):user-invalid { border-color: #ad3625; }
-form input:not([type=checkbox]):user-invalid:focus { outline-color: #ad3625; box-shadow: 0 0 0 2px #ad362520; }
+:is(form input:not([type=checkbox]), .call-time-field input, .call-time-actions input):user-invalid,
+:is(input, textarea, select):enabled:is(:hover, :focus):user-invalid,
+.search:has([aria-invalid=true]):is(:hover, :focus-within) { border-color: #ad3625; }
 @media (forced-colors: active) {
-  :is(input, select, button):focus-visible, .search:focus-within { outline: 2px solid Highlight !important; }
+  :root { --field-active-border: Highlight; }
+  :is(input[type=checkbox], input[type=radio], button:not(.call-time-trigger)):focus-visible { outline-color: Highlight; }
 }
 form fieldset, form label { min-width: 0; }
 form p { color: var(--muted); font-size: 13px; }
