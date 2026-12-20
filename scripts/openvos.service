@@ -1,0 +1,20 @@
+[Unit]
+Description=OpenVOS 管理端
+Wants=opensips.service mariadb.service
+After=opensips.service mariadb.service
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/openvos
+ExecStartPre=/usr/bin/systemctl --quiet is-active opensips.service
+ExecStartPre=/usr/bin/systemctl --quiet is-active mariadb.service
+ExecStart=/opt/openvos/openvos -config /opt/openvos/openvos.toml
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

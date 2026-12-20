@@ -73,7 +73,7 @@ sudoedit /etc/opensips/database.local.cfg
 
 默认业务授权和探测配置地址为 `127.0.0.1:8080`。管理端使用其他端口时，同时调整 `routes/main.cfg`、`routes/registration.cfg`、`routes/trunk-options.cfg`、`routes/inbound.cfg` 和 `routes/outbound.cfg` 中的回环 URL。
 
-首次部署业务配置时，同时安装下文的日志规则。更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
+首次部署业务配置时，先启动 OpenVOS 管理端并确认本机业务接口能访问，同时安装下文的日志规则。更新配置后先检查语法，再在维护窗口重启 OpenSIPS。
 
 ```sh
 opensips -C -f "/etc/opensips/opensips.cfg"
@@ -93,6 +93,16 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 | `200 OK` | 注册成功，「话机管理」自动更新在线状态 |
 
 ### 运营商中继 OPTIONS
+
+业务配置加载后，即使还没有中继，定时器也会每 30 秒向 OpenVOS 查询探测目标。管理端正常且没有可探测的运营商中继时，接口返回 HTTP 200 和空正文。若 `opensips.log` 出现 `connect refused for http://127.0.0.1:8080/internal/trunks/probes`，请核对当时 OpenVOS 是否已启动、是否监听该地址和端口，以及 OpenSIPS 使用的入口文件。
+
+```sh
+systemctl show -p ExecStart opensips
+ss -ltn 'sport = :8080'
+curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/internal/trunks/probes
+```
+
+基础安装的新节点使用 [回环入口](../opensips/lab/opensips.cfg)，不包含中继探测定时器。安装脚本重跑时会保留已有 OpenSIPS 配置。业务节点在启用反向代理后，也需要保留 OpenSIPS 能直接访问的本机管理端监听地址。
 
 - 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
 - OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。

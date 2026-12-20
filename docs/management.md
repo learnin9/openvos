@@ -142,6 +142,26 @@ go build -tags web -o openvos ./cmd/openvos
 
 分开开发时，在 `backend/` 执行 `go run ./cmd/openvos -config openvos.toml`，不带 `web` 标签只提供接口。在 `frontend/` 执行 `pnpm run dev`，访问 <http://127.0.0.1:3000/>，开发服务器将 `/api/` 转发至本机 8080。静态发布时在干净的工作区构建，`pnpm run build` 自动复制 `out/` 至 Go 的嵌入目录，之后重新编译 Go。目标机无需 Node.js。
 
+### 使用 systemd 启动
+
+将 Linux 版程序和已填写的配置放在 `/opt/openvos/openvos` 和 `/opt/openvos/openvos.toml`，并确认程序可执行。服务单元沿用系统服务默认的 root 身份，部署目录、程序和配置应由 root 管理。配置里的相对日志路径从 `/opt/openvos` 解析。
+
+从仓库根目录安装 [openvos.service](../scripts/openvos.service)，检查单元后启动并设为开机启动。
+
+```sh
+sudo install -m 0644 "scripts/openvos.service" "/etc/systemd/system/openvos.service"
+sudo systemd-analyze verify "/etc/systemd/system/openvos.service"
+sudo systemctl daemon-reload
+sudo systemctl enable --now openvos.service
+```
+
+启动时 systemd 会拉起 OpenSIPS 和 MariaDB，等待它们启动。两项服务均为 `active` 时才运行 OpenVOS，随后由程序验证数据库连接并完成业务库检查。修改配置或升级程序后，用 `sudo systemctl restart openvos.service` 重启。
+
+```sh
+systemctl status openvos.service opensips.service mariadb.service --no-pager
+sudo journalctl -u openvos.service -n 50 --no-pager
+```
+
 ### 数据库连接池
 
 业务库和 OpenSIPS 原生库共用同一个连接池，读写共用以下上限。旧配置省略这些字段时采用默认值。
