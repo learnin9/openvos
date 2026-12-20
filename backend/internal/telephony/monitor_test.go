@@ -62,15 +62,19 @@ func TestLiveDialogsWithLimitedMIResponse(t *testing.T) {
 	}()
 	defer func() { _ = conn.Close(); <-done }()
 	monitor := Monitor{OpenSIPSSocket: address.Name}
-	first, err := monitor.Calls(context.Background(), 0)
+	first, err := monitor.Calls(context.Background(), 0, LivePageSize)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Calls) != LivePageSize || !first.More || first.Connected != nil || first.Early != nil {
+	if len(first.Calls) != LivePageSize || first.Total != 23 || !first.More || first.Connected != nil || first.Early != nil {
 		t.Fatalf("分页缩小后仍应返回完整第一页，缺失的全局计数保留为空，%+v", first)
 	}
-	next, err := monitor.Calls(context.Background(), 20)
+	next, err := monitor.Calls(context.Background(), 20, 10)
 	if err != nil || len(next.Calls) != 3 || next.More || next.Calls[0].ID != "20" {
 		t.Fatalf("下一页对话不完整，%+v，%v", next, err)
+	}
+	large, err := monitor.Calls(context.Background(), 0, 50)
+	if err != nil || len(large.Calls) != 23 || large.Total != 23 || large.More {
+		t.Fatalf("每页 50 条时未合并全部 MI 批次，%+v，%v", large, err)
 	}
 }

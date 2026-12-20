@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	captcha "github.com/mojocn/base64Captcha"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 
 	"openvos/internal/auth"
@@ -25,10 +26,19 @@ func (s server) limit(image bool) gin.HandlerFunc {
 		ip := c.ClientIP()
 		done := s.guard.Begin(ip, image)
 		if done == nil {
+			if c.FullPath() == "/api/auth/login" {
+				s.log.Info("登录请求限流", zap.String("ip", ip))
+			}
 			c.AbortWithStatusJSON(429, gin.H{"error": "请求过于频繁，请稍后再试"})
 			return
 		}
 		defer done()
+		if c.FullPath() == "/api/auth/login" {
+			s.auditRequest(c)
+			if c.IsAborted() {
+				return
+			}
+		}
 		wait, err := auth.RetryAfter(s.db.WithContext(c.Request.Context()), ip)
 		if err != nil {
 			s.failure(c, err)
@@ -36,6 +46,9 @@ func (s server) limit(image bool) gin.HandlerFunc {
 			return
 		}
 		if wait > 0 {
+			if entry := auditEntry(c); entry != nil {
+				entry.Detail = "IP 已封禁"
+			}
 			blocked(c, wait)
 			return
 		}
@@ -67,8 +80,15 @@ func (s server) login(c *gin.Context) {
 	if !decode(c, &body) {
 		return
 	}
+	entry := auditEntry(c)
+	if entry != nil {
+		entry.Operator = auditText(body.Username, 64)
+	}
 	ip := c.ClientIP()
 	if !s.guard.Consume(body.Challenge, ip, body.Answer) {
+		if entry != nil {
+			entry.Detail = "验证码错误或过期"
+		}
 		c.JSON(400, gin.H{"error": "验证码错误或已过期，请重新输入"})
 		return
 	}
@@ -78,11 +98,17 @@ func (s server) login(c *gin.Context) {
 		return
 	}
 	if result.RetryAfter > 0 {
+		if entry != nil {
+			entry.Detail = "IP 已封禁"
+		}
 		s.guard.RevokeIP(ip)
 		blocked(c, result.RetryAfter)
 		return
 	}
 	if !result.Valid {
+		if entry != nil {
+			entry.Detail = "账号或密码错误"
+		}
 		c.JSON(401, gin.H{"error": "账号或密码错误"})
 		return
 	}

@@ -1,0 +1,248 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"openvos/internal/account"
+	"openvos/internal/audit"
+	"openvos/internal/auth"
+)
+
+const auditKey = "operationAudit"
+
+func auditEntry(c *gin.Context) *audit.Entry {
+	entry, _ := c.Get(auditKey)
+	result, _ := entry.(*audit.Entry)
+	return result
+}
+
+func auditText(value string, limit int) string {
+	var text strings.Builder
+	count := 0
+	for _, r := range strings.TrimSpace(value) {
+		if count == limit {
+			break
+		}
+		if !unicode.IsControl(r) && !unicode.In(r, unicode.Cf) {
+			text.WriteRune(r)
+			count++
+		}
+	}
+	return text.String()
+}
+
+func auditOperation(c *gin.Context) (entry audit.Entry) {
+	path := c.FullPath()
+	entry.Operator = auth.Username
+	entry.Resource, _, _ = strings.Cut(strings.TrimPrefix(path, "/api/"), "/")
+	if id, err := strconv.ParseUint(c.Param("id"), 10, 64); err == nil {
+		entry.TargetID = id
+	}
+	switch c.Request.Method {
+	case http.MethodPost:
+		entry.Action = "create"
+	case http.MethodPut, http.MethodPatch:
+		entry.Action = "update"
+	case http.MethodDelete:
+		entry.Action = "delete"
+	case http.MethodGet:
+		if path == "/api/recharges" {
+			entry.Action = "query"
+		}
+	}
+	switch path {
+	case "/api/auth/login":
+		entry.Action, entry.Operator = "login", ""
+	case "/api/auth/password":
+		entry.Action, entry.Detail = "update", "修改管理员密码"
+	case "/api/preview", "/api/quote":
+		entry.Action = ""
+	case "/api/accounts/:id/credit-limit":
+		entry.Detail = "调整欠费额度"
+	case "/api/trunks/:id/carrier-account":
+		entry.Detail = "绑定或解除结算账户"
+	case "/api/:resource/:id":
+		entry.Resource = c.Param("resource")
+		if resources[entry.Resource] == "" {
+			entry.Action = ""
+		}
+	case "/api/recharges":
+		if entry.Action == "create" {
+			entry.Detail = "人工充值"
+		}
+	case "/api/system/smtp":
+		entry.Detail = "保存 SMTP 配置"
+	case "/api/system/smtp/test":
+		entry.Action, entry.Detail = "test", "试发 SMTP 邮件"
+	case "/api/system/wecom":
+		entry.Detail = "保存企业微信配置"
+	case "/api/calls/exports":
+		if entry.Action == "create" {
+			entry.Action = "export"
+		}
+	}
+	if ip, err := netip.ParseAddr(c.ClientIP()); err == nil && ip.Zone() == "" {
+		entry.IP = ip.Unmap().String()
+	}
+	return entry
+}
+
+func (s server) auditRequest(c *gin.Context) {
+	entry := auditOperation(c)
+	if entry.Action == "" {
+		return
+	}
+	entry.CreatedAt = time.Now().UTC()
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.db.WithContext(ctx).Session(&gorm.Session{SkipDefaultTransaction: true}).Create(&entry).Error; err != nil {
+		s.log.Error("操作日志登记失败", zap.String("resource", entry.Resource), zap.String("action", entry.Action), zap.String("ip", entry.IP))
+		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "操作日志暂时不可用，请稍后重试"})
+		return
+	}
+	c.Set(auditKey, &entry)
+}
+
+func (s server) auditResult(c *gin.Context) {
+	entry := auditEntry(c)
+	if entry == nil || entry.ID == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 3*time.Second)
+	defer cancel()
+	entry.Status = c.Writer.Status()
+	if err := s.db.WithContext(ctx).Session(&gorm.Session{SkipDefaultTransaction: true}).
+		Model(entry).Select("Operator", "TargetID", "Detail", "Status").Updates(entry).Error; err != nil {
+		s.log.Error("操作日志结果写入失败", zap.Uint64("id", entry.ID), zap.String("resource", entry.Resource),
+			zap.String("action", entry.Action), zap.String("operator", entry.Operator), zap.String("ip", entry.IP),
+			zap.Uint64("target_id", entry.TargetID), zap.Int("status", entry.Status))
+	}
+}
+
+func (s server) listAudit(c *gin.Context) {
+	query := s.db.WithContext(c.Request.Context()).Model(&audit.Entry{})
+	if resource := c.Query("resource"); resource != "" {
+		query = query.Where("resource = ?", resource)
+	}
+	if action := c.Query("action"); action != "" {
+		query = query.Where("action = ?", action)
+	}
+	if value := strings.TrimSpace(c.Query("ip")); value != "" {
+		ip, err := netip.ParseAddr(value)
+		if err != nil || ip.Zone() != "" {
+			c.JSON(400, gin.H{"error": "请输入完整的 IPv4 或 IPv6 地址"})
+			return
+		}
+		query = query.Where("ip = ?", ip.Unmap().String())
+	}
+	switch c.Query("result") {
+	case "":
+	case "success":
+		query = query.Where("status >= ? AND status < ?", 200, 300)
+	case "failure":
+		query = query.Where("status >= ?", 400)
+	case "pending":
+		query = query.Where("status = ?", 0)
+	default:
+		c.JSON(400, gin.H{"error": "日志结果参数错误"})
+		return
+	}
+	page, err := historyRows[audit.Entry](query, c)
+	if err == nil {
+		err = resolveAuditAccounts(s.db.WithContext(c.Request.Context()), page.Rows)
+	}
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, page)
+}
+
+// 旧日志把查询条件中的账户写在详情开头，展示时仍能解析出账户。
+func auditAccountDetail(detail string) (id uint64, remainder string) {
+	first, remainder, _ := strings.Cut(detail, "，")
+	if value, ok := strings.CutPrefix(first, "账户 #"); ok {
+		if id, err := strconv.ParseUint(value, 10, 64); err == nil && id != 0 {
+			return id, remainder
+		}
+	}
+	return 0, detail
+}
+
+func resolveAuditAccounts(db *gorm.DB, rows []audit.Entry) error {
+	type label struct {
+		ID   uint64
+		Code string
+		Name string
+	}
+	var accountIDs, rechargeIDs []uint64
+	for _, row := range rows {
+		switch row.Resource {
+		case "accounts":
+			if row.TargetID != 0 {
+				accountIDs = append(accountIDs, row.TargetID)
+			}
+		case "recharges":
+			if row.Action == "create" && row.TargetID != 0 {
+				rechargeIDs = append(rechargeIDs, row.TargetID)
+			} else if id, _ := auditAccountDetail(row.Detail); id != 0 {
+				accountIDs = append(accountIDs, id)
+			}
+		}
+	}
+	accounts, recharges := map[uint64]label{}, map[uint64]label{}
+	if len(accountIDs) != 0 {
+		var found []label
+		if err := db.Model(&account.Account{}).Select("id", "code", "name").Where("id IN ?", accountIDs).Scan(&found).Error; err != nil {
+			return err
+		}
+		for _, target := range found {
+			accounts[target.ID] = target
+		}
+	}
+	if len(rechargeIDs) != 0 {
+		var found []label
+		if err := db.Table("recharges AS r").Select("r.id, r.account_code AS code, COALESCE(a.name, '') AS name").
+			Joins("LEFT JOIN accounts AS a ON a.id = r.account_id").Where("r.id IN ?", rechargeIDs).Scan(&found).Error; err != nil {
+			return err
+		}
+		for _, target := range found {
+			recharges[target.ID] = target
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		var target label
+		switch row.Resource {
+		case "accounts":
+			target = accounts[row.TargetID]
+		case "recharges":
+			id, remainder := auditAccountDetail(row.Detail)
+			if row.Action == "create" && row.TargetID != 0 {
+				target = recharges[row.TargetID]
+			} else {
+				target = accounts[id]
+			}
+			if target.Code != "" {
+				row.Detail = remainder
+			}
+		}
+		if target.Code != "" {
+			row.TargetLabel = target.Code
+			if target.Name != "" {
+				row.TargetLabel += " · " + target.Name
+			}
+		}
+	}
+	return nil
+}

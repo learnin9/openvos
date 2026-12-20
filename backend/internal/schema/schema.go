@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"openvos/internal/account"
+	"openvos/internal/audit"
 	"openvos/internal/auth"
 	"openvos/internal/billing"
 	"openvos/internal/notification"
@@ -36,6 +37,9 @@ func Ensure(db *gorm.DB) error {
 		}
 		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
 			return fmt.Errorf("认证表迁移失败，%w", err)
+		}
+		if err := conn.AutoMigrate(&audit.Entry{}); err != nil {
+			return fmt.Errorf("操作日志表迁移失败，%w", err)
 		}
 		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &billing.CarrierAccount{}, &telephony.CallRecord{}, &billing.Recharge{}, &billing.CallDebit{}); err != nil {
 			return fmt.Errorf("费率、呼叫记录与账务流水表迁移失败，%w", err)

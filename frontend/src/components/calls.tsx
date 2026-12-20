@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Inbox } from "lucide-react";
+import { Inbox } from "lucide-react";
 import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
-import { Access, CallPagination, CallRecord, CallTotals, HistoryPage, Recharge, request, titles } from "../lib/access";
+import { Access, CallRecord, CallTotals, HistoryPage, Recharge, request, titles } from "../lib/access";
 import { CallExports } from "./call-exports";
 import { CallPeriod, CallTimeRange } from "./call-time-range";
+import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 
 const headings = {
   calls: ["呼叫时间", "方向", "主叫 / 被叫", "客户账户", "运营商结算账户", "来源 / 落地中继", "中继 IP", "客户应收（元）", "核算成本（元）", "毛利（元）", "呼叫结果", "操作"],
@@ -108,28 +109,6 @@ function ReportTotals({ totals }: { totals: CallTotals }) {
   </dl>;
 }
 
-function CallPages({ pagination, go }: { pagination: CallPagination; go: (page: number) => void }) {
-  const { page, pages, total } = pagination;
-  let numbers: number[];
-  if (pages <= 7) numbers = Array.from({ length: pages }, (_, i) => i + 1);
-  else if (page <= 4) numbers = [1, 2, 3, 4, 5, 0, pages];
-  else if (page >= pages - 3) numbers = [1, 0, pages - 4, pages - 3, pages - 2, pages - 1, pages];
-  else numbers = [1, 0, page - 1, page, page + 1, 0, pages];
-
-  return <footer className="call-pagination">
-    <span>共 {total.toLocaleString("zh-CN")} 条</span>
-    <nav aria-label="话单分页">
-      <button type="button" disabled={page === 1} onClick={() => go(1)} aria-label="首页"><ChevronsLeft size={17} /></button>
-      <button type="button" disabled={page === 1} onClick={() => go(page - 1)} aria-label="上一页"><ChevronLeft size={17} /></button>
-      {numbers.map((number, i) => number === 0 ? <span key={`gap-${i}`} aria-hidden="true">…</span> :
-        <button type="button" key={number} aria-label={`第 ${number} 页`} aria-current={number === page ? "page" : undefined}
-          onClick={() => go(number)}>{number}</button>)}
-      <button type="button" disabled={page === pages} onClick={() => go(page + 1)} aria-label="下一页"><ChevronRight size={17} /></button>
-      <button type="button" disabled={page === pages} onClick={() => go(pages)} aria-label="末页"><ChevronsRight size={17} /></button>
-    </nav>
-  </footer>;
-}
-
 export function HistoryRecords({ section, access }: { section: "calls" | "recharges"; access: Access }) {
   const [filter, setFilter] = useState("");
   const [reference, setReference] = useState("");
@@ -137,10 +116,8 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const [customer, setCustomer] = useState("");
   const [period, setPeriod] = useState<CallPeriod>(null);
   const [callSearch, setCallSearch] = useState("");
-  const [pageSize, setPageSize] = useState("20");
-  const [callPage, setCallPage] = useState(1);
-  const [callPagination, setCallPagination] = useState<CallPagination>();
-  const [pages, setPages] = useState<string[]>([]);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [page, setPage] = useState(1);
   const [data, setData] = useState<HistoryPage<CallRecord | Recharge> & { totals?: CallTotals }>();
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState("");
@@ -149,7 +126,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const callTable = useRef<HTMLDivElement>(null);
   const minSeconds = useRef<HTMLInputElement>(null);
   const reconcile = Boolean(carrierAccount || customer || period || callSearch);
-  const live = section === "calls" && callPage === 1 && !reconcile;
+  const live = section === "calls" && page === 1 && !reconcile;
   const query = new URLSearchParams(callSearch);
   query.set("direction", filter);
   if (carrierAccount) query.set("carrierAccount", carrierAccount);
@@ -161,14 +138,11 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   }
   const callQuery = query.toString();
   function resetPage() {
-    setPages([]);
-    setCallPage(1);
-    setCallPagination(undefined);
+    setPage(1);
     setTotalsRequested(false);
   }
   useEffect(() => {
     const controller = new AbortController();
-    const before = pages.at(-1) ?? "";
     let pending = false;
     if (callTable.current) callTable.current.scrollTop = 0;
     setData(undefined);
@@ -179,11 +153,10 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       pending = true;
       try {
         const result = section === "calls"
-          ? await request(`calls?${callQuery}&page=${callPage}&size=${pageSize}${totalsRequested ? "&summary=1" : ""}`, "GET", undefined, controller.signal)
-          : await request(`recharges?accountId=${filter}&reference=${encodeURIComponent(reference)}&before=${before}`, "GET", undefined, controller.signal);
+          ? await request(`calls?${callQuery}&page=${page}&size=${pageSize}${totalsRequested ? "&summary=1" : ""}`, "GET", undefined, controller.signal)
+          : await request(`recharges?accountId=${filter}&reference=${encodeURIComponent(reference)}&page=${page}&size=${pageSize}`, "GET", undefined, controller.signal);
         if (!controller.signal.aborted) {
           setData(result);
-          if ("pagination" in result) setCallPagination(result.pagination);
           setError("");
         }
       } catch (err) {
@@ -199,9 +172,9 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [section, filter, reference, pages, access, live, callQuery, callPage, pageSize, totalsRequested]);
+  }, [section, filter, reference, access, live, callQuery, page, pageSize, totalsRequested]);
   const columns = customer ? headings.calls.filter((_, i) => !internalColumns.includes(i)) : headings[section];
-  const filterCount = [filter, carrierAccount, customer, pageSize !== "20", query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
+  const filterCount = [filter, carrierAccount, customer, pageSize !== defaultPageSize, query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
   return <section className={"records calls" + (filtersOpen ? " filters-open" : "")}>
     <div className={section === "calls" ? "tools call-filter-toolbar" : "tools"}>
       {section === "calls" && <CallTimeRange period={period} onApply={value => { setPeriod(value); resetPage(); }} />}
@@ -237,16 +210,14 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           <option value="">全部客户账户</option>
           {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
         </select>
-        <select aria-label="每页条数" value={pageSize} onChange={e => { setPageSize(e.target.value); resetPage(); }}>
-          {["10", "20", "50", "100"].map(size => <option value={size} key={size}>每页 {size} 条</option>)}
-        </select>
+        <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />
         {reconcile && <button type="button" className="row-edit" disabled={totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
         <CallExports query={callQuery} scope={customer ? "customer" : carrierAccount && carrierAccount !== "unassigned" ? "carrier" : ""} access={access} />
       </>}
       {section === "recharges" && <label className="search"><input type="search" aria-label="查询充值单号"
         placeholder="输入完整充值单号" maxLength={64} value={reference}
-        onChange={e => { setReference(e.target.value.trim()); setPages([]); }} /></label>}
-      {section === "recharges" && <span>每页 20 条</span>}
+        onChange={e => { setReference(e.target.value.trim()); resetPage(); }} /></label>}
+      {section === "recharges" && <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />}
     </div>
     {section === "calls" &&
       <form className="tools call-search" aria-label="话单筛选" onSubmit={event => {
@@ -285,9 +256,6 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       </table>
     </div>
     {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "暂无符合条件的" + titles[section] : "正在加载…"}</div>}
-    {section === "calls" ? callPagination && <CallPages pagination={callPagination} go={setCallPage} /> : <footer><span>第 {pages.length + 1} 页</span>
-      <button disabled={!pages.length} onClick={() => setPages(pages.slice(0, -1))} aria-label="上一页"><ChevronLeft size={17} /></button>
-      <button disabled={!data?.more} onClick={() => setPages([...pages, data!.rows.at(-1)!.id])} aria-label="下一页"><ChevronRight size={17} /></button>
-    </footer>}
+    {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label={section === "calls" ? "话单分页" : "充值流水分页"} />}
   </section>;
 }

@@ -60,6 +60,7 @@ func (s server) router(cfg config.Config) http.Handler {
 		c.Header("X-Frame-Options", "DENY")
 		c.Header("Cache-Control", "no-store")
 		c.Next()
+		s.auditResult(c)
 		if c.Writer.Status() < 500 && (c.FullPath() == "/internal/trunks/source/:proto/:ip/:port" ||
 			(c.FullPath() == "/api/calls/exports" && c.Request.Method == "GET" && c.Writer.Status() == http.StatusOK) ||
 			((c.FullPath() == "/api/calls" || c.FullPath() == "/api/calls/live") && c.Writer.Status() == http.StatusOK) ||
@@ -110,10 +111,11 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/auth/login", s.limit(false), s.login)
 	g.POST("/auth/logout", s.logout)
 	g.GET("/auth/session", s.requireSession(true), s.sessionInfo)
-	g.POST("/auth/password", s.requireSession(true), s.limit(false), s.changePassword)
+	g.POST("/auth/password", s.requireSession(true), s.limit(false), s.auditRequest, s.changePassword)
 	g.GET("/system/status", s.sessionRequired(false, true), s.serviceStatus)
-	g.Use(s.requireSession(false))
+	g.Use(s.requireSession(false), s.auditRequest)
 	g.GET("/access", s.snapshot)
+	g.GET("/system/logs", s.listAudit)
 	g.GET("/system/notifications", s.notificationSettings)
 	g.PUT("/system/smtp", s.saveSMTP)
 	g.POST("/system/smtp/test", s.limit(false), s.testSMTP)

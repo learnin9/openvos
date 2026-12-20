@@ -47,7 +47,7 @@ export type CallRecord = {
   sentCalled?: string;
 };
 export type CallTotals = { count: number; rated: number; sale: string; cost?: string; profit?: string };
-export type CallPagination = { page: number; pages: number; total: number };
+export type Pagination = { page: number; pages: number; total: number };
 export type CallExport = {
   id: string; state: "queued" | "running" | "ready" | "failed"; rows: number;
   format: "csv" | "pdf"; period: string; scope: "customer" | "carrier"; accountId: string; fileName?: string; error?: string;
@@ -56,7 +56,11 @@ export type Recharge = {
   id: string; createdAt: string; accountId: string; accountCode: string; reference: string;
   amount: string; balanceBefore: string; balanceAfter: string; operator: string; note: string;
 };
-export type HistoryPage<T> = { rows: T[]; more: boolean };
+export type HistoryPage<T> = { rows: T[]; more: boolean; pagination?: Pagination };
+export type AuditEntry = {
+  id: string; createdAt: string; operator: string; ip: string;
+  resource: string; action: string; targetId?: string; targetLabel?: string; detail: string; status: number;
+};
 export type Access = {
   accounts: Account[]; extensions: Extension[]; trunks: Trunk[]; inbound: Inbound[]; outbound: Outbound[];
   rateGroups: RateGroup[]; rates: Rate[];
@@ -64,8 +68,8 @@ export type Access = {
 };
 export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
-export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "settings";
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", settings: "系统设置" };
+export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "auditLogs" | "settings";
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", auditLogs: "系统日志", settings: "系统设置" };
 export function sectionTitle(section: Section) {
   return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
 }
@@ -81,7 +85,7 @@ export type NotificationSettings = {
   wecom: { enabled: boolean; configured: boolean };
 };
 export type LiveCalls = {
-  connected: number | null; early: number | null; more: boolean;
+  connected: number | null; early: number | null; more: boolean; pagination?: Pagination;
   calls: { id: string; callId: string; caller: string; callee: string; direction?: "inbound" | "outbound";
     status: "connected" | "ringing"; startedAt?: string; answeredAt?: string }[];
 };
@@ -97,10 +101,11 @@ export function request(path: "system/notifications"): Promise<NotificationSetti
 export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;
 export function request(path: "preview", method: "POST", body: object): Promise<Match>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
-export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals; pagination?: CallPagination }>;
+export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals }>;
 export function request(path: "calls/exports", method: "GET", body: undefined, signal: AbortSignal): Promise<CallExport[]>;
 export function request(path: `calls/exports?${string}`, method: "POST", body: object): Promise<CallExport>;
 export function request(path: `recharges?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<Recharge>>;
+export function request(path: `system/logs?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<AuditEntry>>;
 export function request(path: "recharges", method: "POST", body: object): Promise<{ entry: Recharge; replayed: boolean }>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
 export async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {

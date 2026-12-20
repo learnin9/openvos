@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Captcha, request, Session } from "../lib/access";
+import { useDialog } from "./use-dialog";
 
 type GateProps = { children: (logout: () => void) => ReactNode };
 const minPasswordLength = 8;
@@ -33,29 +34,25 @@ export function AuthGate({ children }: GateProps) {
 }
 
 function LogoutConfirm({ cancel, logout }: { cancel: () => void; logout: () => Promise<void> }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, close } = useDialog(cancel);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || dialog.current?.inert) return;
     setBusy(true);
+    setError("");
     try { await logout(); }
     catch { setError("退出失败，请检查网络后重试"); setBusy(false); }
   }
-  return <dialog ref={dialog} aria-labelledby="logout-title"
-    onCancel={event => { event.preventDefault(); if (!busy) cancel(); }}>
+  return <dialog ref={dialog} className="compact-dialog logout-dialog" aria-labelledby="logout-title"
+    onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit}>
-      <h2 id="logout-title">确定退出登录？</h2>
+      <header><h2 id="logout-title">确定退出登录？</h2></header>
       {error && <div role="alert">{error}</div>}
       <footer>
-        <Button type="button" variant="tertiary" isDisabled={busy} onPress={cancel}>取消</Button>
-        <Button type="submit" isDisabled={busy}>确认退出</Button>
+        <Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>
+        <Button type="submit" isDisabled={busy}>{busy ? "正在退出…" : "确认退出"}</Button>
       </footer>
     </form>
   </dialog>;
@@ -118,7 +115,7 @@ function Login({ change, success, logout }: {
     <div className="login-panel">
       <section className="identity" aria-label="OpenVOS 系统">
         <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="56" height="56" />OpenVOS</div>
-        <div className="identity-title">话务管理系统</div>
+        <div className="identity-title">语音虚拟运营商管理系统</div>
         <svg viewBox="0 0 480 340" aria-hidden="true">
           {Array.from({ length: 36 }, (_, i) => <path key={i}
             d={`M -10 ${180 + i * 3} C 100 ${400 - i * 7} 175 ${-180 + i * 14} 310 ${160 + i * 3} S 475 ${345 - i * 9} 510 82`}

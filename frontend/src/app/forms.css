@@ -21,6 +21,9 @@ dialog h2 { font-size: 18px; font-weight: 650; }
 dialog form > :is([role=alert], .result) { margin: 0 var(--pad) 12px; flex: none; max-height: 22dvh; overflow: auto; }
 dialog form footer { flex: none; padding: 12px var(--pad) 16px; }
 dialog .button { min-height: 40px; }
+.logout-dialog header { padding: 20px var(--pad) 16px; }
+.logout-dialog form footer { border-top: 0; padding: 0 var(--pad) 20px; }
+.logout-dialog button[type=submit] { min-width: 104px; }
 .field-pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(130px,35%); gap: 12px; }
 .amount-field { position: relative; }
 .amount-field span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 400; pointer-events: none; }

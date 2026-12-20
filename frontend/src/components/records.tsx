@@ -1,7 +1,9 @@
-import { ChevronLeft, ChevronRight, Inbox, Search } from "lucide-react";
-import { Fragment, ReactNode, useState } from "react";
-import { Access, AccessSection, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
+import { Inbox, Search } from "lucide-react";
+import { ReactNode, useId, useState } from "react";
+import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
+import { AmountComparison, amountInMicros, matchesAmount, normalizeIP } from "../lib/record-filters";
 import type { EditItem } from "./editor";
+import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 
 type Props = {
   section: AccessSection; data: Access; pending: boolean;
@@ -13,7 +15,7 @@ type Props = {
   edit: (item: EditItem) => void;
   trunkOptions?: TrunkOptionsStatus | null;
 };
-type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode; more?: ReactNode };
+type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
 const headings = {
   accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
@@ -23,7 +25,6 @@ const headings = {
   outbound: ["号码前缀", "优先级", "所属账户", "出口运营商"],
   rates: ["被叫前缀", "主叫前缀", "首段（秒）", "首段费用（元）", "续段（秒）", "续段费用（元）"],
 };
-const pageSize = 10;
 const callLimit = (maxCalls: number) => maxCalls ? `${maxCalls} 路` : "不限";
 const address = (ip: string, port: number, proto: string) =>
   (ip.includes(":") ? "[" + ip + "]" : ip) + ":" + port + " / " + proto.toUpperCase();
@@ -73,14 +74,15 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
       return data.accounts.map(a => {
         const record = row(a, a.code, a.name, a.balance, a.creditLimit, a.billingMode === "prepaid" ? "预付费" : "后付费",
           String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0), defaults.get(a.id) ?? "未绑定",
-          [a.company, a.email, a.mobile].filter(Boolean).join("\n") || "—");
-        return { ...record, controls: <>{record.controls}
+          [a.company, a.email, a.mobile].filter(Boolean).join(" · ") || "—");
+        return { ...record, controls: <div className="directions">{record.controls}
           <button type="button" className="row-edit" disabled={pending} aria-label={"编辑账户 " + a.code}
             onClick={() => edit({ mode: "accounts", accountProfile: a })}>编辑</button>
           <button type="button" className="row-edit" disabled={pending} aria-label={"调整欠费额度 " + a.code}
             onClick={() => edit({ mode: "accounts", creditAccount: a })}>额度</button>
-          <button className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
-        </>, more: binding({ ...a, kind: "account" }) };
+          <button type="button" className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
+          {binding({ ...a, kind: "account" })}
+        </div> };
       });
     }
     case "extensions":
@@ -97,20 +99,18 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
         return {
           id: t.id, enabled: t.allowReceive || t.allowSend,
           values: [t.code, t.kind === "customer" ? "客户" : "运营商", accounts.get(t.accountId || "") || "—",
-            source === gateway ? gateway : `来话 ${source}\n出话 ${gateway}`, optionsLabel(t, trunkOptions), callLimit(t.maxCalls),
+            source === gateway ? gateway : `来话 ${source} · 出话 ${gateway}`, optionsLabel(t, trunkOptions), callLimit(t.maxCalls),
             groups.get(t.rateGroupId ?? "") ?? (inherited ? "继承 · " + inherited : "未绑定"),
             carrierAccount ? carrierAccount.name + " · " + carrierAccount.number : t.kind === "carrier" ? "未绑定" : "—"],
-          controls: <>
+          controls: <div className="directions">
             {toggle(t.id, "allowReceive", t.allowReceive, "接收")}
             {toggle(t.id, "allowSend", t.allowSend, "送话")}
             <button type="button" className="row-edit" disabled={pending}
               aria-label={`编辑中继 ${t.code}`} onClick={() => edit({ mode: "trunks", trunk: t })}>编辑</button>
-          </>,
-          more: <>
             {binding(t)}
             {t.kind === "carrier" && <button type="button" className="row-edit" disabled={pending}
               aria-label={`绑定结算账户 ${t.code}`} onClick={() => edit({ mode: "carrierBinding", trunk: t })}>绑定结算账户</button>}
-          </>,
+          </div>,
         };
       });
     case "carrierAccounts": {
@@ -144,39 +144,75 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
   }
 }
 
-function columnClass(section: AccessSection, title: string) {
-  if (title === "联系信息" || title === "结算账户") return "detail-only";
-  if (["话机数", "客户中继数", "销售费率组", "费率组"].includes(title)) return "secondary-column";
-  if (section === "trunks" && title === "所属账户") return "trunk-account";
-  if (title === "付费模式") return "billing-mode";
-}
-
 function cell(title: string, text: string) {
   if (title === "注册状态") return <span className={text === "在线" ? "online" : "offline"}>{text}</span>;
   if (title === "余额（元）" && text.startsWith("-")) return <span className="debt">{text}</span>;
-  if (title === "对端地址") return <span className="record-lines">{text}</span>;
   if (title === "OPTIONS 状态" && text !== "—") {
     return <span className={text === "双向正常" ? "online" : text === "主动探测失败" ? "offline probe-failed" : "offline"}>{text}</span>;
   }
   return text;
 }
 
+type AmountFilter = { comparison: AmountComparison; value: string };
+const emptyAmountFilter: AmountFilter = { comparison: "gt", value: "" };
+
+function AmountFilterInput({ label, filter, invalid, onChange }: {
+  label: string; filter: AmountFilter; invalid: boolean; onChange: (filter: AmountFilter) => void;
+}) {
+  const errorId = useId();
+  return <div className="record-amount-filter" role="group" aria-label={label + "筛选"}>
+    <span>{label}</span>
+    <select aria-label={label + "比较方式"} value={filter.comparison}
+      onChange={e => onChange({ ...filter, comparison: e.target.value as AmountComparison })}>
+      <option value="gt">大于</option>
+      <option value="lt">小于</option>
+    </select>
+    <label className="search">
+      <input type="text" inputMode="decimal" aria-label={label + "金额（元）"} placeholder="金额（元）" value={filter.value}
+        aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+        onChange={e => onChange({ ...filter, value: e.target.value })} />
+    </label>
+    {invalid && <small id={errorId} className="record-filter-error" role="status">请输入金额，最多 6 位小数</small>}
+  </div>;
+}
+
 export function Records(props: Props) {
   const { section } = props;
+  const singleLine = section === "accounts" || section === "trunks";
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
+  const [billingMode, setBillingMode] = useState<Account["billingMode"] | "">("");
+  const [balanceFilter, setBalanceFilter] = useState(emptyAmountFilter);
+  const [creditFilter, setCreditFilter] = useState(emptyAmountFilter);
+  const [peerIP, setPeerIP] = useState("");
   const [page, setPage] = useState(1);
-  const [expanded, setExpanded] = useState("");
-  const rows = rowsFor(props).filter(row =>
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const balance = amountInMicros(balanceFilter.value);
+  const credit = amountInMicros(creditFilter.value);
+  const ip = normalizeIP(peerIP);
+  const invalidIP = peerIP.trim() !== "" && ip === null;
+  const ipErrorId = useId();
+  const keyword = search.trim().toLowerCase();
+  const isFiltered = Boolean(keyword || filter || billingMode) || balance !== null || credit !== null || ip !== null;
+  let { data } = props;
+  if (section === "accounts" && (billingMode || balance !== null || credit !== null)) {
+    data = { ...data, accounts: data.accounts.filter(account =>
+      (!billingMode || account.billingMode === billingMode) &&
+      matchesAmount(account.balance, balanceFilter.comparison, balance) &&
+      matchesAmount(account.creditLimit, creditFilter.comparison, credit)) };
+  }
+  if (section === "trunks" && ip !== null) {
+    data = { ...data, trunks: data.trunks.filter(trunk => trunk.sourceIp === ip || trunk.gatewayIp === ip) };
+  }
+  const rows = rowsFor({ ...props, data }).filter(row =>
     (!filter || String(row.enabled) === filter) &&
-    row.values.join(" ").toLowerCase().includes(search.trim().toLowerCase()));
+    row.values.join(" ").toLowerCase().includes(keyword));
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const current = Math.min(pages, page);
   const controlsHeading = "操作";
-  const columns = headings[section].map((title, i) => ({ title, i, className: columnClass(section, title) }));
-  const mainColumns = columns.filter(c => c.className !== "detail-only");
+  const columns = headings[section];
   return <section className="records">
-    <div className="tools">
+    <div className="tools record-filters">
       <label className="search"><Search size={17} />
         <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
           value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
@@ -186,40 +222,42 @@ export function Records(props: Props) {
         <option value="true">{section === "trunks" ? "有方向开启" : "已启用"}</option>
         <option value="false">{section === "trunks" ? "双向关闭" : "已停用"}</option>
       </select>}
+      {section === "accounts" && <>
+        <select aria-label="筛选付费模式" value={billingMode} onChange={e => { setBillingMode(e.target.value as typeof billingMode); setPage(1); }}>
+          <option value="">全部付费模式</option>
+          <option value="prepaid">预付费</option>
+          <option value="postpaid">后付费</option>
+        </select>
+        <AmountFilterInput label="余额" filter={balanceFilter} invalid={balanceFilter.value.trim() !== "" && balance === null}
+          onChange={value => { setBalanceFilter(value); setPage(1); }} />
+        <AmountFilterInput label="欠费额度" filter={creditFilter} invalid={creditFilter.value.trim() !== "" && credit === null}
+          onChange={value => { setCreditFilter(value); setPage(1); }} />
+      </>}
+      {section === "trunks" && <div className="record-ip-filter">
+        <label className="search"><span>对端 IP</span>
+          <input type="search" value={peerIP} placeholder="IPv4 或 IPv6" spellCheck={false}
+            aria-invalid={invalidIP} aria-describedby={invalidIP ? ipErrorId : undefined}
+            onChange={e => { setPeerIP(e.target.value); setPage(1); }} />
+        </label>
+        {invalidIP && <small id={ipErrorId} className="record-filter-error" role="status">请输入完整的 IPv4 或 IPv6 地址</small>}
+      </div>}
+      <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
     </div>
     <div className="scroll">
       <table className={"access-list " + section} aria-label={titles[section] + "列表"}>
-        <thead><tr>{mainColumns.map(({ title, className }) => <th key={title} className={className} data-label={title}>{title}</th>)}<th>{controlsHeading}</th></tr></thead>
+        <thead><tr>{columns.map(title => <th key={title} data-label={title}>{title}</th>)}<th>{controlsHeading}</th></tr></thead>
         <tbody>{rows.slice((current - 1) * pageSize, current * pageSize).map(row =>
-          <Fragment key={row.id}>
-            <tr>
-              {mainColumns.map(({ title, i, className }) => <td key={title} className={className} data-label={title}>{cell(title, row.values[i])}</td>)}
-              <td data-label={controlsHeading}>{row.more ? <div className="directions">
-                {row.controls}
-                <button className="row-edit" aria-label={"更多操作 " + row.values[0]} aria-expanded={expanded === row.id}
-                  onClick={() => setExpanded(expanded === row.id ? "" : row.id)}>{expanded === row.id ? "收起" : "更多"}</button>
-              </div> : row.controls}</td>
-            </tr>
-            {row.more && expanded === row.id && <tr className="details-row"><td colSpan={mainColumns.length + 1}>
-              <div className="record-extra">
-                <dl className="call-details">
-                  {columns.map(({ title, i, className }) => className && <div key={title} className={className}>
-                    <dt>{title}</dt><dd className="record-lines">{row.values[i]}</dd>
-                  </div>)}
-                </dl>
-                <div className="actions">{row.more}</div>
-              </div>
-            </td></tr>}
-          </Fragment>)}</tbody>
+          <tr key={row.id}>
+            {columns.map((title, i) => <td key={title} data-label={title} title={singleLine ? row.values[i] : undefined}>
+              {cell(title, row.values[i])}
+            </td>)}
+            <td data-label={controlsHeading}>{row.controls}</td>
+          </tr>)}</tbody>
       </table>
     </div>
     {!rows.length && <div className="empty"><Inbox size={38} strokeWidth={1.4} />
-      {search || filter ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
+      {isFiltered ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
     </div>}
-    <footer><span>共 {rows.length} 条记录</span>
-      <button disabled={current === 1} aria-label="上一页" onClick={() => setPage(current - 1)}><ChevronLeft size={17} /></button>
-      {current} / {pages}
-      <button disabled={current === pages} aria-label="下一页" onClick={() => setPage(current + 1)}><ChevronRight size={17} /></button>
-    </footer>
+    <PageControls pagination={{ page: current, pages, total: rows.length }} go={setPage} label={titles[section] + "分页"} />
   </section>;
 }

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-sql-driver/mysql"
@@ -99,6 +101,18 @@ func (s server) update(newItem func() updater) gin.HandlerFunc {
 		if !decode(c, item) {
 			return
 		}
+		if entry := auditEntry(c); entry != nil {
+			if binding, ok := item.(*billing.Binding); ok {
+				switch binding.Target {
+				case "account":
+					entry.Detail = "账户销售费率"
+				case "customer":
+					entry.Detail = "客户中继销售费率"
+				case "carrier":
+					entry.Detail = "运营商中继成本费率"
+				}
+			}
+		}
 		if err := item.Update(s.db.WithContext(c.Request.Context()), id); err != nil {
 			s.failure(c, err)
 			return
@@ -116,6 +130,13 @@ func (s server) create(newItem func() creator) gin.HandlerFunc {
 		if err := item.Create(s.db.WithContext(c.Request.Context())); err != nil {
 			s.failure(c, err)
 			return
+		}
+		if entry := auditEntry(c); entry != nil {
+			statement := &gorm.Statement{DB: s.db}
+			if err := statement.Parse(item); err == nil && statement.Schema.PrioritizedPrimaryField != nil {
+				id, _ := statement.Schema.PrioritizedPrimaryField.ValueOf(c.Request.Context(), reflect.ValueOf(item))
+				entry.TargetID, _ = id.(uint64)
+			}
 		}
 		c.Status(201)
 	}
@@ -169,6 +190,21 @@ func (s server) switchState(c *gin.Context) {
 	if len(fields) == 0 {
 		c.JSON(400, gin.H{"error": "请指定有效的启停状态"})
 		return
+	}
+	if entry := auditEntry(c); entry != nil {
+		var changes []string
+		for _, field := range []struct{ key, label string }{
+			{"enabled", ""}, {"allow_receive", "接收"}, {"allow_send", "送话"},
+		} {
+			if active, ok := fields[field.key].(bool); ok {
+				state := "停用"
+				if active {
+					state = "启用"
+				}
+				changes = append(changes, state+field.label)
+			}
+		}
+		entry.Detail = strings.Join(changes, "、")
 	}
 	result := s.db.WithContext(c.Request.Context()).Table(table).Where("id=?", id).Updates(fields)
 	if result.Error != nil {

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"math"
 	"net"
 	"os"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"openvos/internal/telephony"
+	"openvos/internal/validation"
 )
 
 func (s server) serviceStatus(c *gin.Context) {
@@ -38,12 +40,32 @@ func (s server) serviceStatus(c *gin.Context) {
 }
 
 func (s server) liveCalls(c *gin.Context) {
-	offset, err := strconv.ParseUint(c.DefaultQuery("offset", "0"), 10, 31)
-	if err != nil || offset%telephony.LivePageSize != 0 {
-		c.JSON(400, gin.H{"error": "无效的分页位置"})
+	p, err := parsePageRequest(c)
+	if err != nil {
+		s.failure(c, err)
 		return
 	}
-	result, err := s.monitor.Calls(c.Request.Context(), int(offset))
+	offset, err := strconv.ParseUint(c.DefaultQuery("offset", "0"), 10, 31)
+	if err != nil || offset%uint64(p.size) != 0 || p.before != 0 || (p.page != 0 && c.Query("offset") != "") {
+		s.failure(c, validation.Error("无效的分页位置"))
+		return
+	}
+	if p.page != 0 {
+		offset = uint64(p.page-1) * uint64(p.size)
+		if offset > math.MaxInt32 {
+			s.failure(c, validation.Error("无效的分页位置"))
+			return
+		}
+	}
+	result, err := s.monitor.Calls(c.Request.Context(), int(offset), p.size)
+	var info *pagination
+	if err == nil && p.page != 0 {
+		info = pageInfo(p.page, int64(result.Total), p.size)
+		if info.Page != p.page && result.Total != 0 {
+			result, err = s.monitor.Calls(c.Request.Context(), int(info.Page-1)*p.size, p.size)
+			info = pageInfo(info.Page, int64(result.Total), p.size)
+		}
+	}
 	if err != nil {
 		if c.Request.Context().Err() != nil {
 			return
@@ -52,7 +74,10 @@ func (s server) liveCalls(c *gin.Context) {
 		c.JSON(503, gin.H{"error": liveCallError(err)})
 		return
 	}
-	c.JSON(200, result)
+	c.JSON(200, struct {
+		telephony.LiveCalls
+		Pagination *pagination `json:"pagination,omitempty"`
+	}{result, info})
 }
 
 func liveCallError(err error) string {

@@ -3,20 +3,62 @@ package api
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"openvos/internal/telephony"
+	"openvos/internal/validation"
 )
 
-type callPagination struct {
+type pagination struct {
 	Page  int64 `json:"page"`
 	Pages int64 `json:"pages"`
 	Total int64 `json:"total"`
 }
 
-func (s callSource) pageRows(tx *gorm.DB, page int64, size int) ([]telephony.CallRecord, *callPagination, error) {
+type pageRequest struct {
+	page   int64
+	size   int
+	before uint64
+}
+
+func parsePageRequest(c *gin.Context) (p pageRequest, err error) {
+	switch c.Query("size") {
+	case "", "20":
+		p.size = 20
+	case "10":
+		p.size = 10
+	case "50":
+		p.size = 50
+	case "100":
+		p.size = 100
+	default:
+		return p, validation.Error("每页条数请选择 10、20、50 或 100")
+	}
+	if value := c.Query("before"); value != "" {
+		p.before, err = strconv.ParseUint(value, 10, 64)
+		if err != nil || p.before == 0 {
+			return p, validation.Error("分页参数错误")
+		}
+	}
+	if value := c.Query("page"); value != "" {
+		p.page, err = strconv.ParseInt(value, 10, 32)
+		if err != nil || p.page < 1 || p.before != 0 {
+			return p, validation.Error("分页参数错误")
+		}
+	}
+	return p, nil
+}
+
+func pageInfo(page, total int64, size int) *pagination {
+	pages := max(int64(1), (total+int64(size)-1)/int64(size))
+	return &pagination{Page: min(page, pages), Pages: pages, Total: total}
+}
+
+func (s callSource) pageRows(tx *gorm.DB, page int64, size int) ([]telephony.CallRecord, *pagination, error) {
 	var total int64
 	tables := make([]string, 0, len(s.tables))
 	for _, table := range s.tables {
@@ -30,9 +72,8 @@ func (s callSource) pageRows(tx *gorm.DB, page int64, size int) ([]telephony.Cal
 		}
 	}
 	pageSize := int64(size)
-	pages := max(int64(1), (total+pageSize-1)/pageSize)
-	page = min(page, pages)
-	info := &callPagination{Page: page, Pages: pages, Total: total}
+	info := pageInfo(page, total, size)
+	page = info.Page
 	s.tables = tables
 	if page == 1 {
 		rows, err := s.rows(tx, 0, size, true)

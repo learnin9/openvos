@@ -36,11 +36,13 @@ type RechargeInput struct {
 var reference = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 var ErrReferenceConflict = errors.New("充值单号已用于其他入账，请先核对流水")
 
+func ValidRechargeReference(value string) bool { return reference.MatchString(value) }
+
 func (p RechargeInput) Credit(db *gorm.DB, operator string) (Recharge, bool, error) {
 	var entry Recharge
 	p.Reference = strings.TrimSpace(p.Reference)
 	p.Note = strings.TrimSpace(p.Note)
-	if p.AccountID == 0 || !reference.MatchString(p.Reference) || utf8.RuneCountInString(p.Note) > 200 {
+	if p.AccountID == 0 || !ValidRechargeReference(p.Reference) || utf8.RuneCountInString(p.Note) > 200 {
 		return entry, false, validation.Error("请选择账户，单号限 1 至 64 位字母、数字、点、横线或下划线，备注限 200 字")
 	}
 	if p.Amount <= 0 || p.Amount >= 1_000_000_000_000 {

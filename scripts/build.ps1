@@ -101,12 +101,59 @@ function Find-ToolVersion {
     return $null
 }
 
+function Convert-ToWslPath {
+    param([string]$WindowsPath)
+    $normalized = $WindowsPath -replace '\\', '/'
+    if ($normalized -match '^([A-Za-z]):(.*)$') {
+        return "/mnt/$($Matches[1].ToLowerInvariant())$($Matches[2])"
+    }
+    return $normalized
+}
+
+function Invoke-GoTests {
+    $wsl = (Get-Command "wsl.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+    if ($wsl) {
+        $backendWsl = Convert-ToWslPath $backend
+        Write-Host "Running Go tests in WSL (native Linux, matching the production target)."
+        # wsl.exe writes a localhost-forwarding notice to stderr; under Windows PowerShell 5.1
+        # with ErrorActionPreference=Stop, redirecting stderr turns that notice into a terminating
+        # NativeCommandError. Lower the preference for this call so we can judge by exit code.
+        $savedEap = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $output = & $wsl bash -lc "cd '$backendWsl' && export GOTOOLCHAIN=local && export GOPROXY='$env:GOPROXY' && go test ./..." 2>&1
+            $code = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $savedEap
+        }
+        $output | ForEach-Object { Write-Host $_ }
+        if ($code -ne 0) {
+            throw "Go tests failed under WSL (exit code $code)."
+        }
+        return
+    }
+
+    Write-Host "WSL not available; running Go tests natively on Windows (GOOS=windows)."
+    $savedGoos = $env:GOOS
+    try {
+        $env:GOOS = "windows"
+        Push-Location -LiteralPath $backend
+        try {
+            Invoke-Checked $go @("test", "./...")
+        } finally {
+            Pop-Location
+        }
+    } finally {
+        $env:GOOS = $savedGoos
+    }
+}
+
 try {
     $env:GOTOOLCHAIN = "local"
     if (!$env:GOPROXY) { $env:GOPROXY = "https://goproxy.cn,https://proxy.golang.org,direct" }
     $env:npm_config_registry = $registry
 
-    Write-Host "[1/5] Checking Go, Node.js, pnpm and UPX"
+    Write-Host "[1/7] Checking Go, Node.js, pnpm and UPX"
     $go = (Get-Command "go.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $goVersion = Find-ToolVersion $go "version" "\bgo(\d+\.\d+(?:\.\d+)?)\s"
     if (!$goVersion -or $goVersion -lt [version]"1.25") {
@@ -153,13 +200,18 @@ try {
 
     Push-Location -LiteralPath $frontend
     try {
-        Write-Host "[2/5] Installing locked frontend dependencies"
+        Write-Host "[2/7] Installing locked frontend dependencies"
         Invoke-Checked $pnpm ($pnpmArgs + @("install", "--frozen-lockfile", "--prod=false", "--registry", $registry))
-        Write-Host "[3/5] Building and embedding the frontend"
+        Write-Host "[3/7] Running frontend tests (gate: all tests must pass before build)"
+        Invoke-Checked $pnpm ($pnpmArgs + @("run", "test"))
+        Write-Host "[4/7] Building and embedding the frontend"
         Invoke-Checked $pnpm ($pnpmArgs + @("run", "build"))
     } finally {
         Pop-Location
     }
+
+    Write-Host "[5/7] Running Go tests (gate: all tests must pass before build)"
+    Invoke-GoTests
 
     $env:GOOS = $Target
     $env:GOARCH = "amd64"
@@ -169,12 +221,12 @@ try {
     $output = Join-Path $backend $filename
     Push-Location -LiteralPath $backend
     try {
-        Write-Host "[4/5] Building Go binary for $Target/amd64"
+        Write-Host "[6/7] Building Go binary for $Target/amd64"
         Invoke-Checked $go @("build", "-mod=readonly", "-trimpath", "-tags", "web", "-o", $output, "./cmd/openvos")
     } finally {
         Pop-Location
     }
-    Write-Host "[5/5] Compressing and verifying the binary with UPX"
+    Write-Host "[7/7] Compressing and verifying the binary with UPX"
     Invoke-Checked $upx @("--best", "--lzma", $output)
     Invoke-Checked $upx @("-t", $output)
     Write-Host "Build complete: $output"

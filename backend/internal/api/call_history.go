@@ -198,8 +198,7 @@ type callTotals struct {
 
 type callResult struct {
 	historyResult[telephony.CallRecord]
-	Totals     *callTotals     `json:"totals,omitempty"`
-	Pagination *callPagination `json:"pagination,omitempty"`
+	Totals *callTotals `json:"totals,omitempty"`
 }
 
 func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]telephony.CallRecord, error) {
@@ -256,34 +255,10 @@ func (s server) calls(c *gin.Context) {
 		s.failure(c, err)
 		return
 	}
-	size := 20
-	switch c.Query("size") {
-	case "10":
-		size = 10
-	case "", "20":
-	case "50":
-		size = 50
-	case "100":
-		size = 100
-	default:
-		s.failure(c, validation.Error("每页条数请选择 10、20、50 或 100"))
+	p, err := parsePageRequest(c)
+	if err != nil {
+		s.failure(c, err)
 		return
-	}
-	var before uint64
-	if value := c.Query("before"); value != "" {
-		before, err = strconv.ParseUint(value, 10, 64)
-		if err != nil || before == 0 {
-			s.failure(c, validation.Error("分页参数错误"))
-			return
-		}
-	}
-	var page int64
-	if value := c.Query("page"); value != "" {
-		page, err = strconv.ParseInt(value, 10, 32)
-		if err != nil || page < 1 || before != 0 {
-			s.failure(c, validation.Error("分页参数错误"))
-			return
-		}
 	}
 	var result callResult
 	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
@@ -291,18 +266,18 @@ func (s server) calls(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		if page > 0 {
-			result.Rows, result.Pagination, err = source.pageRows(tx, page, size)
+		if p.page > 0 {
+			result.Rows, result.Pagination, err = source.pageRows(tx, p.page, p.size)
 			if err != nil {
 				return err
 			}
 			result.More = result.Pagination.Page < result.Pagination.Pages
 		} else {
-			rows, err := source.rows(tx, before, size+1, true)
+			rows, err := source.rows(tx, p.before, p.size+1, true)
 			if err != nil {
 				return err
 			}
-			result.Rows, result.More = rows[:min(size, len(rows))], len(rows) > size
+			result.Rows, result.More = rows[:min(p.size, len(rows))], len(rows) > p.size
 		}
 		if f.customer != "" {
 			for i := range result.Rows {

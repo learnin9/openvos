@@ -22,6 +22,7 @@ import (
 	"gorm.io/gorm"
 
 	"openvos/internal/account"
+	"openvos/internal/audit"
 	"openvos/internal/auth"
 	"openvos/internal/billing"
 	"openvos/internal/config"
@@ -156,6 +157,7 @@ func TestManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCallArchive(t, db, func(path string, body any, status int) *http.Response { return call(path, body, cookie, status) })
+	checkAuditLogs(t, func(path string) *http.Response { return call(path, nil, cookie, http.StatusOK) })
 	// 单独验证封禁边界。复用临时库中的测试账号，不对外部节点发起请求。
 	if err := db.Model(&auth.LoginIP{}).Where("ip=?", ip).Update("failures", 4).Error; err != nil {
 		t.Fatal(err)
@@ -167,6 +169,88 @@ func TestManagement(t *testing.T) {
 	call("auth/login", map[string]string{"username": "unknown", "password": "invalid", "challenge": id, "answer": answer}, nil, 429)
 	call("access", nil, cookie, 401)
 	call("auth/captcha", nil, nil, 429)
+}
+
+func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
+	t.Helper()
+	read := func(query string) historyResult[audit.Entry] {
+		t.Helper()
+		response := get("system/logs?" + query)
+		defer response.Body.Close()
+		var page historyResult[audit.Entry]
+		if err := json.NewDecoder(response.Body).Decode(&page); err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	failed := read("resource=auth&action=login&result=failure&ip=192.0.2.20")
+	if len(failed.Rows) != 1 || failed.Rows[0].Operator != "admin" || failed.Rows[0].Status != 401 {
+		t.Fatalf("登录失败记录不正确：%+v", failed)
+	}
+	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "carrierAccounts", "rates", "rateGroups", "recharges"} {
+		page := read("resource=" + resource + "&action=create&result=success&ip=127.0.0.1")
+		if len(page.Rows) == 0 {
+			t.Fatalf("缺少 %s 的新增日志", resource)
+		}
+		for _, event := range page.Rows {
+			if event.TargetID == 0 || event.Operator != "admin" || event.IP != "127.0.0.1" || event.CreatedAt.IsZero() {
+				t.Fatalf("新增日志目标、操作人或 IP 不正确：%+v", event)
+			}
+		}
+	}
+	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "system"} {
+		if len(read("resource="+resource+"&action=update&result=success").Rows) == 0 {
+			t.Fatalf("缺少 %s 的修改日志", resource)
+		}
+	}
+	queries := read("resource=recharges&action=query&result=success")
+	if !slices.ContainsFunc(queries.Rows, func(event audit.Entry) bool { return event.Detail == "单号 ORDER-0001" }) {
+		t.Fatalf("缺少按单号查询充值的日志：%+v", queries)
+	}
+	if !slices.ContainsFunc(queries.Rows, func(event audit.Entry) bool { return event.TargetLabel == "A01 · 测试账户" }) {
+		t.Fatalf("按账户查询的日志缺少账户编码和名称：%+v", queries)
+	}
+	credits := read("resource=recharges&action=create&result=success")
+	if !slices.ContainsFunc(credits.Rows, func(event audit.Entry) bool {
+		return event.TargetID != 0 && event.TargetLabel == "A01 · 测试账户" &&
+			strings.HasPrefix(event.Detail, "单号 ORDER-0001，金额 12.000001 元") && strings.Contains(event.Detail, "未再次入账")
+	}) {
+		t.Fatalf("重复充值日志的账户、流水或结果不正确：%+v", credits)
+	}
+	first := read("")
+	if len(first.Rows) != 20 || !first.More {
+		t.Fatalf("日志首页未分页：%+v", first)
+	}
+	lastID := first.Rows[19].ID
+	next := read(fmt.Sprintf("before=%d", lastID))
+	if len(next.Rows) == 0 || next.Rows[0].ID >= lastID {
+		t.Fatal("日志下一页重复或缺少记录")
+	}
+	numbered := read("page=2&size=10")
+	if numbered.Pagination == nil || numbered.Pagination.Page != 2 || numbered.Pagination.Total <= 20 || len(numbered.Rows) != 10 || numbered.Rows[0].ID != first.Rows[10].ID {
+		t.Fatalf("编号分页与游标分页不一致：%+v", numbered)
+	}
+	last := read("resource=accounts&size=10&page=9999")
+	if last.Pagination == nil || last.Pagination.Page != last.Pagination.Pages || len(last.Rows) == 0 {
+		t.Fatalf("账号日志未定位到末页：%+v", last)
+	}
+	for _, event := range last.Rows {
+		if event.Resource != "accounts" {
+			t.Fatalf("查询分页丢失模块筛选：%+v", event)
+		}
+	}
+	response := get("recharges?page=2&size=10")
+	defer response.Body.Close()
+	var recharges historyResult[json.RawMessage]
+	if err := json.NewDecoder(response.Body).Decode(&recharges); err != nil {
+		t.Fatal(err)
+	}
+	if recharges.Pagination == nil || recharges.Pagination.Page != 1 || recharges.Pagination.Total != 6 || len(recharges.Rows) != 6 {
+		t.Fatalf("充值流水编号分页不正确：%+v", recharges)
+	}
+	if len(read("result=pending").Rows) != 0 {
+		t.Fatal("已完成操作仍有未写入的日志结果")
+	}
 }
 
 func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) *http.Response) {
@@ -251,8 +335,8 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 			ID      uint64  `json:"id,string"`
 			TrunkIP *string `json:"trunkIp"`
 		}]
-		Totals     *callTotals     `json:"totals"`
-		Pagination *callPagination `json:"pagination"`
+		Totals     *callTotals `json:"totals"`
+		Pagination *pagination `json:"pagination"`
 	}
 	check := func(path string, count int, more bool) listedCalls {
 		t.Helper()

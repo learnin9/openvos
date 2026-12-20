@@ -393,8 +393,9 @@ def check_inbound_calls(phone, account_id, seq):
             record_route = re.search(r"Record-Route: (.+?)\r\n", reply)[1]
             request(carrier, "ACK", 1, contact, record_route, call=call)
             receive(target, f"ACK {contact} SIP/2.0")
-            live = api("calls/live")
+            live = api("calls/live?page=1&size=10")
             assert live["connected"] == 1, live
+            assert live["pagination"]["page"] == 1 and live["pagination"]["total"] >= len(live["calls"]), live
             monitored = [row for row in live["calls"] if row["callId"] == call]
             assert len(monitored) == 1 and monitored[0]["status"] == "connected", live
             assert monitored[0]["startedAt"] and monitored[0]["answeredAt"] and monitored[0]["direction"] == "inbound", live

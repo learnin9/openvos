@@ -1,0 +1,90 @@
+import { Inbox } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AuditEntry, HistoryPage, request } from "../lib/access";
+import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
+
+const resources: Record<string, string> = {
+  auth: "登录与密码", accounts: "账户", recharges: "充值", trunks: "中继", extensions: "话机",
+  inbound: "呼入路由", outbound: "呼出路由", carrierAccounts: "运营商结算账户", rateGroups: "费率组",
+  rates: "费率", "rate-bindings": "费率绑定", calls: "话单", system: "系统设置",
+};
+const actions: Record<string, string> = {
+  login: "登录", create: "新增", update: "修改", delete: "删除", query: "查询", export: "导出", test: "测试",
+};
+const columns = ["时间（北京时间）", "操作人", "来源 IP", "模块", "操作", "操作对象", "结果", "详情"];
+const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "medium", hourCycle: "h23",
+});
+
+export function AuditLogs() {
+  const [query, setQuery] = useState(new URLSearchParams());
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [data, setData] = useState<HistoryPage<AuditEntry>>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const search = new URLSearchParams(query);
+    search.set("page", String(page));
+    search.set("size", String(pageSize));
+    setData(undefined);
+    setError("");
+    request(`system/logs?${search}`, "GET", undefined, controller.signal).then(result => {
+      if (!controller.signal.aborted) setData(result);
+    }).catch((err: Error) => {
+      if (!controller.signal.aborted) setError(err.message);
+    });
+    return () => controller.abort();
+  }, [query, page, pageSize]);
+
+  return <section className="records audit-logs">
+    <form className="tools audit-filters" aria-label="日志筛选" onSubmit={event => {
+      event.preventDefault();
+      const search = new URLSearchParams();
+      for (const [field, value] of new FormData(event.currentTarget)) {
+        const term = String(value).trim();
+        if (term) search.set(field, term);
+      }
+      setQuery(search);
+      setPage(1);
+    }}>
+      <select name="resource" aria-label="模块">
+        <option value="">全部模块</option>
+        {Object.entries(resources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <select name="action" aria-label="操作类型">
+        <option value="">全部操作</option>
+        {Object.entries(actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <select name="result" aria-label="执行结果">
+        <option value="">全部结果</option><option value="success">成功</option>
+        <option value="failure">失败</option><option value="pending">结果待确认</option>
+      </select>
+      <input type="search" name="ip" aria-label="来源 IP" placeholder="来源 IP" spellCheck={false} />
+      <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
+      <button type="submit" className="button button--primary">查询</button>
+    </form>
+    {error && <div role="alert">{error}</div>}
+    <div className="scroll">
+      <table className="audit-list" aria-label="系统日志列表">
+        <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
+        <tbody>{data?.rows.map(row => {
+          const success = row.status >= 200 && row.status < 300;
+          const resource = resources[row.resource] ?? row.resource;
+          const targetType = row.resource === "recharges" ? "充值流水" : resource;
+          const target = row.targetId
+            ? <span title={`${targetType}内部 ID ${row.targetId}`}>{row.targetLabel || `${targetType} #${row.targetId}`}</span>
+            : row.targetLabel || "—";
+          const values = [dateFormatter.format(new Date(row.createdAt)), row.operator || "—", row.ip || "—",
+            resource, actions[row.action] ?? row.action, target,
+            row.status === 0 ? "结果待确认" : success ? "成功" : `失败 · ${row.status}`, row.detail || "—"];
+          return <tr key={row.id}>{values.map((value, index) =>
+            <td key={columns[index]} data-label={columns[index]}>{value}</td>)}</tr>;
+        })}</tbody>
+      </table>
+    </div>
+    {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "没有符合条件的日志" : "正在加载…"}</div>}
+    {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="系统日志分页" />}
+  </section>;
+}

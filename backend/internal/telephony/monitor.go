@@ -49,6 +49,7 @@ type LiveCalls struct {
 	Early     *int       `json:"early"`
 	More      bool       `json:"more"`
 	Calls     []LiveCall `json:"calls"`
+	Total     int        `json:"-"`
 }
 
 const LivePageSize = 20
@@ -73,16 +74,16 @@ type liveDialog struct {
 	Context    struct{ Values []map[string]json.RawMessage }
 }
 
-func (m Monitor) liveDialogs(ctx context.Context, offset int) ([]liveDialog, bool, error) {
-	next, total := offset, offset+LivePageSize
-	limit := LivePageSize
-	dialogs := make([]liveDialog, 0, LivePageSize)
-	for len(dialogs) < LivePageSize && next < total {
+func (m Monitor) liveDialogs(ctx context.Context, offset, pageSize int) ([]liveDialog, int, error) {
+	next, total := offset, offset+pageSize
+	limit := min(pageSize, LivePageSize)
+	dialogs := make([]liveDialog, 0, pageSize)
+	for len(dialogs) < pageSize && next < total {
 		var batch struct {
 			Count   int
 			Dialogs []liveDialog
 		}
-		size := min(limit, LivePageSize-len(dialogs))
+		size := min(limit, pageSize-len(dialogs))
 		err := m.openSIPSMI(ctx, "dialog:list_ctx", map[string]any{"index": next, "counter": size}, &batch)
 		var commandError MICommandError
 		if size > 1 && (errors.Is(err, ErrMIIncomplete) || (errors.As(err, &commandError) && commandError.Code == -32603)) {
@@ -90,7 +91,7 @@ func (m Monitor) liveDialogs(ctx context.Context, offset int) ([]liveDialog, boo
 			continue
 		}
 		if err != nil {
-			return nil, false, err
+			return nil, 0, err
 		}
 		dialogs = append(dialogs, batch.Dialogs...)
 		total = batch.Count
@@ -99,10 +100,10 @@ func (m Monitor) liveDialogs(ctx context.Context, offset int) ([]liveDialog, boo
 			break
 		}
 	}
-	return dialogs, next < total && len(dialogs) > 0, nil
+	return dialogs, total, nil
 }
 
-func (m Monitor) Calls(ctx context.Context, offset int) (LiveCalls, error) {
+func (m Monitor) Calls(ctx context.Context, offset, pageSize int) (LiveCalls, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	statsDone := make(chan map[string]int, 1)
@@ -113,11 +114,12 @@ func (m Monitor) Calls(ctx context.Context, offset int) (LiveCalls, error) {
 		}
 		statsDone <- stats
 	}()
-	dialogs, more, err := m.liveDialogs(ctx, offset)
+	dialogs, total, err := m.liveDialogs(ctx, offset, pageSize)
 	if err != nil {
 		return LiveCalls{}, err
 	}
-	result := LiveCalls{More: more, Calls: make([]LiveCall, 0, len(dialogs))}
+	more := len(dialogs) > 0 && offset+len(dialogs) < total
+	result := LiveCalls{Total: total, More: more, Calls: make([]LiveCall, 0, len(dialogs))}
 	for name, count := range <-statsDone {
 		_, stat, found := strings.Cut(name, ":")
 		if !found {

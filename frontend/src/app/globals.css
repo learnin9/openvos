@@ -148,9 +148,6 @@ header p { margin-top: 4px; color: var(--muted); }
 .live-calls th:nth-child(n+5) { width: 15%; }
 .live-calls td { height: 46px; overflow-wrap: anywhere; white-space: normal; }
 .live-empty { padding: 24px; text-align: center; color: var(--muted); }
-.records .live-pagination { justify-content: flex-end; }
-.records .live-pagination span { margin-right: 0; }
-.records .live-pagination button { width: 34px; height: 34px; }
 .call-stack { display: inline-grid; gap: 2px; }
 .details-row td { display: table-cell; background: #f7f9fb; white-space: normal; text-align: left; }
 .call-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; padding: 16px 0; font-weight: 400; }
@@ -179,9 +176,23 @@ header p { margin-top: 4px; color: var(--muted); }
 .stats strong { display: block; font-size: 26px; color: var(--ink); line-height: 1.35; }
 .stats small { color: var(--muted); font-size: 14px; font-weight: 400; }
 .tools { padding: 18px 20px; gap: 12px; }
-.tools select, .search { height: 42px; border: 1px solid #8395a5; border-radius: 8px; padding: 0 12px; }
+.tools select, .page-size, .search { height: 42px; border: 1px solid #8395a5; border-radius: 8px; padding: 0 12px; }
 .search { width: min(320px, 60%); gap: 10px; color: var(--muted); }
 .search input { min-width: 0; flex: 1; outline: none; color: var(--ink); }
+.record-filters { align-items: flex-start; flex-wrap: wrap; }
+.record-filters > .search { flex: 1 1 215px; max-width: 320px; }
+.record-amount-filter { display: grid; grid-template-columns: auto auto minmax(0, 6.5rem); align-items: center; column-gap: 6px; max-width: 100%; }
+.record-amount-filter .search { width: 100%; padding-inline: 8px; }
+.record-ip-filter { width: min(100%, 240px); }
+.record-ip-filter .search { width: 100%; }
+.record-ip-filter .search span { flex-shrink: 0; }
+.record-filters .search:has([aria-invalid=true]) { border-color: #ad3625; }
+.record-filter-error { grid-column: 1 / -1; display: block; margin-top: 3px; color: #9d3028; font-size: 13px; }
+.audit-filters { flex-wrap: wrap; }
+.audit-filters select { width: auto; max-width: 100%; }
+.audit-filters input[type=search] { width: min(100%, 220px); }
+.audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
+.audit-list td:is([data-label="操作对象"], :last-child) { white-space: normal; overflow-wrap: anywhere; }
 .scroll { overflow: auto; }
 .call-table-scroll { max-height: clamp(240px, calc(100dvh - 365px), 720px); scrollbar-gutter: stable; overscroll-behavior-y: contain; }
 .call-table-scroll th { position: sticky; top: 0; z-index: 1; }
@@ -203,25 +214,43 @@ tbody tr:hover { background: #f6fbfa; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
 .probe-failed { background: #fff1ee; color: #9d3028; }
-.record-lines { display: inline-block; padding-block: 6px; white-space: pre-line; overflow-wrap: anywhere; }
-.record-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.record-extra dl { flex: 1 1 300px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 138px), 1fr)); }
-.record-extra dl > :not(.detail-only) { display: none; }
-.record-extra dl div:last-child { grid-column: auto; }
-.record-extra .record-lines { padding: 0; }
+.access-list:is(.accounts, .trunks) { table-layout: fixed; }
+.access-list:is(.accounts, .trunks) :is(th, td) { padding-inline: 6px; }
+.access-list:is(.accounts, .trunks) td { height: 48px; }
+.access-list:is(.accounts, .trunks) td:not(:last-child) { overflow: hidden; text-overflow: ellipsis; }
+.access-list:is(.accounts, .trunks) .directions { flex-wrap: nowrap; gap: 4px; }
+.access-list:is(.accounts, .trunks) .directions button { flex: none; white-space: nowrap; }
+.access-list:is(.accounts, .trunks) .directions .toggle { gap: 4px; margin-right: 0; }
+.access-list:is(.accounts, .trunks) .directions .row-edit { padding-inline: 6px; }
+.access-list.accounts { min-width: 61.5rem; }
+.access-list.accounts [data-label$="（元）"] { text-align: right; }
+.accounts th[data-label="账户编码"] { width: 4.75rem; }
+.accounts th[data-label="余额（元）"] { width: 6.25rem; }
+.accounts th[data-label="欠费额度（元）"] { width: 6.75rem; }
+.accounts th[data-label="付费模式"] { width: 4.25rem; }
+.accounts th[data-label="话机数"] { width: 3.375rem; }
+.accounts th:is([data-label="客户中继数"], [data-label="销售费率组"]) { width: 5.25rem; }
+.accounts th:last-child { width: 17.5rem; }
+.access-list.trunks { min-width: 67rem; }
+.trunks th[data-label="中继编码"] { width: 6.375rem; }
+.trunks th[data-label="角色"] { width: 3.375rem; }
+.trunks th[data-label="对端地址"] { width: 16%; }
+.trunks th[data-label="OPTIONS 状态"] { width: 7.25rem; }
+.trunks th[data-label="并发上限"] { width: 4.25rem; }
+.trunks th:last-child { width: 22.5rem; }
+.trunks td :is(.online, .offline) { padding-inline: 6px; }
 @media (min-width: 651px) {
   :is(.access-list, .recharge-list, .call-list) :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
   .access-list .directions { gap: 4px; }
   .directions .toggle { margin-right: 8px; }
-  .trunks td[data-label="对端地址"] .record-lines { white-space: pre; }
   .access-list :is(th,td)[data-label$="（元）"],
   .recharge-list :is(th,td):nth-child(n+3):nth-child(-n+5),
   .call-list [data-label$="（元）"] { text-align: right; }
-  :is(.access-list, .call-list) tr:not(.details-row) > :last-child {
+  :is(.access-list:not(.accounts, .trunks), .call-list) tr:not(.details-row) > :last-child {
     position: sticky; right: 0; width: 1%; background: white; box-shadow: -5px 0 8px -7px #20364b47;
   }
-  :is(.access-list, .call-list) thead tr:not(.details-row) > th:last-child { background: #f7f9fb; z-index: 2; }
-  :is(.access-list, .call-list) tr:not(.details-row):hover > td:last-child { background: #f6fbfa; }
+  :is(.access-list:not(.accounts, .trunks), .call-list) thead tr:not(.details-row) > th:last-child { background: #f7f9fb; z-index: 2; }
+  :is(.access-list:not(.accounts, .trunks), .call-list) tr:not(.details-row):hover > td:last-child { background: #f6fbfa; }
   .call-list [data-label="呼叫时间"] { white-space: normal; min-width: 104px; }
   .call-list [data-label="呼叫结果"] { min-width: 115px; }
   .recharge-list td:is([data-label="备注"],[data-label="入账时间"]) { white-space: normal; overflow-wrap: anywhere; min-width: 90px; }
@@ -230,26 +259,19 @@ tbody tr:hover { background: #f6fbfa; }
   .call-list [data-label="运营商结算账户"] { display: none; }
 }
 @media (min-width: 651px) and (max-width: 1230px) {
-  .access-list .secondary-column,
   .call-list :is([data-label="来源 / 落地中继"],[data-label="核算成本（元）"],[data-label="毛利（元）"]) { display: none; }
-  .record-extra dl > .secondary-column { display: block; }
-}
-@media (min-width: 651px) and (max-width: 1150px) {
-  .access-list .trunk-account { display: none; }
-  .record-extra dl > .trunk-account { display: block; }
 }
 @media (min-width: 651px) and (max-width: 1010px) {
-  .access-list .billing-mode, .call-list [data-label="中继 IP"] { display: none; }
-  .record-extra dl > .billing-mode { display: block; }
+  .call-list [data-label="中继 IP"] { display: none; }
 }
 .empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 220px; color: var(--muted); }
 .records footer { padding: 8px 16px 8px 20px; gap: 6px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
 .records footer span { margin-right: auto; }
-.records .call-pagination { flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
-.call-pagination nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; }
-.records .call-pagination nav button { width: auto; min-width: 34px; height: 34px; padding-inline: 6px; }
-.call-pagination nav button[aria-current="page"] { background: #e7edf2; color: var(--ink); border-radius: 50px; font-weight: 650; }
-.call-pagination nav span { padding-inline: 4px; }
+.records .pagination { flex-wrap: wrap; justify-content: center; gap: 6px 16px; }
+.pagination nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; }
+.records .pagination nav button { width: auto; min-width: 34px; height: 34px; padding-inline: 6px; }
+.pagination nav button[aria-current="page"] { background: #e7edf2; color: var(--ink); border-radius: 50px; font-weight: 650; }
+.pagination nav span { padding-inline: 4px; }
 
 @media (max-width: 1100px) {
   .stats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
@@ -272,7 +294,7 @@ tbody tr:hover { background: #f6fbfa; }
   .tools { padding: 12px; }
   .tools select { padding: 0 5px; }
   th, td { padding: 0 14px; }
-  .button, .search, .tools select, .row-edit { min-height: 44px; }
+  .button, .search, .tools select, .page-size, .row-edit { min-height: 44px; }
   .smtp-server { grid-template-columns: minmax(0, 1fr) 110px 128px; }
 }
 @media (max-width: 650px) {
@@ -298,8 +320,6 @@ tbody tr:hover { background: #f6fbfa; }
   .calls .call-filter-toolbar > :is(select, .row-edit), .calls .call-time-trigger, .calls .call-search > button { min-height: 44px; height: auto; }
   .call-list :is([data-label="来源 / 落地中继"],[data-label="运营商结算账户"],[data-label="中继 IP"],[data-label="核算成本（元）"],[data-label="毛利（元）"]) { display: none; }
   .call-table-scroll { max-height: none; scrollbar-gutter: auto; }
-  .record-extra dl { padding: 0; }
-  .record-extra { padding-bottom: 10px; }
   .live-toolbar { padding-inline: 12px; }
   .live-counts { column-gap: 12px; }
   .live-counts div { gap: 4px; }
@@ -310,11 +330,11 @@ tbody tr:hover { background: #f6fbfa; }
   .details-row td { display: block; }
   .details-row td::before { display: none; }
   .call-details { padding: 12px; }
-  thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden; display: block; }
-  table, tbody, tr { display: block; }
-  tbody tr { padding: 12px 14px 4px; border-top: 1px solid var(--line); }
-  td { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: auto; min-height: 32px; white-space: normal; text-align: right; overflow-wrap: anywhere; border: 0; padding: 0; }
-  td::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex-shrink: 0; }
+  :where(table:not(.accounts, .trunks)) thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden; display: block; }
+  table:not(.accounts, .trunks), :where(table:not(.accounts, .trunks)) :is(tbody, tr) { display: block; }
+  :where(table:not(.accounts, .trunks)) tbody tr { padding: 12px 14px 4px; border-top: 1px solid var(--line); }
+  :where(table:not(.accounts, .trunks)) td { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: auto; min-height: 32px; white-space: normal; text-align: right; overflow-wrap: anywhere; border: 0; padding: 0; }
+  :where(table:not(.accounts, .trunks)) td::before { content: attr(data-label); color: var(--muted); font-size: 13px; font-weight: 400; flex-shrink: 0; }
   .directions { flex-wrap: wrap; gap: 8px; }
 }
 @media (max-width: 420px) {

@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { LiveCalls, request } from "../lib/access";
+import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 
-const pageSize = 20;
 const timeFormatter = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", timeStyle: "medium", hourCycle: "h23" });
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "medium", hourCycle: "h23",
@@ -21,11 +21,12 @@ function elapsed(observedAt: number, value?: string) {
 }
 
 export function CallMonitor() {
-  const [snapshot, setSnapshot] = useState<{ data: LiveCalls; observedAt: number; offset: number }>();
-  const [offset, setOffset] = useState(0);
+  const [snapshot, setSnapshot] = useState<{ data: LiveCalls; observedAt: number; page: number; size: number }>();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(defaultPageSize);
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState("");
-  const data = snapshot?.offset === offset ? snapshot.data : undefined;
+  const data = snapshot?.page === page && snapshot.size === pageSize ? snapshot.data : undefined;
   useEffect(() => {
     const controller = new AbortController();
     let pending = false;
@@ -33,13 +34,11 @@ export function CallMonitor() {
       if (pending || document.hidden) return;
       pending = true;
       try {
-        const next = await request(`calls/live?offset=${offset}`, "GET", undefined, controller.signal);
+        const next = await request(`calls/live?page=${page}&size=${pageSize}`, "GET", undefined, controller.signal);
         if (controller.signal.aborted) return;
-        if (offset > 0 && !next.more && !next.calls.length) {
-          setOffset(0);
-          return;
-        }
-        setSnapshot({ data: next, observedAt: Date.now(), offset });
+        const current = next.pagination?.page ?? page;
+        setSnapshot({ data: next, observedAt: Date.now(), page: current, size: pageSize });
+        if (current !== page) setPage(current);
         setError("");
       } catch (err) {
         if (!controller.signal.aborted) setError((err as Error).message);
@@ -53,7 +52,7 @@ export function CallMonitor() {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [offset, retry]);
+  }, [page, pageSize, retry]);
   const counts = snapshot?.data;
   const total = counts && counts.connected != null && counts.early != null ? counts.connected + counts.early : null;
   return <section className="records live-calls">
@@ -64,6 +63,7 @@ export function CallMonitor() {
         <div><dt>振铃</dt><dd>{counts?.early ?? "—"}</dd></div>
       </dl>
       <div className="live-update">
+        <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
         <span role="status" className={error || !snapshot ? "offline" : "online"} title="每 3 秒刷新">
           {error ? snapshot ? "数据延迟" : "连接异常" : snapshot ? "实时" : "连接中"}
         </span>
@@ -87,10 +87,6 @@ export function CallMonitor() {
       </tr>)}</tbody>
     </table></div>
     {!error && !data?.calls.length && <p className="live-empty">{data ? "暂无通话" : "读取中…"}</p>}
-    {(offset > 0 || data?.more) && <footer className="live-pagination">
-      <button type="button" disabled={offset === 0} aria-label="上一页" onClick={() => setOffset(offset - pageSize)}><ChevronLeft size={17} /></button>
-      <span>第 {offset / pageSize + 1} 页</span>
-      <button type="button" disabled={!data?.more} aria-label="下一页" onClick={() => setOffset(offset + pageSize)}><ChevronRight size={17} /></button>
-    </footer>}
+    {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="实时呼叫分页" />}
   </section>;
 }
