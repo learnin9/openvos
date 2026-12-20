@@ -91,9 +91,7 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 			entry.Action = "export"
 		}
 	}
-	if ip, err := netip.ParseAddr(c.ClientIP()); err == nil && ip.Zone() == "" {
-		entry.IP = ip.Unmap().String()
-	}
+	entry.IP = clientIP(c)
 	return entry
 }
 

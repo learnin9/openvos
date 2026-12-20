@@ -56,8 +56,10 @@ func TestManagement(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server{db: db, log: zap.NewNop(), guard: auth.NewGuard(), exports: newCallExports(ctx, db, zap.NewNop())}
 	defer func() { cancel(); <-s.exports.done }()
-	h := s.router(cfg)
 	const ip = "127.0.0.1"
+	cfg.Admin.TrustedProxies = []string{ip}
+	cfg.Admin.ProxyIPHeader = "X-Real-IP"
+	h := s.router(cfg)
 	clientIP := "192.0.2.20"
 	call := func(path string, body any, cookie *http.Cookie, want int) *http.Response {
 		t.Helper()
@@ -67,7 +69,10 @@ func TestManagement(t *testing.T) {
 			method = "GET"
 		}
 		req := httptest.NewRequest(method, "/api/"+path, bytes.NewReader(data))
-		req.RemoteAddr = clientIP + ":10000"
+		req.RemoteAddr = ip + ":10000"
+		if clientIP != ip {
+			req.Header.Set("X-Real-IP", clientIP)
+		}
 		req.Header.Set("X-OpenVOS", "1")
 		req.Header.Set("Content-Type", "application/json")
 		if cookie != nil {

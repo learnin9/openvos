@@ -26,6 +26,7 @@ type Config struct {
 		ListenHost     string `toml:"listen_host"`
 		Port           uint16
 		TrustedProxies []string `toml:"trusted_proxies"`
+		ProxyIPHeader  string   `toml:"proxy_ip_header"`
 		SecureCookie   bool     `toml:"secure_cookie"`
 	}
 	Database struct {
@@ -95,6 +96,11 @@ func Load(path string) (Config, error) {
 		if p, err := netip.ParsePrefix(proxy); err != nil || p.Bits() == 0 {
 			return c, errors.New("请配置明确可信的代理地址或网段")
 		}
+	}
+	switch c.Admin.ProxyIPHeader {
+	case "", "X-Forwarded-For", "X-Real-IP":
+	default:
+		return c, errors.New("[admin] 的 proxy_ip_header 请填写 X-Forwarded-For 或 X-Real-IP")
 	}
 	if strings.TrimSpace(c.Database.Address) == "" {
 		return c, errors.New("请填写 [database] 的 address")

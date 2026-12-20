@@ -3,8 +3,10 @@
 # 留空时监听所有网卡，仅本机访问可填写 "127.0.0.1"。
 listen_host = ""
 port = 8080
-# 仅当反代会覆盖外部传入的 X-Forwarded-For 时填写其 IP 或 CIDR。
+# 填写管理端实际连接的可信代理 IP 或 CIDR。同机代理通过 IPv4 回环连接时可填写 ["127.0.0.1"]。
 trusted_proxies = []
+# 代理须写入此请求头。使用 X-Real-IP 的代理可改为 "X-Real-IP"。
+proxy_ip_header = "X-Forwarded-For"
 secure_cookie = false
 
 [monitor]

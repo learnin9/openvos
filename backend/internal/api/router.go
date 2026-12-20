@@ -50,7 +50,11 @@ func (s server) router(cfg config.Config) http.Handler {
 	s.notifications = notification.Store{KeyFile: cfg.NotificationKeyFile}
 	s.trunkOptions = &trunkOptionResults{samples: make(map[trunkOptionKey]trunkOptionSample)}
 	r := gin.New()
-	r.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	ipHeader := cfg.Admin.ProxyIPHeader
+	if ipHeader == "" {
+		ipHeader = "X-Forwarded-For"
+	}
+	r.RemoteIPHeaders = []string{ipHeader}
 	if err := r.SetTrustedProxies(cfg.Admin.TrustedProxies); err != nil {
 		panic("管理端代理地址无效")
 	}

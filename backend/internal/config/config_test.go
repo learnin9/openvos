@@ -14,6 +14,7 @@ func TestLoad(t *testing.T) {
 		`name = "openvos"`, "", `opensips_name = "opensips"`, "",
 		"max_open_conns = 24", "", "max_idle_conns = 6", "",
 		"conn_max_lifetime_seconds = 300", "", "conn_max_idle_time_seconds = 0", "",
+		`proxy_ip_header = "X-Forwarded-For"`, "",
 	).Replace(valid)
 	for _, tc := range []struct {
 		source string
@@ -22,6 +23,8 @@ func TestLoad(t *testing.T) {
 		{string(data), false},
 		{valid, true},
 		{legacy, true},
+		{strings.Replace(valid, `"X-Forwarded-For"`, `"X-Real-IP"`, 1), true},
+		{strings.Replace(valid, `"X-Forwarded-For"`, `"User-Agent"`, 1), false},
 		{strings.Replace(valid, `user = "openvos"`, `user = "root"`, 1), true},
 		{strings.Replace(valid, `user = "openvos"`, `user = ""`, 1), false},
 		{strings.Replace(valid, `name = "openvos"`, `name = "bad.schema"`, 1), false},

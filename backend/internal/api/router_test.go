@@ -1,18 +1,58 @@
 package api
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 
 	"openvos/internal/auth"
 	"openvos/internal/config"
 )
+
+func TestManagementClientIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, test := range []struct {
+		name, header, peer, forwarded, real, want string
+		trusted                                   []string
+	}{
+		{name: "默认回环直连", peer: "127.0.0.1:10000", forwarded: "192.0.2.20", real: "192.0.2.21", want: "127.0.0.1"},
+		{name: "同机可信代理", peer: "127.0.0.1:10000", trusted: []string{"127.0.0.1"}, forwarded: "192.0.2.20", want: "192.0.2.20"},
+		{name: "可信代理链", peer: "127.0.0.1:10000", trusted: []string{"127.0.0.1", "198.51.100.10"}, forwarded: "192.0.2.99, 192.0.2.20, 198.51.100.10", want: "192.0.2.20"},
+		{name: "只使用配置的头", header: "X-Real-IP", peer: "[::1]:10000", trusted: []string{"::1"}, forwarded: "192.0.2.99", real: "2001:0DB8:0:0:0:0:0:20", want: "2001:db8::20"},
+		{name: "外部直连", header: "X-Real-IP", peer: "192.0.2.20:10000", trusted: []string{"127.0.0.1"}, real: "192.0.2.99", want: "192.0.2.20"},
+		{name: "未配置的头", peer: "127.0.0.1:10000", trusted: []string{"127.0.0.1"}, real: "192.0.2.99", want: "127.0.0.1"},
+		{name: "无效地址", header: "X-Real-IP", peer: "127.0.0.1:10000", trusted: []string{"127.0.0.1"}, real: "invalid", want: "127.0.0.1"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var cfg config.Config
+			cfg.Admin.TrustedProxies = test.trusted
+			cfg.Admin.ProxyIPHeader = test.header
+			core, entries := observer.New(zap.InfoLevel)
+			guard := auth.NewGuard()
+			done := guard.Begin(test.want, false)
+			defer done()
+			r := (server{log: zap.New(core), guard: guard}).router(cfg)
+			req := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
+			req.RemoteAddr = test.peer
+			req.Header.Set("X-OpenVOS", "1")
+			req.Header.Set("X-Forwarded-For", test.forwarded)
+			req.Header.Set("X-Real-IP", test.real)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			limited := entries.FilterMessage("登录请求限流").All()
+			if w.Code != http.StatusTooManyRequests || len(limited) != 1 || limited[0].ContextMap()["ip"] != test.want {
+				t.Fatalf("预期按 %s 限流，实际 HTTP %d，日志 %v", test.want, w.Code, limited)
+			}
+		})
+	}
+}
 
 func TestManagementBoundary(t *testing.T) {
 	gin.SetMode(gin.TestMode)

@@ -161,7 +161,19 @@ go build -tags web -o openvos ./cmd/openvos
 - 五位图片验证码带扭曲、干扰线和噪点，可点击刷新。验证码绑定 IP，两分钟有效，一次提交后作废。只有验证码通过后才统计账号或密码错误，成功登录清零。连续 5 次失败立即撤销该 IP 的会话并封禁登录 24 小时，期间请求不延长截止时间。截止后自动放行。
 - 每个 IP 在滚动一分钟内最多提交 10 次登录或改密请求，二者合计同时只允许 1 次。验证码每个 IP 每分钟最多获取 20 次。上述操作全局最多并行 4 次。超限返回 HTTP 429。
 - 会话绑定来源 IP，使用 HttpOnly、SameSite=Strict 的 Cookie。首次改密会话有效 10 分钟，改密成功后换发 8 小时会话。退出或服务重启后会话失效，封禁记录保留。
-- 默认以直连地址识别 IP。SSH 隧道、同机代理或开发服务器可能共用回环 IP，封禁会影响共用该地址的所有人。使用 HTTPS 反代时设置 `secure_cookie = true`，只在代理明确重写 `X-Forwarded-For` 且不允许绕过代理时配置 `trusted_proxies`。限制转发范围，不转发 `/internal/`。
+- 默认以直连地址识别 IP。反向代理须传递客户端地址，管理端才可用该地址绑定会话、限制登录及记录审计日志。
+
+### 反向代理的客户端 IP
+
+同机 Nginx 通过 `127.0.0.1:8080` 反向代理时，在现有 `openvos.toml` 的 `[admin]` 中填写以下选项，保存后重启 OpenVOS。其他代理填入 OpenVOS 实际看到的代理 IP，通过 IPv6 回环连接时填 `::1`。
+
+```toml
+listen_host = "127.0.0.1"
+trusted_proxies = ["127.0.0.1"]
+proxy_ip_header = "X-Forwarded-For"
+```
+
+在 Nginx 转发管理端的 `location` 中设置 `proxy_set_header X-Forwarded-For $remote_addr;`，让直接面向客户端的代理覆盖传入的同名头。如果代理写入的是 `X-Real-IP`，将 `proxy_ip_header` 改为 `"X-Real-IP"`，由代理覆盖对应头。用 HTTPS 反代时同时设置 `secure_cookie = true`，并限制转发范围，排除 `/internal/`。未转发客户端地址的隧道只能记录直连地址。配置生效后重新登录，即可在新日志中核对来源 IP。
 
 ### 重置管理员密码
 

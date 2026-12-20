@@ -23,7 +23,7 @@ func blocked(c *gin.Context, seconds int64) {
 
 func (s server) limit(image bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		ip := c.ClientIP()
+		ip := clientIP(c)
 		done := s.guard.Begin(ip, image)
 		if done == nil {
 			if c.FullPath() == "/api/auth/login" {
@@ -57,7 +57,7 @@ func (s server) limit(image bool) gin.HandlerFunc {
 }
 
 func (s server) captcha(c *gin.Context) {
-	id, answer, err := s.guard.NewChallenge(c.ClientIP())
+	id, answer, err := s.guard.NewChallenge(clientIP(c))
 	if err != nil {
 		c.JSON(503, gin.H{"error": "生成验证码失败"})
 		return
@@ -84,7 +84,7 @@ func (s server) login(c *gin.Context) {
 	if entry != nil {
 		entry.Operator = auditText(body.Username, 64)
 	}
-	ip := c.ClientIP()
+	ip := clientIP(c)
 	if !s.guard.Consume(body.Challenge, ip, body.Answer) {
 		if entry != nil {
 			entry.Detail = "验证码错误或过期"
@@ -133,13 +133,14 @@ func (s server) changePassword(c *gin.Context) {
 			c.JSON(400, gin.H{"error": "请填写当前密码，新密码须与当前密码不同"})
 			return
 		}
-		result, verifyErr := auth.Verify(s.db, c.ClientIP(), auth.Username, body.CurrentPassword)
+		ip := clientIP(c)
+		result, verifyErr := auth.Verify(s.db, ip, auth.Username, body.CurrentPassword)
 		if verifyErr != nil {
 			s.failure(c, verifyErr)
 			return
 		}
 		if result.RetryAfter > 0 {
-			s.guard.RevokeIP(c.ClientIP())
+			s.guard.RevokeIP(ip)
 			blocked(c, result.RetryAfter)
 			return
 		}
@@ -173,7 +174,7 @@ func (s server) requireSession(allowInitial bool) gin.HandlerFunc {
 func (s server) sessionRequired(allowInitial, allowStatusWhenOffline bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token, _ := c.Cookie(cookieName)
-		state, ok := s.guard.Session(token, c.ClientIP())
+		state, ok := s.guard.Session(token, clientIP(c))
 		if !ok {
 			c.AbortWithStatusJSON(401, gin.H{"error": "请重新登录"})
 			return
@@ -214,7 +215,7 @@ func (s server) cookie(c *gin.Context, value string, ttl time.Duration) {
 func (s server) issue(c *gin.Context, state auth.SessionState) {
 	old, _ := c.Cookie(cookieName)
 	s.guard.Logout(old)
-	token, ttl := s.guard.Issue(c.ClientIP(), state)
+	token, ttl := s.guard.Issue(clientIP(c), state)
 	if token == "" {
 		c.JSON(503, gin.H{"error": "会话数量已达上限"})
 		return
