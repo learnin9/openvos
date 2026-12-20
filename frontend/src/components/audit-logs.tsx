@@ -9,7 +9,7 @@ const resources: Record<string, string> = {
   rates: "费率", "rate-bindings": "费率绑定", calls: "话单", system: "系统设置",
 };
 const actions: Record<string, string> = {
-  login: "登录", create: "新增", update: "修改", delete: "删除", query: "查询", export: "导出", test: "测试",
+  login: "登录", create: "新增", update: "修改", delete: "删除", query: "查询", export: "导出", test: "测试", restart: "重启",
 };
 const columns = ["时间（北京时间）", "操作人", "来源 IP", "模块", "操作", "操作对象", "结果", "详情"];
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {

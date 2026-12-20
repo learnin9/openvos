@@ -1,6 +1,7 @@
 import { Button, Tabs } from "@heroui/react";
 import { FormEvent, useEffect, useState } from "react";
 import { NotificationSettings, request, ServiceStatus } from "../lib/access";
+import { ServiceConfigPanel } from "./service-config";
 
 function useSubmit() {
   const [busy, setBusy] = useState(false);
@@ -153,6 +154,7 @@ function WeComPanel({ settings, refresh }: { settings: NotificationSettings["wec
 }
 
 export function SystemSettings() {
+  const [configVisited, setConfigVisited] = useState<string[]>([]);
   const [settings, setSettings] = useState<NotificationSettings>();
   const [error, setError] = useState("");
   async function refresh() {
@@ -164,10 +166,17 @@ export function SystemSettings() {
   const unavailable = error
     ? <div role="alert">{error} <button onClick={load}>重新加载</button></div>
     : <p role="status">正在加载通知设置…</p>;
-  return <Tabs className="settings-tabs" variant="secondary" defaultSelectedKey="status">
+  return <Tabs className="settings-tabs" variant="secondary" defaultSelectedKey="status"
+    onSelectionChange={key => {
+      if (key === "opensips-config" || key === "rtpengine-config") {
+        setConfigVisited(visited => visited.includes(key) ? visited : [...visited, key]);
+      }
+    }}>
     <Tabs.ListContainer className="settings-tab-scroll">
       <Tabs.List aria-label="系统设置类别">
         <Tabs.Tab id="status">服务状态<Tabs.Indicator /></Tabs.Tab>
+        <Tabs.Tab id="opensips-config">OpenSIPS 配置<Tabs.Indicator /></Tabs.Tab>
+        <Tabs.Tab id="rtpengine-config">RTPengine 配置<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="password">管理员密码<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="smtp">SMTP 邮件<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="wecom">企业微信<Tabs.Indicator /></Tabs.Tab>
@@ -175,6 +184,8 @@ export function SystemSettings() {
       </Tabs.List>
     </Tabs.ListContainer>
     <Tabs.Panel id="status"><StatusPanel /></Tabs.Panel>
+    <Tabs.Panel id="opensips-config" shouldForceMount>{configVisited.includes("opensips-config") && <ServiceConfigPanel service="opensips" />}</Tabs.Panel>
+    <Tabs.Panel id="rtpengine-config" shouldForceMount>{configVisited.includes("rtpengine-config") && <ServiceConfigPanel service="rtpengine" />}</Tabs.Panel>
     <Tabs.Panel id="password"><AdminPassword /></Tabs.Panel>
     <Tabs.Panel id="smtp" shouldForceMount>{settings ? <SMTPPanel settings={settings.smtp} refresh={refresh} /> : unavailable}</Tabs.Panel>
     <Tabs.Panel id="wecom" shouldForceMount>{settings ? <WeComPanel settings={settings.wecom} refresh={refresh} /> : unavailable}</Tabs.Panel>

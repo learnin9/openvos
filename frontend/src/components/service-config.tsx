@@ -1,0 +1,149 @@
+import { Button } from "@heroui/react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ConfigurableService, request, ServiceConfig } from "../lib/access";
+import { useDialog } from "./use-dialog";
+
+function Highlight({ content }: { content: string }) {
+  return <>{content.split(/(#[^\n]*|^[ \t]*(?:[a-z_-]+(?=[ \t]*=)|\[[a-z_-]+\])|"[^"\n]*"|\b\d+\b)/gm).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const kind = part.startsWith("#") ? "comment" : /^\s*(?:[a-z_]|\[)/.test(part) ? "key" : "value";
+    return <span className={"sip-config-" + kind} key={i}>{part}</span>;
+  })}{"\n"}</>;
+}
+
+function ConfigChanges({ current, draft }: { current: string; draft: string }) {
+  const before = current.split("\n");
+  const after = draft.split("\n");
+  let start = 0;
+  while (start < Math.min(before.length, after.length) && before[start] === after[start]) start++;
+  let end = 0;
+  while (end < Math.min(before.length, after.length) - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+  return <div className="sip-config-changes">
+    <div><strong>当前配置</strong><pre><Highlight content={before.slice(start, before.length - end).join("\n")} /></pre></div>
+    <div><strong>待发布草稿</strong><pre><Highlight content={after.slice(start, after.length - end).join("\n")} /></pre></div>
+  </div>;
+}
+
+function RestartConfirm({ label, current, draft, cancel, publish }: {
+  label: string; current: string; draft: string; cancel: () => void; publish: () => void;
+}) {
+  const { dialog, close } = useDialog(cancel);
+  const [calls, setCalls] = useState("正在读取当前通话数…");
+  useEffect(() => {
+    const controller = new AbortController();
+    void request("calls/live?size=10", "GET", undefined, controller.signal).then(result => {
+      setCalls(result.connected === null || result.early === null ? "当前通话数不可用" :
+        "当前接通 " + result.connected + " 路，振铃 " + result.early + " 路");
+    }).catch(() => { if (!controller.signal.aborted) setCalls("当前通话数不可用"); });
+    return () => controller.abort();
+  }, []);
+  return createPortal(<dialog ref={dialog} className="sip-restart-dialog" aria-labelledby="sip-restart-title"
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (!dialog.current?.inert) publish(); }}>
+      <header><h2 id="sip-restart-title">应用配置并重启 {label}？</h2></header>
+      <div className="dialog-body">
+        <p>重启可能中断当前通话。确认后将应用本次测试通过的配置。</p>
+        <p role="status">{calls}</p>
+        <ConfigChanges current={current} draft={draft} />
+      </div>
+      <footer>
+        <Button type="button" variant="tertiary" onPress={close}>取消</Button>
+        <Button type="submit">确认重启</Button>
+      </footer>
+    </form>
+  </dialog>, document.body);
+}
+
+export function ServiceConfigPanel({ service }: { service: ConfigurableService }) {
+  const media = service === "rtpengine";
+  const label = media ? "RTPengine" : "OpenSIPS";
+  const path = `system/${service}-config` as const;
+  const filename = media ? "/etc/rtpengine/rtpengine.conf" : "/etc/opensips/node.cfg";
+  const [current, setCurrent] = useState<ServiceConfig>();
+  const [draft, setDraft] = useState("");
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const highlight = useRef<HTMLPreElement>(null);
+  const edited = current?.content !== draft;
+
+  function showConfig(config: ServiceConfig) {
+    const content = config.content.replace(/\r\n/g, "\n");
+    setCurrent({ ...config, content });
+    setDraft(content);
+  }
+
+  async function run(label: string, action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(label);
+    setError("");
+    setMessage("");
+    try { await action(); }
+    catch (err) { setError((err as Error).message); }
+    finally { setBusy(""); }
+  }
+
+  function load() {
+    void run("正在读取配置…", async () => {
+      setToken("");
+      showConfig(await request(path));
+    });
+  }
+
+  useEffect(load, []);
+
+  function test() {
+    if (!current) return;
+    setToken("");
+    void run("正在测试配置…", async () => {
+      const result = await request(`${path}/test`, "POST", { content: draft, revision: current.revision });
+      setToken(result.token);
+      setMessage(media ? "配置格式和参数测试通过。可以确认重启 RTPengine。" : "完整配置测试通过。可以确认重启 OpenSIPS。");
+    });
+  }
+
+  function publish() {
+    setConfirm(false);
+    const tested = token;
+    setToken("");
+    void run("正在应用配置并重启 " + label + "…", async () => {
+      showConfig(await request(`${path}/restart`, "POST", { token: tested }));
+      setMessage("配置已生效，" + label + (media ? " NG 接口已响应。" : " 管理接口已响应。"));
+    });
+  }
+
+  return <section className="records settings-card">
+    <header><h2>{label} 配置</h2><small>{filename}</small></header>
+    {current && <>
+      <p>{media ? "编辑媒体地址、RTP 端口范围和转发参数。" : "编辑节点监听、通告地址或日志参数。"}测试期间线上配置继续生效。</p>
+      <div className="sip-config-editor">
+        <pre ref={highlight} aria-hidden="true"><Highlight content={draft} /></pre>
+        <textarea aria-label={label + " 配置草稿"} value={draft} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off"
+          maxLength={media ? 32768 : 4096}
+          readOnly={Boolean(busy)}
+          onScroll={({ currentTarget }) => {
+            if (!highlight.current) return;
+            highlight.current.scrollTop = currentTarget.scrollTop;
+            highlight.current.scrollLeft = currentTarget.scrollLeft;
+          }}
+          onChange={event => { setDraft(event.target.value); setToken(""); setMessage(""); setError(""); }} />
+      </div>
+    </>}
+    {error && <div role="alert">{error}</div>}
+    {(busy || message) && <p role="status">{busy || message}</p>}
+    <div className="actions sip-config-actions">
+      {current && <>
+        <Button variant="secondary" isDisabled={Boolean(busy) || !edited} onPress={test}>测试配置</Button>
+        <Button isDisabled={Boolean(busy) || !edited || !token} onPress={() => setConfirm(true)}>应用并重启</Button>
+      </>}
+      <Button variant="tertiary" isDisabled={Boolean(busy)} onPress={() => {
+        if (!current || !edited || window.confirm("重新加载会丢弃当前草稿，继续吗？")) load();
+      }}>重新加载</Button>
+    </div>
+    {confirm && current && <RestartConfirm label={label} current={current.content} draft={draft} cancel={() => setConfirm(false)} publish={publish} />}
+  </section>;
+}

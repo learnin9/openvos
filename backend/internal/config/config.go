@@ -18,7 +18,13 @@ import (
 
 type Config struct {
 	NotificationKeyFile string `toml:"-"`
-	Monitor             struct {
+	OpenSIPSConfig      struct {
+		Enabled bool
+	} `toml:"opensips_config"`
+	RTPengineConfig struct {
+		Enabled bool
+	} `toml:"rtpengine_config"`
+	Monitor struct {
 		OpenSIPSSocket string `toml:"opensips_socket"`
 		RTPengineNG    string `toml:"rtpengine_ng"`
 	}

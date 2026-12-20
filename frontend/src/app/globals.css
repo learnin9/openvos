@@ -122,7 +122,7 @@ header p { margin-top: 4px; color: var(--muted); }
 .settings-card form { padding: 16px 0 0; max-width: 640px; }
 .settings-card .password-settings { max-width: 480px; }
 .settings-card .smtp-settings { max-width: 840px; }
-.settings-card [role=status] { color: var(--accent); }
+.settings-card [role=status], .sip-restart-dialog [role=status] { color: var(--accent); }
 .settings-card > p { margin-top: 8px; color: var(--muted); }
 .settings-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .smtp-server { grid-template-columns: minmax(0, 1fr) 140px 150px; }
@@ -131,6 +131,24 @@ header p { margin-top: 4px; color: var(--muted); }
 .service-status { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 12px; }
 .service-status div { display: grid; gap: 4px; }
 .settings-card > [role="alert"] { margin-top: 12px; }
+.sip-config-editor { display: grid; margin-top: 14px; position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f7f9fc; }
+.sip-config-editor:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sip-config-editor :is(pre, textarea) { grid-area: 1 / 1; margin: 0; padding: 12px 14px; border: 0; font: 14px/1.65 "IBM Plex Mono", Consolas, monospace; tab-size: 4; white-space: pre; overflow-wrap: normal; }
+.sip-config-editor pre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.sip-config-editor textarea { z-index: 1; min-width: 0; width: 100%; height: clamp(260px, 48vh, 520px); resize: vertical; overflow: auto; outline: none; background: transparent; color: transparent; caret-color: var(--ink); }
+.sip-config-editor textarea::selection { color: var(--ink); background: #cce1ff; }
+.sip-config-comment { color: #52667d; }
+.sip-config-key { color: #633197; }
+.sip-config-value { color: #085c54; }
+.sip-config-actions { margin-top: 14px; }
+.sip-restart-dialog { width: min(680px, 94vw); }
+.sip-config-changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
+.sip-config-changes div { min-width: 0; }
+.sip-config-changes pre { margin-top: 4px; padding: 8px; max-height: 145px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: #f7f9fc; font: 13px/1.6 "IBM Plex Mono", Consolas, monospace; }
+@media (forced-colors: active) {
+  .sip-config-editor pre { visibility: hidden; }
+  .sip-config-editor textarea { color: CanvasText; }
+}
 .live-calls { margin-top: 18px; }
 .live-toolbar { padding: 11px 18px; gap: 8px; }
 .live-counts { display: flex; align-items: center; column-gap: clamp(14px, 3vw, 48px); }

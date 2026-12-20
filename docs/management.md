@@ -105,13 +105,31 @@ Reason: SIP;cause=480;text="over limit"
 
 程序启动时在 `openvos` 业务库自动创建 `operation_logs`。系统在执行相关操作前登记日志，操作返回后更新结果。登记失败时管理端返回 503，登记后结果写入失败时页面保留「结果待确认」，运行日志记录对应条目及状态。日志记录操作元数据，密码、验证码、会话凭据、请求正文和通知密钥不写入日志。
 
-「系统设置」分为服务状态、管理员密码、SMTP 邮件、企业微信和短信通道五个标签。切换标签会保留 SMTP 和企业微信尚未提交的表单内容。
+「系统设置」提供服务状态、OpenSIPS 配置、RTPengine 配置、管理员密码、SMTP 邮件、企业微信和短信通道。切换标签会保留服务配置草稿及 SMTP 和企业微信尚未提交的表单内容。
 
 「呼叫监控」每 3 秒读取 OpenSIPS 的对话和并发计数，显示主被叫号码、方向、状态、发起时间和接通时长。MI 返回不完整的对话列表时会缩小每次读取的批量。短暂读取失败时页面保留上次数据并标明延迟。部署时按[通话并发控制](./debian13.md#通话并发控制)同步配置并重启 OpenSIPS。管理端需能访问默认的 `/run/opensips/openvos-mi.sock`，可通过管理员身份或 `opensips` 组获得权限。自定义地址可在 `[monitor]` 设置，RTPengine NG 地址须为回环地址。
 
 SMTP 可用 STARTTLS（常见端口 587）或 SSL/TLS（常见端口 465），管理端校验证书。保存配置后输入测试收件邮箱即可试发，成功表示 SMTP 服务器已接收邮件。企业微信可填写群机器人的官方 Webhook，启用后在扣费使账户余额由非负转为负数时异步发送通知。失败最多尝试五次。在欠费期间继续扣费只会产生正常扣费流水。短信通道显示为待接入。
 
 SMTP 密码和机器人密钥加密后保存到业务库。配置目录里的 `openvos-notify.key` 用于解密这两项凭据，第一次保存时由运行账号创建，迁移或备份时须和业务库配套保留。管理页面只显示凭据是否已配置。
+
+### 在网页测试和发布 OpenSIPS 配置
+
+Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enabled = true`，再重启管理端启用此功能。适用[下文的 systemd 部署](#使用-systemd-启动)及官方 OpenSIPS 4.x 服务。服务须通过 `-f /etc/opensips/opensips.cfg` 加载 `node.cfg`，并将 `/etc/default/opensips` 的 `OPTIONS` 保持为空，避免启动时覆盖测试所用的入口。配置目录和文件须由 root 管理。
+
+在「系统运维 → 系统设置 → OpenSIPS 配置」编辑带语法高亮的 `/etc/opensips/node.cfg` 草稿。支持项目节点模板的监听与通告地址、日志参数和工作进程数。管理员可点击「测试配置」，由服务器以 `opensips` 用户对完整的草稿配置执行 `opensips -C`。测试过程中现有文件和进程照常运行。
+
+测试通过后，需点击「应用并重启」并确认。更改草稿、测试结果过期或磁盘上的配置入口与节点文件发生变化时，需要重新测试。发布时再次检查完整配置，然后替换节点文件、重启 `opensips.service` 并检查 MI 是否响应。重启可能中断通话，请在维护窗口操作。
+
+上一版节点文件保存在 `/etc/opensips/.openvos-node.cfg.previous`。启动或健康检查失败时，系统尝试恢复上一版再重启，并将结果写入系统日志。若需人工恢复，可用该备份和服务日志排查。
+
+### 在网页测试和发布 RTPengine 配置
+
+使用 Debian 13 的 RTPengine 12.5 软件包。在 `openvos.toml` 的 `[rtpengine_config]` 中设置 `enabled = true`，再重启 OpenVOS 管理端。在「系统运维 → 系统设置 → RTPengine 配置」编辑 `/etc/rtpengine/rtpengine.conf`。网页支持项目媒体模板和 Debian 软件包示例中的参数，也可调整媒体接口与通告地址、RTP 端口、内核表号和常用日志参数。
+
+「测试配置」检查配置格式、参数范围、本机媒体接口以及与 `[monitor]` 的 `rtpengine_ng` 是否匹配，并用已安装的软件包解析草稿。测试过程保持线上 RTPengine 运行。测试通过后确认「应用并重启」，系统会应用当前草稿、重启 `rtpengine-daemon.service`，然后检查服务状态和 NG 接口。重启可能中断现有通话的媒体，实际转发和双向通音需在生效后验证。
+
+上一版文件保存在 `/etc/rtpengine/.openvos-rtpengine.conf.previous`，启动或健康检查失败时系统尝试恢复。检测到服务器文件在测试后被修改时，需重新读取并测试。
 
 ## 构建与启动
 

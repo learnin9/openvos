@@ -20,7 +20,11 @@ import (
 )
 
 func decode(c *gin.Context, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8192))
+	return decodeLimited(c, v, 8192)
+}
+
+func decodeLimited(c *gin.Context, v any, limit int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	dec.DisallowUnknownFields()
 	if c.ContentType() != "application/json" || dec.Decode(v) != nil || dec.Decode(new(any)) != io.EOF {
 		c.JSON(400, gin.H{"error": "请检查输入字段和数据格式"})

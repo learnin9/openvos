@@ -86,6 +86,14 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "test", "试发 SMTP 邮件"
 	case "/api/system/wecom":
 		entry.Detail = "保存企业微信配置"
+	case "/api/system/opensips-config/test":
+		entry.Action, entry.Detail = "test", "测试 OpenSIPS 节点配置"
+	case "/api/system/opensips-config/restart":
+		entry.Action, entry.Detail = "restart", "应用节点配置并重启 OpenSIPS"
+	case "/api/system/rtpengine-config/test":
+		entry.Action, entry.Detail = "test", "测试 RTPengine 配置"
+	case "/api/system/rtpengine-config/restart":
+		entry.Action, entry.Detail = "restart", "应用配置并重启 RTPengine"
 	case "/api/calls/exports":
 		if entry.Action == "create" {
 			entry.Action = "export"

@@ -13,6 +13,14 @@ secure_cookie = false
 opensips_socket = "/run/opensips/openvos-mi.sock"
 rtpengine_ng = "127.0.0.1:2223"
 
+[opensips_config]
+# 启用 Debian 节点上的 OpenSIPS 配置编辑、测试和重启。
+enabled = false
+
+[rtpengine_config]
+# 启用 Debian 节点上的 RTPengine 配置编辑、测试和重启。
+enabled = false
+
 [database]
 address = "127.0.0.1:3306"
 # 同一 MariaDB 实例中的业务库和 OpenSIPS 原生库。

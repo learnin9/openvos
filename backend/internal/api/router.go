@@ -17,6 +17,7 @@ import (
 	"openvos/internal/config"
 	"openvos/internal/notification"
 	"openvos/internal/opensips"
+	"openvos/internal/serviceconfig"
 	"openvos/internal/telephony"
 	"openvos/internal/webui"
 )
@@ -120,6 +121,16 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.Use(s.requireSession(false), s.auditRequest)
 	g.GET("/access", s.snapshot)
 	g.GET("/system/logs", s.listAudit)
+	sipConfig := serviceConfigAPI{label: "OpenSIPS", setting: "[opensips_config]", log: s.log}
+	if cfg.OpenSIPSConfig.Enabled {
+		sipConfig.editor, sipConfig.err = serviceconfig.NewOpenSIPS(s.monitor.OpenSIPSReady)
+	}
+	sipConfig.routes(g, "/system/opensips-config")
+	mediaConfig := serviceConfigAPI{label: "RTPengine", setting: "[rtpengine_config]", log: s.log}
+	if cfg.RTPengineConfig.Enabled {
+		mediaConfig.editor, mediaConfig.err = serviceconfig.NewRTPengine(s.monitor.MediaReady, cfg.Monitor.RTPengineNG)
+	}
+	mediaConfig.routes(g, "/system/rtpengine-config")
 	g.GET("/system/notifications", s.notificationSettings)
 	g.PUT("/system/smtp", s.saveSMTP)
 	g.POST("/system/smtp/test", s.limit(false), s.testSMTP)
