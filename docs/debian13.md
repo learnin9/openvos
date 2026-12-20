@@ -4,7 +4,7 @@
 
 适用于 Debian 13（Trixie）amd64，OpenSIPS 和 RTPengine 部署在同一台主机。命令在仓库根目录用 root 执行。只想跑回环测试可直接看[第 5 节](#5-隔离回环测试)。已有机器找不到 `.ko`，先看[第 4 节](#4-排查内核转发)，无需先重装。
 
-安装软件包可能自动启动服务，RTPengine 启用内核转发时还会管理 nftables 规则。以下步骤用于隔离的新节点。已有业务节点应先排空通话、备份配置和防火墙规则，再安排变更。示例仅允许本机回环，无 Digest 鉴权、真实中继授权和计费。
+安装软件包可能自动启动服务，RTPengine 启用内核转发时还会管理 nftables 规则。已有业务节点应先排空通话、备份配置和防火墙规则，再安排变更。第 3 节和第 5 节的回环示例仅用于隔离联调。
 
 ## 自动安装基础服务
 
@@ -21,7 +21,7 @@ bash install.sh --install
 
 | 环节 | 行为 |
 | --- | --- |
-| OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装使用项目回环路由 |
+| OpenSIPS | 缺少官方源时配置 `trixie 4.0-releases`，首次下载密钥检查 SHA-256。已安装主程序时按其精确版本补齐认证、MySQL 驱动、原生 SQL 和 REST 模块。新装将 `opensips/` 中的业务配置和路由复制到 `/etc/opensips/`，从初始化凭据生成私有 `database.local.cfg`，校验后启动 |
 | RTPengine | 新装默认安装当前内核头文件、DKMS、nftables 和 `rtpengine` 元包。启用严格内核模板，检查模块、表 0 与 nftables 规则。仅做用户态联调可改用 `bash install.sh --install --userspace`，只安装媒体守护进程和用户态模板 |
 | OpenSIPS 日志 | 安装 rsyslog 和 logrotate，补齐 `/etc/rsyslog.d/30-openvos-opensips.conf` 和 `/etc/logrotate.d/openvos-opensips`。校验配置后启用并重启 rsyslog，启用并启动 `logrotate.timer`。重跑时保留同路径已有的规则 |
 | 已有服务 | 已安装的 OpenSIPS 与 RTPengine 不写入项目模板，不主动切换媒体模式。缺少包但存在同名程序或配置目录时停止。不要用此脚本升级已有服务 |
@@ -31,7 +31,9 @@ bash install.sh --install
 
 **重复执行**时，脚本用 `/root/openvos-db.XXXXXXXX/001_access.ok` 识别已完成的部署，验证原账号登录、原生表和版本记录、业务表访问，并确保管理端有[业务库自动升级](./database.md#业务库自动升级)所需权限，跳过 SQL 导入。不要移动或公开这个私有目录。缺少完成标记、多个标记、账号冲突或部分导入时停止，保留现场，按[数据库指南](./database.md)核对。脚本不自动清库、补齐残缺表、轮换密码或回滚 APT 和 DDL。
 
-安装结束后检查 `systemctl status mariadb rtpengine-daemon opensips rsyslog.service logrotate.timer --no-pager`。新装服务只提供本机回环测试，数据库准备完成后仍需单独接入鉴权、注册持久化、业务路由和计费。已有节点按原配置工作。查看日志见[OpenSIPS 信令日志](#opensips-信令日志)，验证真实媒体是否进入内核见[第 4 节](#4-排查内核转发)。
+安装脚本只将业务配置放到 `/etc/opensips/`。`lab/` 用于联调，`logging/` 下的规则安装到 rsyslog 和 logrotate 的配置目录。OpenSIPS 单元在 MariaDB 的启动步骤之后运行，并检查私有配置文件已生成。若新装在业务配置校验前中断，`.openvos-install-pending` 会阻止 OpenSIPS 提前启动，解决报错后重跑安装脚本可继续。
+
+安装结束后检查 `systemctl status mariadb rtpengine-daemon opensips rsyslog.service logrotate.timer --no-pager`。接着[启动 OpenVOS 管理端](./management.md#使用-systemd-启动)，再创建账户、中继、话机及相关路由。已有节点按原配置工作。查看日志见[OpenSIPS 信令日志](#opensips-信令日志)，验证真实媒体是否进入内核见[第 4 节](#4-排查内核转发)。
 
 内核转发验收通过后，建议[关闭内核自动升级](../README.md#安装后建议关闭内核自动升级)，在维护窗口手动安装内核安全补丁并复查 DKMS 构建结果。
 
@@ -47,7 +49,7 @@ bash install.sh --install
 
 ## 启用数据库话机注册
 
-基础安装使用回环路由，其注册来源与话机号码固定。即使后台已生成 `opensips.subscriber` 记录，从普通话机连接回环路由仍可能收到 `403 Forbidden`。
+使用新版安装脚本新装时，业务配置和 `database.local.cfg` 已就位。以下配置步骤适用于手动部署，或原本使用回环路由的旧节点。回环路由只接受固定来源与话机号码，普通话机连接时可能收到 `403 Forbidden`。
 
 把仓库中 `opensips/` 下的注册配置按原目录结构更新到 `/etc/opensips/`。服务加载 `opensips.cfg`，由它包含以下片段。
 
@@ -102,7 +104,7 @@ ss -ltn 'sport = :8080'
 curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/internal/trunks/probes
 ```
 
-基础安装的新节点使用 [回环入口](../opensips/lab/opensips.cfg)，不包含中继探测定时器。安装脚本重跑时会保留已有 OpenSIPS 配置。业务节点在启用反向代理后，也需要保留 OpenSIPS 能直接访问的本机管理端监听地址。
+隔离联调的 [回环入口](../opensips/lab/opensips.cfg) 不包含中继探测定时器。新版安装脚本新装时部署业务入口，OpenVOS 管理端启动前可能出现上述连接错误。安装脚本重跑时会保留已有 OpenSIPS 配置。业务节点启用反向代理后，仍需保留 OpenSIPS 能直接访问的本机管理端监听地址。
 
 - 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
 - OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。

@@ -47,7 +47,7 @@ bash install.sh --install
 
 首次初始化双库时，按中文提示输入两次 MariaDB root 新密码，输入不回显。确认一致后脚本会替换原密码，用新密码登录并导入 SQL。已完成的部署重跑时保留密码。请使用交互式终端，远程执行时分配终端（如 `ssh -t`）。
 
-已有的 OpenSIPS 和 RTPengine 软件包保留原配置。安装脚本会配置 rsyslog 和 logrotate，将 OpenSIPS 日志写入 `/var/log/opensips/opensips.log` 并启用定时轮转。新装默认使用内核转发和回环地址，只需用户态时改用 `bash install.sh --install --userspace`。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。管理端启动后，可单独[启用数据库话机注册](./docs/debian13.md#启用数据库话机注册)。
+已有的 OpenSIPS 和 RTPengine 软件包保留原配置。新装会部署 OpenSIPS 业务路由并接入本机数据库，默认使用 RTPengine 内核转发，只需用户态时改用 `bash install.sh --install --userspace`。安装脚本会配置 rsyslog 和 logrotate，将 OpenSIPS 日志写入 `/var/log/opensips/opensips.log` 并启用定时轮转。运行前阅读[安装范围和重跑规则](./docs/debian13.md#自动安装基础服务)。安装后[启动 OpenVOS 管理端](./docs/management.md#使用-systemd-启动)，再配置账户、话机、中继和路由。
 
 ### 安装后建议关闭内核自动升级
 

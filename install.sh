@@ -1,5 +1,6 @@
 #!/bin/bash
 # OpenVOS 系统基础服务安装。使用 bash install.sh --install 显式执行。
+set +x
 set -euo pipefail
 cd "$(dirname "$0")"
 export LC_ALL=C
@@ -26,8 +27,11 @@ source /etc/os-release
 [[ $ID == debian && $VERSION_ID == 13 && $(dpkg --print-architecture) == amd64 ]] ||
     fail "仅支持 Debian 13 amd64。"
 [[ -d /run/systemd/system ]] || fail "需要运行 systemd 的 Debian 主机或完整虚拟机。"
+sip_configs=(opensips/{opensips,node,modules,database.example}.cfg)
+sip_routes=(opensips/routes/{main,registration,trunk-options,inbound,outbound}.cfg)
+sip_pending=/etc/opensips/.openvos-install-pending
 for file in database/{init.sh,opensips/grants.sql,openvos/001_access.sql} \
-    opensips/lab/{opensips,node,modules,routes/main,routes/relay}.cfg \
+    "${sip_configs[@]}" "${sip_routes[@]}" \
     opensips/logging/{rsyslog,logrotate}.conf rtpengine/{rtpengine,rtpengine-kernel}.conf; do
     [[ -s $file ]] || fail "缺少 $file，请使用完整项目目录。"
 done
@@ -49,9 +53,12 @@ fi
 for pair in "opensips:$sip" "rtpengine:$rtp"; do
     name=${pair%:*}
     if [[ -z ${pair#*:} ]] && { command -v "$name" >/dev/null || [[ -e /etc/$name ]]; }; then
+        if [[ $name == opensips && -f $sip_pending ]]; then continue; fi
         fail "检测到已有 $name 程序或配置目录，拒绝覆盖，请先核对安装来源。"
     fi
 done
+configure_sip=false
+if [[ -z $sip || -f $sip_pending ]]; then configure_sip=true; fi
 media=kernel
 if [[ -n $rtp ]]; then media=existing
 elif [[ ${2:-} == --userspace ]]; then media=userspace
@@ -138,11 +145,18 @@ systemctl enable rsyslog.service
 systemctl restart rsyslog.service
 systemctl enable --now logrotate.timer
 
-# 在包首次启动前放好回环配置。dpkg 遇到这些配置时保留本地版本。
-if [[ -z $sip ]]; then
-    install -d /etc/opensips/routes
-    install -m 0644 opensips/lab/{opensips,node,modules}.cfg /etc/opensips/
-    install -m 0644 opensips/lab/routes/{main,relay}.cfg /etc/opensips/routes/
+# 包安装和中断后的系统重启都须等待业务配置准备好。
+if $configure_sip; then
+    install -d /etc/opensips /etc/systemd/system/opensips.service.d
+    install -m 0600 /dev/null "$sip_pending"
+    cat >/etc/systemd/system/opensips.service.d/10-openvos-database.conf <<'UNIT'
+[Unit]
+Wants=mariadb.service
+After=mariadb.service
+ConditionPathExists=!/etc/opensips/.openvos-install-pending
+ConditionPathExists=/etc/opensips/database.local.cfg
+UNIT
+    systemctl daemon-reload
 fi
 if [[ -z $rtp ]]; then
     template=rtpengine/rtpengine-kernel.conf
@@ -151,17 +165,40 @@ if [[ -z $rtp ]]; then
 fi
 apt_install "${packages[@]}"
 opensips -V
-opensips -C -f /etc/opensips/opensips.cfg
 rtpengine --version
 
 echo "3/4 准备 MariaDB，首次初始化时设置 root 密码并导入双库 SQL"
 systemctl enable --now mariadb
 bash database/init.sh ensure
 
+if $configure_sip; then
+    install -d /etc/opensips/routes
+    install -m 0644 "${sip_configs[@]}" /etc/opensips/
+    install -m 0644 "${sip_routes[@]}" /etc/opensips/routes/
+    if [[ ! -e /etc/opensips/database.local.cfg && ! -L /etc/opensips/database.local.cfg ]]; then
+        markers=(/root/openvos-db.*/001_access.ok)
+        [[ ${#markers[@]} == 1 && -f ${markers[0]} ]] || fail "未找到唯一的数据库初始化凭据目录。"
+        password=$(sed -n 's/^password=//p' "${markers[0]%/*}/opensips.cnf")
+        [[ $password =~ ^[[:xdigit:]]{48}$ ]] || fail "OpenSIPS 数据库凭据格式不正确，请核对 opensips.cnf。"
+        candidate=$(mktemp /etc/opensips/.database.local.cfg.XXXXXXXX)
+        printf 'db_default_url = "mysql://opensips:%s@127.0.0.1/opensips"\n' "$password" > "$candidate"
+        unset password
+        chown root:opensips "$candidate"
+        chmod 0640 "$candidate"
+        mv -T -- "$candidate" /etc/opensips/database.local.cfg
+    fi
+    runuser -u opensips -- opensips -C -f /etc/opensips/opensips.cfg
+else
+    opensips -C -f /etc/opensips/opensips.cfg
+fi
+
 echo "4/4 启动并检查基础服务"
 if [[ $media == kernel ]]; then
     modprobe xt_RTPENGINE || fail "内核模块不可用，请检查 dkms status 和内核签名。"
     systemctl restart rtpengine-daemon
+fi
+if $configure_sip; then
+    rm -- "$sip_pending"
 fi
 systemctl enable --now rtpengine-daemon opensips
 for service in mariadb rtpengine-daemon opensips rsyslog.service logrotate.timer; do
@@ -171,7 +208,10 @@ if [[ $media == kernel ]]; then
     [[ -r /proc/rtpengine/0/status ]] || fail "RTPengine 内核表 0 未建立。"
     rtpengine --config-file=/etc/rtpengine/rtpengine.conf --nftables-status
 fi
-echo "基础服务和数据库检查完成。新装 SIP 仅供回环联调，业务鉴权与路由尚未接入。"
+echo "基础服务和数据库检查完成。"
+if $configure_sip; then
+    echo "已部署 OpenSIPS 业务配置。请启动 OpenVOS 管理端并配置账户、话机、中继和路由。"
+fi
 echo "OpenSIPS 日志：/var/log/opensips/opensips.log，轮转由 logrotate.timer 调度。"
 if [[ $media == kernel ]]; then
     echo "验收后建议按 README.md 关闭内核自动升级，定期手动安装内核安全补丁并验证 RTPengine 内核转发。"
