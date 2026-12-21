@@ -30,6 +30,7 @@ type server struct {
 	opensipsDatabase string
 	trunkOptions     *trunkOptionResults
 	exports          *callExports
+	reportSlots      chan struct{}
 	monitor          telephony.Monitor
 	notifications    notification.Store
 	terminal         *signalTerminal
@@ -55,6 +56,7 @@ func (s server) router(cfg config.Config) http.Handler {
 	s.monitor = telephony.Monitor{OpenSIPSSocket: cfg.Monitor.OpenSIPSSocket, RTPengineNG: cfg.Monitor.RTPengineNG}
 	s.notifications = notification.Store{KeyFile: cfg.NotificationKeyFile}
 	s.trunkOptions = &trunkOptionResults{samples: make(map[trunkOptionKey]trunkOptionSample)}
+	s.reportSlots = make(chan struct{}, 2)
 	r := gin.New()
 	ipHeader := cfg.Admin.ProxyIPHeader
 	if ipHeader == "" {
@@ -145,6 +147,8 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/system/smtp/test", s.limit(false), s.testSMTP)
 	g.PUT("/system/wecom", s.saveWeCom)
 	g.GET("/calls/live", s.liveCalls)
+	g.GET("/reports/calls", s.callStatistics)
+	g.GET("/reports/calls/records", s.reportRecords)
 	g.GET("/extensions/online", s.onlineExtensions)
 	g.GET("/trunks/options", s.trunkOptionStatus)
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))

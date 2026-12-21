@@ -122,6 +122,7 @@ type callSource struct {
 	filter       callFilter
 	tables       []string
 	customerCode string
+	report       *reportQuery
 }
 
 func (f callFilter) source(tx *gorm.DB) (callSource, error) {
@@ -154,6 +155,9 @@ func (f callFilter) source(tx *gorm.DB) (callSource, error) {
 func (s callSource) query(db *gorm.DB, table string) *gorm.DB {
 	f := s.filter
 	q := db.Table(table).Model(&telephony.CallRecord{}).Where("created_at >= ? AND created_at < ?", f.from.UTC(), f.until.UTC())
+	if s.report != nil {
+		q = s.report.apply(q)
+	}
 	if f.direction != "" {
 		q = q.Where("direction=?", f.direction)
 	}

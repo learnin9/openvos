@@ -177,17 +177,15 @@ try {
     Invoke-Checked $node @("--version")
     $env:Path = "$(Split-Path -Parent $node);$(Split-Path -Parent $go);$env:Path"
 
-    $pnpmVersion = [version]"10.32.1"
+    $pnpmVersion = [version]"12.30.1"
     $pnpm = (Get-Command "pnpm.exe", "pnpm.cmd" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-    $pnpmArgs = @()
     if ((Find-ToolVersion $pnpm "--version" "^(\d+\.\d+\.\d+)$") -ne $pnpmVersion) {
-        $pnpmArgs = @(Install-PortableTool `
-            "$registry/pnpm/-/pnpm-$pnpmVersion.tgz" `
-            "9b943b94bc8f55efb993aad8e44b538e6b091e60a9e4a944dcde869855f233e3" `
-            "pnpm-$pnpmVersion" "package" "bin/pnpm.cjs")
-        $pnpm = $node
+        $pnpm = Install-PortableTool `
+            "$registry/@pnpm/exe.win32-x64/-/exe.win32-x64-$pnpmVersion.tgz" `
+            "2de8b985f56187142edc8bba0d60bc884710f3e9aec4df53bd7dbf92abfd009a" `
+            "pnpm-$pnpmVersion" "package" "pnpm.exe"
     }
-    Invoke-Checked $pnpm ($pnpmArgs + "--version")
+    Invoke-Checked $pnpm @("--version")
 
     $upx = (Get-Command "upx.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $upxVersion = Find-ToolVersion $upx "--version" "^upx (\d+\.\d+\.\d+)\b"
@@ -201,11 +199,11 @@ try {
     Push-Location -LiteralPath $frontend
     try {
         Write-Host "[2/7] Installing locked frontend dependencies"
-        Invoke-Checked $pnpm ($pnpmArgs + @("install", "--frozen-lockfile", "--prod=false", "--registry", $registry))
+        Invoke-Checked $pnpm @("install", "--frozen-lockfile", "--prod=false", "--registry", $registry)
         Write-Host "[3/7] Running frontend tests (gate: all tests must pass before build)"
-        Invoke-Checked $pnpm ($pnpmArgs + @("run", "test"))
+        Invoke-Checked $pnpm @("run", "test")
         Write-Host "[4/7] Building and embedding the frontend"
-        Invoke-Checked $pnpm ($pnpmArgs + @("run", "build"))
+        Invoke-Checked $pnpm @("run", "build")
     } finally {
         Pop-Location
     }

@@ -36,8 +36,13 @@ aside { width: 220px; position: fixed; inset: 0 auto 0 0; display: flex; flex-di
 aside .brand { padding: 18px 10px 13px; }
 .brand-mark { flex: none; }
 .tile { display: grid; place-items: center; border-radius: 11px; }
-aside nav h2 { color: #94a7bd; padding: 13px 12px 5px; font-size: 11px; letter-spacing: .04em; }
-aside nav a { min-height: 36px; margin: 1px 0; border-radius: 7px; padding: 0 12px; gap: 10px; transition: background .18s; }
+aside nav { margin: 12px 0; }
+aside nav h2 button { display: flex; width: 100%; min-height: 46px; gap: 10px; border-radius: 7px; padding: 0 12px; font-weight: 600; }
+aside nav h2 button:is(.current, :hover) { color: white; background: #1b3149; }
+aside nav h2 button svg:last-child { margin-left: auto; transform: rotate(-90deg); }
+aside nav h2 button[aria-expanded=true] svg:last-child { transform: none; }
+aside nav a { min-height: 40px; margin: 2px 0; border-radius: 7px; padding: 0 4px 0 27px; gap: 9px; transition: background .18s; }
+@media (max-width: 850px) { aside nav a { min-height: 44px; } }
 nav a:hover { background: #1b3149; }
 nav a[aria-current] { background: #164344; color: #82efd2; font-weight: 600; }
 .node { margin-top: auto; gap: 10px; color: #b4c4d5; padding: 11px 12px 0; border-top: 1px solid #304157; font-size: 12px; }
@@ -257,9 +262,11 @@ tbody tr:hover { background: #f6fbfa; }
 .accounts th[data-label="话机数"] { width: 3.375rem; }
 .accounts th:is([data-label="客户中继数"], [data-label="销售费率组"]) { width: 5.25rem; }
 .accounts th:last-child { width: 17.5rem; }
+@media (min-width: 1440px) {
+  .accounts th[data-label="账户名称"] { width: 9rem; }
+}
 @media (width > 1920px), (width: 1920px) and (min-resolution: 2dppx) {
   .accounts th[data-label="账户编码"] { width: 9rem; }
-  .accounts th[data-label="账户名称"] { width: 12rem; }
 }
 .access-list.trunks { min-width: 67rem; }
 .trunks th[data-label="中继编码"] { width: 6.375rem; }

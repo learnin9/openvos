@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { failureName, metrics, money, percent, reportCSV, reportDates, totalRows } from "../src/lib/reports.ts";
+
+test("北京时间跨年、跨月、闰日选取完整日期", () => {
+  const midnight = new Date("2024-12-31T16:00:00Z");
+  assert.deepEqual(reportDates("今天", midnight), { startDate: "2025-01-01", endDate: "2025-01-01" });
+  assert.deepEqual(reportDates("昨天", midnight), { startDate: "2024-12-31", endDate: "2024-12-31" });
+  assert.deepEqual(reportDates("近 7 天", midnight), { startDate: "2024-12-26", endDate: "2025-01-01" });
+  assert.deepEqual(reportDates("上月", new Date("2024-03-30")), { startDate: "2024-02-01", endDate: "2024-02-29" });
+});
+
+test("精确加总六位小数、超过 int64 的金额和单独的实扣流水", () => {
+  const zero = totalRows([]);
+  const total = totalRows([
+    { ...zero, sale: "9223372036854.775807", cost: "0.000001", profit: "9223372036854.775806", carrierDebit: "0.000001" },
+    { ...zero, sale: "0.000001", cost: "0.100000", profit: "-0.099999" },
+  ]);
+  assert.equal(total.sale, "9223372036854.775808");
+  assert.equal(total.cost, "0.100001");
+  assert.equal(total.profit, "9223372036854.675807");
+  assert.equal(total.carrierDebit, "0.000001");
+  assert.equal(money("-0.000001"), "-0.000001");
+  assert.equal(money("100.100000"), "100.10");
+  assert.equal(money("-1.230100"), "-1.2301");
+});
+
+test("按总数计算应答率与毛利率，未结束应答不计入 ACD", () => {
+  const zero = totalRows([]);
+  const sum = totalRows([
+    { ...zero, calls: 10, answered: 5, completed: 4, durationMs: 5600, sale: "1", profit: "0.3" },
+    { ...zero, calls: 1, answered: 1, completed: 1, durationMs: 0, sale: "2", profit: "-1" },
+  ]);
+  const data = metrics(sum, sum.calls);
+  assert.equal(data.asr, "54.55%");
+  assert.equal(data.acd, "1.12");
+  assert.equal(data.margin, "-23.33%");
+  assert.equal(percent(-1n, 32n), "-3.13%");
+  assert.equal(metrics(zero, 0).acd, "—");
+  assert.equal(metrics(zero, 0).asr, "—");
+  assert.equal(metrics({ ...zero, profit: "-0.1" }, 0).margin, "—");
+});
+
+test("失败原因区分本地 480 和普通 480，区分主动取消和普通 487", () => {
+  const row = { ...totalRows([]), key: "480" };
+  assert.equal(failureName(row), "暂时不可用");
+  assert.equal(failureName({ ...row, subKey: "offline" }), "话机离线");
+  assert.equal(failureName({ ...row, subKey: "over_limit" }), "并发已满");
+  assert.equal(failureName({ ...row, key: "487", subKey: "cancelled" }), "主叫取消");
+  assert.equal(failureName({ ...row, key: "487" }), "请求终止");
+});
+
+test("CSV 防止文本公式，保留负毛利和引号", () => {
+  const csv = reportCSV(["账户", "毛利"], [[' =1,"ABC"', "-0.000001"]], 1);
+  assert.equal(csv, '\ufeff"账户","毛利"\r\n"\' =1,""ABC""","-0.000001"\r\n');
+});

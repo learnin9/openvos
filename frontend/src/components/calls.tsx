@@ -38,7 +38,7 @@ function pricing(row: CallRecord) {
   return "缺少历史费率";
 }
 
-function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) {
+export function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) {
   return <dl className="call-details" id={"call-" + row.id}>
     <div><dt>账户</dt><dd>{row.account}</dd></div>
     {!customer && <div><dt>{row.direction === "inbound" ? "来源中继" : "运营商"}</dt><dd>{row.carrier || "—"}</dd></div>}

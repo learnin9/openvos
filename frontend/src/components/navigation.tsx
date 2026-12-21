@@ -1,11 +1,29 @@
-import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet, Building2, ClipboardList, SquareTerminal } from "lucide-react";
-import { Section, sectionTitle } from "../lib/access";
-import { useEffect, useRef } from "react";
+import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X,
+  Tags, History, Wallet, Building2, ClipboardList, SquareTerminal, ChartNoAxesCombined, ChartColumn, ChartPie,
+  Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen } from "lucide-react";
+import { Section, sectionTitle, reportTitles } from "../lib/access";
+import { useEffect, useRef, useState } from "react";
 
-const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings };
+const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings,
+  traffic: ChartNoAxesCombined, customerReport: UsersRound, carrierReport: ChartPie, finance: Coins, failures: TriangleAlert };
+
+const groups: { name: string; icon: typeof Network; links: Section[] }[] = [
+  { name: "接入管理", icon: RadioTower, links: ["accounts", "extensions", "trunks"] },
+  { name: "路由管理", icon: Waypoints, links: ["inbound", "outbound", "mappings"] },
+  { name: "计费管理", icon: BookOpen, links: ["rates", "carrierAccounts", "calls", "recharges"] },
+  { name: "呼叫报表", icon: ChartColumn, links: Object.keys(reportTitles) as Section[] },
+  { name: "系统运维", icon: Wrench, links: ["callMonitor", "sngrep", "auditLogs", "settings"] },
+];
+
+export function navigationGroup(section: Section) {
+  return groups.find(group => group.links.includes(section))!;
+}
 
 export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
   const dismiss = useRef<HTMLButtonElement>(null);
+  const active = navigationGroup(section);
+  const [expanded, setExpanded] = useState<string | null>(active.name);
+  useEffect(() => { setExpanded(active.name); }, [active, section]);
   useEffect(() => {
     if (open) dismiss.current?.focus();
   }, [open]);
@@ -19,16 +37,22 @@ export function Navigation({ section, open, close }: { section: Section; open: b
         <button ref={dismiss} aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
       </div>
       <nav aria-label="业务导航">
-        {(Object.keys(icons) as Section[]).map(key => {
-          const Icon = icons[key];
-          return <div key={key}>
-            {key === "accounts" && <h2>接入管理</h2>}
-            {key === "inbound" && <h2>路由管理</h2>}
-            {key === "rates" && <h2>计费管理</h2>}
-            {key === "callMonitor" && <h2>系统运维</h2>}
-            <a href={"#" + key} aria-current={key === section ? "page" : undefined} onClick={close}>
-              <Icon size={18} />{sectionTitle(key)}
-            </a>
+        {groups.map(group => {
+          const shown = expanded === group.name;
+          const id = "nav-" + group.links[0];
+          return <div key={id}>
+            <h2><button type="button" aria-controls={id} aria-expanded={shown} className={group === active ? "current" : ""}
+              onClick={() => setExpanded(shown ? null : group.name)}>
+              <group.icon size={18} />{group.name}<ChevronDown size={16} />
+            </button></h2>
+            <div id={id} hidden={!shown}>
+              {group.links.map(key => {
+                const Icon = icons[key];
+                return <a key={key} href={"#" + key} aria-current={key === section ? "page" : undefined} onClick={close}>
+                  <Icon size={16} />{sectionTitle(key)}
+                </a>;
+              })}
+            </div>
           </div>;
         })}
       </nav>

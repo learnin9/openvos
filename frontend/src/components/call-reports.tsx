@@ -1,0 +1,256 @@
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Inbox, Info, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { type Access, type CallRecord, type HistoryPage, type ReportSection, reportTitles, request } from "../lib/access";
+import { failureName, labels, metrics, micros, presets, reportCSV, reportDates, totalRows,
+  type Metric, type ReportGroup, type ReportRow } from "../lib/reports";
+import { CallDetails } from "./calls";
+import { defaultPageSize, PageControls, PageSizeSelect } from "./pagination";
+import { ReportTrend } from "./report-trend";
+import { useDialog } from "./use-dialog";
+
+const groups: Record<ReportSection, ReportGroup[]> = {
+  traffic: ["hour", "day", "month"], customerReport: ["customer"], carrierReport: ["carrier", "trunk"],
+  finance: ["day", "month", "customer", "carrier", "pair"], failures: ["failure"],
+};
+const names = { hour: "小时", day: "日期", month: "月份", customer: "客户账户", carrier: "结算账户",
+  trunk: "运营商中继", pair: "客户 × 结算账户", failure: "失败原因" };
+const columns: Record<ReportSection, Metric[]> = {
+  traffic: ["calls", "answered", "asr", "acd", "minutes", "failed", "ongoing", "review"],
+  customerReport: ["calls", "answered", "asr", "acd", "minutes", "saleSeconds", "sale", "cost", "profit", "margin"],
+  carrierReport: ["calls", "answered", "asr", "acd", "minutes", "costSeconds", "cost", "carrierDebit"],
+  finance: ["calls", "minutes", "saleSeconds", "costSeconds", "sale", "cost", "profit", "margin", "customerDebit", "carrierDebit", "review"],
+  failures: ["calls", "share"],
+};
+const blank = { direction: "", carrierAccount: "", customer: "", trunk: "" };
+type Filters = typeof blank & ReturnType<typeof reportDates>;
+type Props = { section: ReportSection; access: Access };
+
+export function CallReports({ section, access }: Props) {
+  const [filters, setFilters] = useState<Filters>(() => ({ ...blank, ...reportDates("今天") }));
+  return <div className="reports">
+    <ReportPanel key={section} section={section} access={access} filters={filters} apply={setFilters} />
+  </div>;
+}
+
+function ReportPanel({ section, access, filters, apply }: Props & { filters: Filters; apply: (f: Filters) => void }) {
+  const [draft, setDraft] = useState(filters);
+  const [group, setGroup] = useState(groups[section][0]);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ query: string; rows?: ReportRow[]; error?: string }>();
+  const [advanced, setAdvanced] = useState(false);
+  const outbound = section === "carrierReport" || section === "finance";
+  const direction = outbound || filters.carrierAccount ? "outbound" : filters.direction;
+  const query = new URLSearchParams({ ...filters, direction, group }).toString();
+  const { rows, error } = result?.query === query ? result : {};
+  const scope = [direction === "inbound" ? "呼入" : direction === "outbound" ? "呼出" : "全部方向",
+    filters.customer && "客户 " + filters.customer, filters.carrierAccount === "unassigned" ? "未归属结算账户" :
+      filters.carrierAccount && "结算账户 " + (access.carrierAccounts.find(a => a.id === filters.carrierAccount)?.number ?? "#" + filters.carrierAccount),
+    filters.trunk && "中继 " + filters.trunk].filter(Boolean).join(" · ");
+  const today = reportDates("今天").endDate;
+  const dirty = Object.keys(filters).some(k => filters[k as keyof Filters] !== draft[k as keyof Filters]);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(undefined);
+    request(`reports/calls?${query}`, "GET", undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setResult({ query, rows: result.rows }); })
+      .catch(err => { if (!controller.signal.aborted) setResult({ query, error: err.message }); });
+    return () => controller.abort();
+  }, [query, access, revision]);
+
+  function run(next: Filters) {
+    setDraft(next);
+    apply(next);
+    setRevision(v => v + 1);
+    if (section === "traffic" && next.startDate !== next.endDate && filters.startDate === filters.endDate && group === "hour") setGroup("day");
+  }
+  return <>
+    <form className={"records report-filters" + (advanced ? " show-all" : "")} onSubmit={e => { e.preventDefault(); run(draft); }}>
+      <div className="report-dates">
+        <strong>北京时间</strong>
+        {presets.map(preset => {
+          const dates = reportDates(preset);
+          return <button type="button" key={preset}
+            aria-pressed={dates.startDate === draft.startDate && dates.endDate === draft.endDate}
+            onClick={() => run({ ...draft, ...dates })}>{preset}</button>;
+        })}
+        <div><input type="date" required aria-label="开始日期" value={draft.startDate} max={today}
+          onChange={e => setDraft({ ...draft, startDate: e.target.value })} />至
+          <input type="date" required aria-label="结束日期" value={draft.endDate} min={draft.startDate} max={today}
+            onChange={e => setDraft({ ...draft, endDate: e.target.value })} /></div>
+      </div>
+      <div className="report-options">
+        <button type="button" className="row-edit filter-toggle" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)}>
+          {advanced ? "收起筛选" : "筛选条件"}</button>
+        <select aria-label="呼叫方向" disabled={outbound || !!draft.carrierAccount}
+          value={outbound || draft.carrierAccount ? "outbound" : draft.direction}
+          onChange={e => setDraft({ ...draft, direction: e.target.value })}>
+          <option value="">全部方向</option><option value="inbound">呼入</option><option value="outbound">呼出</option>
+        </select>
+        <select aria-label="客户账户" value={draft.customer} onChange={e => setDraft({ ...draft, customer: e.target.value })}>
+          <option value="">全部客户账户</option>
+          {access.accounts.map(a => <option key={a.id} value={a.code}>{a.code} · {a.name}</option>)}
+        </select>
+        <select aria-label="运营商结算账户" value={draft.carrierAccount} onChange={e => setDraft({ ...draft, carrierAccount: e.target.value })}>
+          <option value="">全部结算账户</option><option value="unassigned">未归属结算账户</option>
+          {access.carrierAccounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.number}</option>)}
+        </select>
+        <input type="search" aria-label="运营商中继编码" placeholder="运营商中继编码" maxLength={32} list="report-trunks"
+          value={draft.trunk} onChange={e => setDraft({ ...draft, trunk: e.target.value })} />
+        <datalist id="report-trunks">{access.trunks.filter(t => t.kind === "carrier").map(t => <option key={t.id} value={t.code} />)}</datalist>
+        <button className="button button--primary" type="submit">查询</button>
+        <button type="button" className="row-edit" onClick={() => run({ ...blank, ...reportDates("今天") })}>重置</button>
+      </div>
+    </form>
+    <div className="report-mode">
+      {!dirty && <span className="report-scope">{scope}</span>}
+      {groups[section].length > 1 && <div aria-label="统计维度">{groups[section].map(key =>
+        <button key={key} aria-pressed={key === group} onClick={() => setGroup(key)}>按{names[key]}</button>)}</div>}
+      <details><summary><Info size={15} />统计口径</summary>
+        <p>按北京时间发起日期统计已生成的话单。选路前拒绝、欠费及费率校验失败未生成话单。中继按话单中的编码统计，运营商结算账户按发起时绑定的 ID 归属。</p>
+        <p>应答率 = 已应答数 ÷ 呼叫量，含未结束话单。ACD = 有效通话总时长 ÷ 已结束且时间有效的应答数。失败分析只统计明确失败和取消的呼叫。</p>
+        <p>收支及运营商报表仅含呼出。应收、核算成本和毛利取自已核算话单，实际扣款取自同一批话单的流水，均不含充值。未绑定上家仍可能有成本。毛利率 = 毛利 ÷ 应收，分母为零显示横线。</p>
+        <p>未结束话单及待核对记录可能随迟到事件变化。待核对包括已结束但应答事件缺失、时间异常或呼出核算不完整的记录。报表和 CSV 仅供管理端内部使用。</p>
+      </details>
+    </div>
+    {dirty ? <p role="status" className="records report-hint">筛选条件已变更，请点击查询。</p> :
+      error ? <div role="alert">{error} <button onClick={() => setRevision(v => v + 1)}>重试</button></div> :
+      !rows?.length ? <div role="status" className="records empty"><Inbox size={32} />{rows ? "此范围内暂无符合条件的话单" : "正在汇总话单…"}</div> :
+      <ReportResults key={query} {...{ rows, section, group, access, query, filters, scope }} onTrunks={account => {
+        run({ ...filters, carrierAccount: account });
+        setGroup("trunk");
+      }} />}
+  </>;
+}
+
+type ResultsProps = Props & { rows: ReportRow[]; group: ReportGroup; query: string; scope: string; filters: Filters; onTrunks: (id: string) => void };
+
+function ReportResults({ rows, section, group, access, query, scope, filters, onTrunks }: ResultsProps) {
+  const [sort, setSort] = useState<Metric | "key">(["hour","day","month"].includes(group) ? "key" : "calls");
+  const [desc, setDesc] = useState(sort !== "key");
+  const [page, setPage] = useState(1);
+  const [size, setSize] = useState(defaultPageSize);
+  const [drill, setDrill] = useState<{ title: string; query: string }>();
+  const failures = section === "failures";
+  const fields = columns[section];
+  const total = useMemo(() => totalRows(rows), [rows]);
+  const totals = metrics(total, total.calls);
+  const sorted = useMemo(() => {
+    const customers = new Map(access.accounts.map(a => [a.code, a.name]));
+    const carriers = new Map(access.carrierAccounts.map(a => [a.id, a.name + " · " + a.number]));
+    const carrier = (id: string) => id === "unassigned" ? "未归属结算账户" : carriers.get(id) ?? "结算账户 #" + id;
+    const customer = (code: string) => customers.has(code) ? code + " · " + customers.get(code) : code || "未知客户";
+    function label(row: ReportRow) {
+      switch (group) {
+        case "customer": return customer(row.key);
+        case "carrier": return carrier(row.key);
+        case "pair": return customer(row.key) + "\n" + carrier(row.subKey);
+        case "failure": return row.key + " · " + failureName(row);
+        default: return row.key || "未知中继";
+      }
+    }
+    const compare = new Intl.Collator("zh-CN", { numeric: true }).compare;
+    return rows.map(row => ({ row, label: label(row), data: metrics(row, total.calls) })).sort((a,b) => {
+      const sign = desc ? -1 : 1;
+      if (sort === "key") return sign * compare(a.label, b.label);
+      const [x, y] = [a.data[sort], b.data[sort]];
+      if (x === "—" || y === "—") return Number(x === "—") - Number(y === "—");
+      const diff = micros(x.replace("%", "")) - micros(y.replace("%", ""));
+      return sign * (diff > 0n ? 1 : diff < 0n ? -1 : 0);
+    });
+  }, [access, rows, group, sort, desc, total]);
+  const pages = Math.ceil(rows.length / size);
+  const visible = sorted.slice((page - 1) * size, page * size);
+  function toggleSort(field: typeof sort) {
+    setDesc(field === sort ? !desc : field !== "key");
+    setSort(field);
+    setPage(1);
+  }
+  function exportRows() {
+    const header = ["开始日期", "结束日期", "筛选范围", names[group], ...fields.map(f => labels[f])];
+    const line = (label: string, data: typeof totals) => [filters.startDate, filters.endDate, scope, label.replace("\n", " / "), ...fields.map(f => data[f])];
+    const data = sorted.map(item => line(item.label, item.data));
+    data.push(line("合计", totals));
+    const url = URL.createObjectURL(new Blob([reportCSV(header, data, 4)], { type: "text/csv;charset=utf-8" }));
+    const file = document.createElement("a");
+    file.href = url;
+    file.download = reportTitles[section] + "-" + filters.startDate + "-" + filters.endDate + ".csv";
+    file.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return <>
+    {failures ? <div className="records failure-summary"><strong>失败及取消 {total.calls} 通</strong>
+      <span>共 {rows.length} 类原因，按失败及取消总量计算占比</span></div> :
+      <dl className="records report-kpis">
+        <div><dt>呼叫量</dt><dd>{total.calls.toLocaleString("zh-CN")}</dd><small>已应答 {total.answered}<span>失败及取消 {total.failed}</span></small></div>
+        <div><dt>应答率 ASR</dt><dd>{totals.asr}</dd><small>平均 {totals.acd} 秒<span>共 {totals.minutes} 分钟</span></small></div>
+        <div><dt>客户应收（元）</dt><dd>{totals.sale}</dd><small>核算成本 {totals.cost} 元</small></div>
+        <div><dt>毛利（元）</dt><dd className={totals.profit.startsWith("-") ? "debt" : "credit"}>{totals.profit}</dd>
+          <small>毛利率 {totals.margin}</small></div>
+      </dl>}
+    {!failures && (total.review > 0 || total.ongoing > 0) && <p className="report-warning" role="status">
+      {(["ongoing", "review"] as const).map(status => total[status] > 0 && <button key={status}
+        onClick={() => setDrill({ title: labels[status], query: query + "&status=" + status })}>
+        {labels[status]} {total[status]} 通</button>)}金额仅汇总已核算话单。</p>}
+    {section === "traffic" && <ReportTrend rows={rows} group={group} start={filters.startDate} end={filters.endDate} />}
+    <section className="records report-results">
+      <header><h2>{names[group]}汇总{fields.includes("cost") && <small>金额单位为元</small>}</h2>
+        <select aria-label="报表排序" className="report-mobile-sort" value={sort} onChange={e => toggleSort(e.target.value as typeof sort)}>
+          <option value="key">{names[group]}</option>{fields.map(f => <option key={f} value={f}>{labels[f]}</option>)}
+        </select>
+        <button className="report-mobile-sort" aria-label="切换排序方向" onClick={() => toggleSort(sort)}>{desc ? <ArrowDown size={16}/> : <ArrowUp size={16}/>}</button>
+        <PageSizeSelect size={size} onChange={n => { setSize(n); setPage(1); }} />
+        <button className="row-edit" onClick={exportRows}><Download size={16}/>导出 CSV</button>
+      </header>
+      <div className="report-table" tabIndex={0} role="region" aria-label="报表结果">
+        <table><thead><tr>{(["key", ...fields] as const).map(f =>
+          <th key={f} aria-sort={sort !== f ? undefined : desc ? "descending" : "ascending"}>
+            <button aria-label={f === "key" ? names[group] : labels[f]} onClick={() => toggleSort(f)}>{f === "key" ? names[group] : labels[f].replace("（元）", "")}
+              {sort !== f ? <ArrowUpDown size={12}/> : desc ? <ArrowDown size={12}/> : <ArrowUp size={12}/>}</button>
+          </th>)}<th>操作</th></tr></thead>
+          <tbody>{visible.map(({ row, label, data }) =>
+            <tr key={JSON.stringify([row.key, row.subKey])}>
+              <td data-label={names[group]}><div title={label}>{label.split("\n").map((line,i) => <span key={i}>{line}</span>)}</div></td>
+              {fields.map(f => <td data-label={labels[f]} key={f} className={data[f].startsWith("-") || (f === "review" && row.review) ? "debt" : ""}>
+                {f === "share" && <meter min={0} max={total.calls} value={row.calls} aria-label="失败占比" />}{data[f]}</td>)}
+              <td data-label="操作">{group === "carrier" && section === "carrierReport" &&
+                <button className="row-edit" onClick={() => onTrunks(row.key)}>中继</button>}
+                <button className="row-edit" onClick={() => setDrill({ title: label.replace("\n", " / "), query: query + "&" +
+                  new URLSearchParams({ key: row.key, subKey: row.subKey }) })}>话单</button></td>
+            </tr>)}
+            <tr className="report-total"><td>合计</td>{fields.map(f => <td key={f} data-label={labels[f]}
+              className={totals[f].startsWith("-") ? "debt" : ""}>{totals[f]}</td>)}<td /></tr>
+          </tbody>
+        </table>
+      </div>
+      <PageControls pagination={{ page, pages, total: rows.length }} go={setPage} label="报表分页" />
+    </section>
+    {drill && <ReportRecords {...drill} onClose={() => setDrill(undefined)} />}
+  </>;
+}
+
+function ReportRecords({ title, query, onClose }: { title: string; query: string; onClose: () => void }) {
+  const { dialog, close } = useDialog(onClose);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<HistoryPage<CallRecord>>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(undefined);
+    request(`reports/calls/records?${query}&page=${page}&size=20`, "GET", undefined, controller.signal)
+      .then(result => { if (!controller.signal.aborted) setData(result); })
+      .catch(err => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [page, query]);
+  return <dialog className="records report-dialog" aria-labelledby="report-drill" ref={dialog} onCancel={e => { e.preventDefault(); close(); }}>
+    <header><h2 id="report-drill">{title} · 呼叫记录</h2><button aria-label="关闭" onClick={close}><X size={19} /></button></header>
+    <div className="dialog-body" key={page}>
+      {error ? <p role="alert">{error}</p> : !data ? <p>正在查询话单…</p> : !data.rows.length ? <p>暂无匹配话单，请刷新报表。</p> :
+        data.rows.map(row => <details key={row.id}>
+          <summary>{new Date(row.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}　
+            {row.caller} → {row.called}　{row.account}　{row.sipCode || "—"}</summary>
+          <CallDetails row={row} customer={false} />
+        </details>)}
+    </div>
+    {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="报表明细分页" />}
+  </dialog>;
+}

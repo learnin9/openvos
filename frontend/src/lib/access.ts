@@ -84,8 +84,13 @@ export type Access = {
 };
 export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], mappings: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
-export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings";
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", mappings: "号码变换", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
+export const reportTitles = { traffic: "话务总览", customerReport: "客户报表", carrierReport: "运营商报表", finance: "收支报表", failures: "失败分析" };
+export type ReportSection = keyof typeof reportTitles;
+export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings" | ReportSection;
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", mappings: "号码变换", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", ...reportTitles, callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
+export function isReport(section: Section): section is ReportSection {
+  return Object.hasOwn(reportTitles, section);
+}
 export function sectionTitle(section: Section) {
   return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
 }
@@ -128,6 +133,8 @@ export function request(path: `calls/live?${string}`, method: "GET", body: undef
 export function request(path: "preview?numbers=1", method: "POST", body: object): Promise<Match>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
 export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals }>;
+export function request(path: `reports/calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<{ rows: import("./reports").ReportRow[] }>;
+export function request(path: `reports/calls/records?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord>>;
 export function request(path: "calls/exports", method: "GET", body: undefined, signal: AbortSignal): Promise<CallExport[]>;
 export function request(path: `calls/exports?${string}`, method: "POST", body: object): Promise<CallExport>;
 export function request(path: `recharges?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<Recharge>>;

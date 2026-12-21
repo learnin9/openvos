@@ -102,5 +102,6 @@ python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 4 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id='outbound-phone' AND charge_sale=3000000 AND charge_cost=50000 AND charge_profit=2950000") == 1 ]]
 management.test -test.run '^TestCarrierSettlement$' -test.v -integration
+management.test -test.run '^TestCallStatistics$' -test.v -integration
 echo "业务库启动迁移、首登改密、封禁重启保留、运营商结算与管理联调通过"
 TEST

@@ -4,7 +4,8 @@ import { Button } from "@heroui/react";
 import { Menu, Plus, RefreshCw, Route, ChevronRight, LogOut, Calculator, Link2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Editor, EditItem } from "../components/editor";
-import { Navigation } from "../components/navigation";
+import { Navigation, navigationGroup } from "../components/navigation";
+import { CallReports } from "../components/call-reports";
 import { Summary } from "../components/summary";
 import { Records } from "../components/records";
 import { AuthGate } from "../components/auth-gate";
@@ -15,7 +16,7 @@ import { SystemSettings } from "../components/system-settings";
 import { CallMonitor } from "../components/call-monitor";
 import { SignalConsole } from "../components/signal-console";
 import { AuditLogs } from "../components/audit-logs";
-import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel } from "../lib/access";
+import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel, isReport } from "../lib/access";
 
 type OpenEditor = Exclude<AccessSection, "rates"> | "preview" | EditItem;
 
@@ -163,7 +164,7 @@ function Dashboard({ logout }: { logout: () => void }) {
     try { await request(section + "/" + id, "PATCH", body); await refresh(); }
     catch (err) { setError((err as Error).message); setBusy(false); }
   }
-  const route = section === "inbound" || section === "outbound" || section === "mappings";
+  const report = isReport(section);
   const history = section === "calls" || section === "recharges";
   const operations = section === "settings" || section === "callMonitor" || section === "sngrep" || section === "auditLogs";
   const title = sectionTitle(section);
@@ -174,13 +175,13 @@ function Dashboard({ logout }: { logout: () => void }) {
     <main inert={menu}>
       <div className="bar">
         <button ref={menuButton} className="mobile" aria-label="打开菜单" aria-controls="navigation" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} /></button>
-        <span>{operations ? "系统运维" : route ? "路由管理" : section === "rates" || section === "carrierAccounts" || history ? "计费管理" : "接入管理"}</span><ChevronRight size={15} /><b>{title}</b>
-        <small aria-live="polite">{!operations && (busy ? "正在加载…" : time && "更新于 " + time)}</small>
+        <span>{navigationGroup(section).name}</span><ChevronRight size={15} /><b>{title}</b>
+        <small aria-live="polite">{!operations && (busy ? "正在加载…" : !report && time && "更新于 " + time)}</small>
         {!operations && <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>}
         <button aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17} /></button>
       </div>
       <div className="workspace">
-        <header><div><h1>{title}</h1>{descriptions[section] && <p>{descriptions[section]}</p>}</div>
+        <header><div><h1>{title}</h1>{!report && descriptions[section] && <p>{descriptions[section]}</p>}</div>
           <div className="actions">
             {section === "outbound" && <Button variant="tertiary" isDisabled={!time || busy} onPress={() => setEditor("preview")}><Route size={17} />匹配预览</Button>}
             {section === "rates" ? <>
@@ -192,7 +193,7 @@ function Dashboard({ logout }: { logout: () => void }) {
               <Button variant="tertiary" isDisabled={disabled || !data.carrierAccounts.length} onPress={() => setRecharge({ id: "", carrier: true })}><Plus size={18} />运营商充值</Button>
               <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRecharge({ id: "", carrier: false })}><Plus size={18} />客户充值</Button>
             </> :
-              !history && !operations &&
+              !history && !operations && !report &&
               <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
           </div>
         </header>
@@ -209,8 +210,9 @@ function Dashboard({ logout }: { logout: () => void }) {
             </div>
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
-        </section> : !history && !operations && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
-        {section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
+        </section> : !history && !operations && !report && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
+        {report ? loaded && <CallReports section={section} access={data} /> :
+         section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
          section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
           recharge={id => setRecharge({ id, carrier: section === "carrierAccounts" })}
