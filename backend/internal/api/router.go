@@ -130,6 +130,8 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.Use(s.requireSession(false), s.auditRequest)
 	g.GET("/access", s.snapshot)
 	g.GET("/system/logs", s.listAudit)
+	g.GET("/system/log-settings", s.logSettings)
+	g.PUT("/system/log-settings", s.saveLogSettings)
 	g.GET("/system/sngrep", s.terminal.status)
 	g.PUT("/system/sngrep", s.terminal.toggle)
 	g.GET("/system/sngrep/:kind/:id", s.signalStream)

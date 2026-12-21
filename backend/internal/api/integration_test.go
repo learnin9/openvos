@@ -169,6 +169,7 @@ func TestManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkAuditLogs(t, func(path string) *http.Response { return call(path, nil, cookie, http.StatusOK) })
+	t.Run("系统日志保留", func(t *testing.T) { checkAuditRetention(t, db, h, cookie) })
 	call("dashboard", nil, cookie, http.StatusOK)
 	call("dashboard/alerts", nil, cookie, http.StatusOK)
 	// 单独验证封禁边界。复用临时库中的测试账号，不对外部节点发起请求。

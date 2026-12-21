@@ -42,7 +42,7 @@ func Ensure(db *gorm.DB) error {
 		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
 			return fmt.Errorf("认证表迁移失败，%w", err)
 		}
-		if err := conn.AutoMigrate(&audit.Entry{}); err != nil {
+		if err := audit.Register(conn); err != nil {
 			return fmt.Errorf("操作日志表迁移失败，%w", err)
 		}
 		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &billing.CarrierAccount{}, &telephony.CallRecord{}, &billing.Recharge{}, &billing.CallDebit{}, &billing.CarrierDebit{}); err != nil {

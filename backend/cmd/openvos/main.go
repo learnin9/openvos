@@ -14,6 +14,7 @@ import (
 	"go.uber.org/zap"
 
 	"openvos/internal/api"
+	"openvos/internal/audit"
 	"openvos/internal/config"
 	"openvos/internal/report"
 	"openvos/internal/schema"
@@ -79,11 +80,17 @@ func run(path string, reset bool) error {
 		defer close(archiveDone)
 		telephony.RunCallArchive(ctx, db, log)
 	}()
+	retentionDone := make(chan struct{})
+	go func() {
+		defer close(retentionDone)
+		audit.RunRetention(ctx, db, log)
+	}()
 	defer func() {
 		stop()
 		closeHandler()
 		<-archiveDone
 		<-reportDone
+		<-retentionDone
 	}()
 	srv := &http.Server{
 		Addr:              cfg.AdminAddress(),

@@ -5,7 +5,7 @@ import "time"
 // Entry 记录管理端操作。状态为零表示已登记请求，但结果尚未写入。
 type Entry struct {
 	ID          uint64     `json:"id,string"`
-	CreatedAt   time.Time  `json:"createdAt" gorm:"not null"`
+	CreatedAt   time.Time  `json:"createdAt" gorm:"not null;index"`
 	FinishedAt  *time.Time `json:"finishedAt,omitempty"`
 	Operator    string     `json:"operator" gorm:"size:64;not null"`
 	IP          string     `json:"ip" gorm:"size:45;not null;index"`

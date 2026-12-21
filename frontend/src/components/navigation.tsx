@@ -36,7 +36,8 @@ export function Navigation({ section, open, close }: { section: Section; open: b
       }}>
       <div className="brand">
         <img className="brand-mark" src="/openvos-badge.svg" alt="" width="44" height="44" />
-        <div className="brand-name">OpenVOS
+        <div className="brand-name">
+          <span className="brand-wordmark">OpenVOS</span>
           <small className="brand-version" title={release.version}>{release.version}</small>
         </div>
         <button ref={dismiss} aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>

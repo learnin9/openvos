@@ -137,6 +137,7 @@ export function request(path: ServiceConfigPath): Promise<ServiceConfig>;
 export function request(path: `${ServiceConfigPath}/test`, method: "POST", body: ServiceConfig): Promise<{ token: string }>;
 export function request(path: `${ServiceConfigPath}/restart`, method: "POST", body: { token: string }): Promise<ServiceConfig>;
 export function request(path: "system/notifications"): Promise<NotificationSettings>;
+export function request(path: "system/log-settings"): Promise<{ retentionDays: number }>;
 export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;
 export function request(path: "preview?numbers=1", method: "POST", body: object): Promise<Match>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;

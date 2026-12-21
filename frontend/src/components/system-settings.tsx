@@ -100,6 +100,34 @@ function AdminPassword() {
   </section>;
 }
 
+function LogSettings() {
+  const [retentionDays, setRetentionDays] = useState<number>();
+  const load = useSubmit();
+  const save = useSubmit();
+  function refresh() {
+    void load.run(async () => setRetentionDays((await request("system/log-settings")).retentionDays), "");
+  }
+  useEffect(refresh, []);
+  return <section className="records settings-card">
+    <h2>系统日志保留</h2>
+    <p>按北京时间计算，保留天数包含今天。缩短保留期限后，过期日志会在后台永久清理。</p>
+    {retentionDays === undefined
+      ? <>{load.error
+        ? <div role="alert">{load.error} <button className="row-edit" onClick={refresh}>重新加载</button></div>
+        : <p role="status">正在加载系统参数…</p>}</>
+      : <form onSubmit={event => {
+        event.preventDefault();
+        const days = Number(new FormData(event.currentTarget).get("retentionDays"));
+        void save.run(() => request("system/log-settings", "PUT", { retentionDays: days }), "系统日志保留天数已保存");
+      }}>
+        <label>保留天数<input name="retentionDays" type="number" min={1} max={3650} step={1}
+          defaultValue={retentionDays} required /></label>
+        <Feedback {...save} />
+        <div className="actions"><Button type="submit" isDisabled={save.busy}>保存</Button></div>
+      </form>}
+  </section>;
+}
+
 function SMTPPanel({ settings, refresh }: { settings: NotificationSettings["smtp"]; refresh: () => Promise<void> }) {
   const save = useSubmit();
   const test = useSubmit();
@@ -204,6 +232,7 @@ export function SystemSettings() {
         <Tabs.Tab id="opensips-config">OpenSIPS 配置<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="rtpengine-config">RTPengine 配置<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="password">管理员密码<Tabs.Indicator /></Tabs.Tab>
+        <Tabs.Tab id="parameters">系统参数<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="smtp">SMTP 邮件<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="wecom">企业微信<Tabs.Indicator /></Tabs.Tab>
         <Tabs.Tab id="sms">短信通道<Tabs.Indicator /></Tabs.Tab>
@@ -214,6 +243,7 @@ export function SystemSettings() {
     <Tabs.Panel id="opensips-config" shouldForceMount>{configVisited.includes("opensips-config") && <ServiceConfigPanel service="opensips" />}</Tabs.Panel>
     <Tabs.Panel id="rtpengine-config" shouldForceMount>{configVisited.includes("rtpengine-config") && <ServiceConfigPanel service="rtpengine" />}</Tabs.Panel>
     <Tabs.Panel id="password"><AdminPassword /></Tabs.Panel>
+    <Tabs.Panel id="parameters"><LogSettings /></Tabs.Panel>
     <Tabs.Panel id="smtp" shouldForceMount>{settings ? <SMTPPanel settings={settings.smtp} refresh={refresh} /> : unavailable}</Tabs.Panel>
     <Tabs.Panel id="wecom" shouldForceMount>{settings ? <WeComPanel settings={settings.wecom} refresh={refresh} /> : unavailable}</Tabs.Panel>
     <Tabs.Panel id="sms"><section className="records settings-card"><h2>短信通道</h2><p>待接入</p></section></Tabs.Panel>

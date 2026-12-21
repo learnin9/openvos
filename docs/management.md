@@ -209,13 +209,15 @@ Reason: SIP;cause=480;text="over limit"
 
 ## 系统设置和呼叫监控
 
-在「系统运维 → 系统日志」可按模块、操作类型、结果和来源 IP 查询。日志显示北京时间、操作人、来源 IP、操作对象、结果和可审计的操作详情。客户充值显示账户编码和当前名称，运营商充值保留入账时的结算账号和名称，悬停可查看充值流水的内部 ID。开户、话机、中继、呼入呼出路由、费率、结算账户、充值以及通知配置的管理端写入都会记日志。充值流水查询也会记录，人工充值的重复提交会标明未重复入账。管理端登录记录含 IP、已解析的登录账号和结果。未进入认证处理的限流请求写入运行日志。来源 IP 沿用管理端的可信代理配置。
+「系统运维 → 系统日志」默认查询北京时间当天。选择「历史查询」可指定开始和结束日期，包含两端日期，支持跨月，并可与模块、操作类型、结果和来源 IP 筛选叠加。日志显示北京时间、操作人、来源 IP、操作对象、结果和可审计的操作详情。客户充值显示账户编码和当前名称，运营商充值保留入账时的结算账号和名称，悬停可查看充值流水的内部 ID。开户、话机、中继、呼入呼出路由、费率、结算账户、充值以及通知配置的管理端写入都会记日志。充值流水查询也会记录，人工充值的重复提交会标明未重复入账。管理端登录记录含 IP、已解析的登录账号和结果。未进入认证处理的限流请求写入运行日志。来源 IP 沿用管理端的可信代理配置。
 
-选择「呼叫报表 → 定时任务」可查看后台汇总。每个有任务的批次占一行，执行时显示开始时间和「运行中」，结束时补齐结束时间、耗时、处理时段、完成数量和结果。时间均为北京时间。定时任务首页每 5 秒刷新。空闲检查只更新进度。异常退出留下的运行记录会在下次取得任务锁时标为「已中断」，结束时间未知。失败批次保留未完成的任务供后续重试。管理员提交重建申请的时间、来源和日期可按「申请重建」单独查看。
+选择「呼叫报表 → 定时任务」可查看后台汇总。每个有任务的批次占一行，执行时显示开始时间和「运行中」，结束时补齐结束时间、耗时、处理时段、完成数量和结果。时间均为北京时间。当天的定时任务首页每 5 秒刷新。空闲检查只更新进度。异常退出留下的运行记录会在下次取得任务锁时标为「已中断」，结束时间未知。失败批次保留未完成的任务供后续重试。管理员提交重建申请的时间、来源和日期可按「申请重建」单独查看。
 
 程序启动时在 `openvos` 业务库自动创建 `operation_logs`。系统在执行相关操作前登记日志，操作返回后更新结果。登记失败时管理端返回 503，登记后结果写入失败时页面保留「结果待确认」，运行日志记录对应条目及状态。日志记录操作元数据，密码、验证码、会话凭据、请求正文和通知密钥不写入日志。
 
-「系统设置」提供服务状态、信令跟踪、OpenSIPS 配置、RTPengine 配置、管理员密码、SMTP 邮件、企业微信和短信通道。切换标签会保留服务配置草稿及 SMTP 和企业微信尚未提交的表单内容。
+「系统设置 → 系统参数」可设置系统日志保留天数，默认 90 天，可选 1 至 3650 天，包含北京时间当天。保存后查询立即应用新期限。管理端启动后及之后每小时从 `operation_logs` 分批永久删除过期记录。缩短期限前请确认需要保留的历史记录已备份。
+
+「系统设置」还提供服务状态、信令跟踪、OpenSIPS 配置、RTPengine 配置、管理员密码、SMTP 邮件、企业微信和短信通道。切换标签会保留服务配置草稿及 SMTP 和企业微信尚未提交的表单内容。
 
 「呼叫监控」每 3 秒读取 OpenSIPS 的对话和并发计数，显示主被叫号码、方向、状态、发起时间和接通时长。MI 返回不完整的对话列表时会缩小每次读取的批量。短暂读取失败时页面保留上次数据并标明延迟。部署时按[通话并发控制](./debian13.md#通话并发控制)同步配置并重启 OpenSIPS。管理端需能访问默认的 `/run/opensips/openvos-mi.sock`，可通过管理员身份或 `opensips` 组获得权限。自定义地址可在 `[monitor]` 设置，RTPengine NG 地址须为回环地址。
 
@@ -265,7 +267,7 @@ Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enab
 
 ## 构建与启动
 
-构建使用 Go 1.25+、Node.js 22.13+ 和 pnpm 12.30.1。Windows 可以运行 `install.bat` 进行[一键构建](../README.md#管理端单二进制发布)。启动前按[初始化指南](./database.md)准备本机 MariaDB。Go 使用配置文件指定的账号执行[业务库自动升级](./database.md#业务库自动升级)。在 Debian 13 的仓库根目录运行以下命令。
+构建使用 [backend/go.mod](../backend/go.mod) 指定的 Go 版本或更高版本、Node.js 22.13+ 和 pnpm 12.30.1。Windows 可以运行 `install.bat` 进行[一键构建](../README.md#管理端单二进制发布)。启动前按[初始化指南](./database.md)准备本机 MariaDB。Go 使用配置文件指定的账号执行[业务库自动升级](./database.md#业务库自动升级)。在 Debian 13 的仓库根目录运行以下命令。
 
 ```sh
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
@@ -372,7 +374,8 @@ proxy_ip_header = "X-Forwarded-For"
 | `GET /api/system/status`、`GET /api/calls/live` | 查询服务状态和实时对话。后者支持 `page` 和 `size`，旧 `offset` 参数仍可独立使用 |
 | `GET /api/system/sngrep`、`PUT /api/system/sngrep` | 查询启用、可用和占用状态，或提交布尔字段 `enabled` 更新运行期开关 |
 | `GET /api/system/sngrep/{kind}/{id}` | 同源 WebSocket，使用 `openvos.sngrep.v1` 子协议。`kind` 为 `carrier`、`customer` 或 `extension`，`id` 为已存在的对象编号 |
-| `GET /api/system/logs` | 查询操作日志，支持 `resource`、`action`、`result`、`ip` 筛选和 `page`、`size` 分页，旧 `before` 游标仍可单独使用。`resource=reports&action=schedule` 查询汇总批次，`createdAt` 为开始时间，`finishedAt` 为已知的结束时间 |
+| `GET /api/system/logs` | 默认查询北京时间当天。历史查询同时传入 `startDate` 和 `endDate`（`YYYY-MM-DD`，包含首尾两天）。支持 `resource`、`action`、`result`、`ip` 筛选和 `page`、`size` 分页，旧 `before` 游标仍可单独使用。`resource=reports&action=schedule` 查询汇总批次，`createdAt` 为开始时间，`finishedAt` 为已知的结束时间 |
+| `GET/PUT /api/system/log-settings` | 读取或保存系统日志保留天数，字段 `retentionDays` 为 1 至 3650 的整数 |
 | `GET /api/system/notifications`、`PUT /api/system/smtp`、`POST /api/system/smtp/test`、`PUT /api/system/wecom` | 查询通知状态、保存 SMTP 或企业微信机器人配置，或使用已保存的 SMTP 发测试邮件 |
 | `PUT /api/accounts/{id}/credit-limit`、`PUT /api/carrierAccounts/{id}/credit-limit` | 分别更新客户或运营商欠费额度，`creditLimit` 传入以元为单位的十进制字符串 |
 | `PUT /api/rateGroups/{id}`、`PUT /api/rates/{id}` | 修改费率组或费率。金额通过十进制字符串传递，数据库使用整数微元 |

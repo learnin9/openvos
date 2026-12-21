@@ -101,32 +101,23 @@ function Find-ToolVersion {
     return $null
 }
 
-function Convert-ToWslPath {
-    param([string]$WindowsPath)
-    $normalized = $WindowsPath -replace '\\', '/'
-    if ($normalized -match '^([A-Za-z]):(.*)$') {
-        return "/mnt/$($Matches[1].ToLowerInvariant())$($Matches[2])"
-    }
-    return $normalized
-}
-
 function Invoke-GoTests {
     $wsl = (Get-Command "wsl.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if ($wsl) {
-        $backendWsl = Convert-ToWslPath $backend
         Write-Host "Running Go tests in WSL (native Linux, matching the production target)."
-        # wsl.exe writes a localhost-forwarding notice to stderr; under Windows PowerShell 5.1
-        # with ErrorActionPreference=Stop, redirecting stderr turns that notice into a terminating
-        # NativeCommandError. Lower the preference for this call so we can judge by exit code.
-        $savedEap = $ErrorActionPreference
+        # Stream both WSL notices and Go diagnostics directly in UTF-8.
+        $savedEncoding = [Console]::OutputEncoding
+        $savedWslUtf8 = $env:WSL_UTF8
         try {
-            $ErrorActionPreference = "Continue"
-            $output = & $wsl bash -lc "cd '$backendWsl' && export GOTOOLCHAIN=local && export GOPROXY='$env:GOPROXY' && go test ./..." 2>&1
+            $env:WSL_UTF8 = "1"
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            & $wsl --cd $backend --exec env "GOTOOLCHAIN=$env:GOTOOLCHAIN" "GOPROXY=$env:GOPROXY" `
+                bash -lec "go version`ngo test ./..."
             $code = $LASTEXITCODE
         } finally {
-            $ErrorActionPreference = $savedEap
+            [Console]::OutputEncoding = $savedEncoding
+            $env:WSL_UTF8 = $savedWslUtf8
         }
-        $output | ForEach-Object { Write-Host $_ }
         if ($code -ne 0) {
             throw "Go tests failed under WSL (exit code $code)."
         }
@@ -149,22 +140,24 @@ function Invoke-GoTests {
 }
 
 try {
-    $env:GOTOOLCHAIN = "local"
+    # Let Go select the required toolchain from backend/go.mod on both hosts.
+    $env:GOTOOLCHAIN = "auto"
     if (!$env:GOPROXY) { $env:GOPROXY = "https://goproxy.cn,https://proxy.golang.org,direct" }
     $env:npm_config_registry = $registry
 
     Write-Host "[1/7] Checking Go, Node.js, pnpm and UPX"
     $go = (Get-Command "go.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $goVersion = Find-ToolVersion $go "version" "\bgo(\d+\.\d+(?:\.\d+)?)\s"
-    if (!$goVersion -or $goVersion -lt [version]"1.25") {
+    # Go 1.21 introduced automatic toolchain selection.
+    if (!$goVersion -or $goVersion -lt [version]"1.21") {
         $go = Install-PortableTool `
-            @("https://mirrors.aliyun.com/golang/go1.25.1.windows-amd64.zip",
-              "https://golang.google.cn/dl/go1.25.1.windows-amd64.zip") `
-            "4a974de310e7ee1d523d2fcedb114ba5fa75408c98eb3652023e55ccf3fa7cab" `
-            "go1.25.1" "go" "bin/go.exe"
+            @("https://mirrors.aliyun.com/golang/go1.26.10.windows-amd64.zip",
+              "https://golang.google.cn/dl/go1.26.10.windows-amd64.zip") `
+            "7ecd2d7260e82c59bcbd7f1077a07cee2dea607295b858df67195a1e4e09629b" `
+            "go1.26.10" "go" "bin/go.exe"
         $env:GOROOT = Split-Path -Parent (Split-Path -Parent $go)
     }
-    Invoke-Checked $go @("version")
+    Invoke-Checked $go @("-C", $backend, "version")
 
     $node = (Get-Command "node.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     $nodeVersion = Find-ToolVersion $node "--version" "^v(\d+\.\d+\.\d+)$"

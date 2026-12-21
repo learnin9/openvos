@@ -1,6 +1,7 @@
 import { Inbox } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AuditEntry, HistoryPage, request } from "../lib/access";
+import { reportDates } from "../lib/reports";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 import { RecordScroll } from "./record-scroll";
 
@@ -32,6 +33,7 @@ function TaskTime({ row }: { row: AuditEntry }) {
 
 export function AuditLogs({ tasks }: { tasks: boolean }) {
   const [query, setQuery] = useState(() => new URLSearchParams(tasks ? "resource=reports&action=schedule" : ""));
+  const [historical, setHistorical] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [data, setData] = useState<HistoryPage<AuditEntry>>();
@@ -47,7 +49,7 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
     setData(undefined);
     setError("");
     let timer: number;
-    const watch = page === 1 && query.get("action") === "schedule";
+    const watch = page === 1 && !query.has("endDate") && query.get("action") === "schedule";
     async function load(initial = false) {
       let refresh = watch;
       try {
@@ -67,6 +69,7 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [query, page, pageSize]);
 
+  const today = historical ? reportDates("今天").endDate : "";
   return <section className="records record-list audit-logs">
     <form className="tools audit-filters" aria-label="日志筛选" onSubmit={event => {
       event.preventDefault();
@@ -78,6 +81,11 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
       setQuery(search);
       setPage(1);
     }}>
+      <select aria-label="日志日期范围（北京时间）" value={historical ? "history" : "today"}
+        onChange={event => setHistorical(event.target.value === "history")}>
+        <option value="today">今天</option>
+        <option value="history">历史查询</option>
+      </select>
       <select name="resource" aria-label="模块" defaultValue={query.get("resource") ?? ""}>
         <option value="">全部模块</option>
         {Object.entries(resources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -91,6 +99,10 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
         <option value="failure">失败</option><option value="pending">运行中 / 结果待确认</option>
       </select>
       <input type="search" name="ip" aria-label="来源 IP" placeholder="来源 IP" spellCheck={false} />
+      {historical && <div className="audit-dates">
+        <label>开始日期<input type="date" name="startDate" defaultValue={query.get("startDate") ?? today} max={today} required /></label>
+        <label>结束日期<input type="date" name="endDate" defaultValue={query.get("endDate") ?? today} max={today} required /></label>
+      </div>}
       <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
       <button type="submit" className="button button--primary">查询</button>
     </form>

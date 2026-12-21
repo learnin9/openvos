@@ -35,6 +35,7 @@ aside { width: 220px; position: fixed; inset: 0 auto 0 0; display: flex; flex-di
 .brand { padding: 26px 10px; font: bold 23px "Segoe UI", sans-serif; color: white; gap: 11px; letter-spacing: -.7px; }
 aside .brand { align-items: flex-start; padding: 18px 10px 0; }
 .brand-name { min-width: 0; padding-top: 8px; line-height: 26px; }
+.brand-wordmark { display: inline-block; transform: skewX(-12deg); }
 .brand-version {
   display: block; width: fit-content; max-width: 100%; margin-top: 4px; padding: 1px 7px;
   border-radius: 5px; background: #193b4a; color: #83ead9; font: 600 12px/16px "Segoe UI", sans-serif;
@@ -231,6 +232,9 @@ header p { margin-top: 4px; color: var(--muted); }
 .audit-filters { flex-wrap: wrap; }
 .audit-filters select { width: auto; max-width: 100%; }
 .audit-filters input[type=search] { width: min(100%, 220px); }
+.audit-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.audit-dates label { display: grid; gap: 3px; color: var(--muted); font-size: 13px; }
+.audit-dates input { min-width: 0; width: 100%; height: 42px; padding-inline: 8px; border: 1px solid #8395a5; border-radius: 8px; color: var(--ink); }
 .audit-logs :is([data-result="success"], option[value="success"], select:has(option[value="success"]:checked)) { color: #15803d; }
 .audit-logs :is([data-result="failure"], option[value="failure"], select:has(option[value="failure"]:checked)) { color: #c62828; }
 .audit-logs :is([data-result="pending"], option[value="pending"], select:has(option[value="pending"]:checked)) { color: #1d4ed8; }
@@ -393,6 +397,7 @@ tbody tr:hover { background: #f6fbfa; }
 @media (max-width: 420px) {
   .call-time-fields { grid-template-columns: minmax(0, 1fr); gap: 13px; }
   .audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .audit-dates { grid-column: 1 / -1; }
   .audit-filters .button { width: 100%; }
   .bar span, .bar > svg { display: none; }
   .stats > div { flex-wrap: wrap; }

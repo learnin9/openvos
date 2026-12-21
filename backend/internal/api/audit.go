@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"openvos/internal/account"
 	"openvos/internal/audit"
 	"openvos/internal/auth"
+	"openvos/internal/validation"
 )
 
 const auditKey = "operationAudit"
@@ -88,6 +90,8 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "test", "试发 SMTP 邮件"
 	case "/api/system/wecom":
 		entry.Detail = "保存企业微信配置"
+	case "/api/system/log-settings":
+		entry.Detail = "调整系统日志保留天数"
 	case "/api/system/sngrep":
 		entry.Detail = "调整实时信令跟踪开关"
 	case "/api/system/sngrep/:kind/:id":
@@ -145,7 +149,8 @@ func (s server) auditResult(c *gin.Context) {
 }
 
 func (s server) listAudit(c *gin.Context) {
-	query := s.db.WithContext(c.Request.Context()).Model(&audit.Entry{})
+	db := s.db.WithContext(c.Request.Context())
+	query := db.Model(&audit.Entry{})
 	if resource := c.Query("resource"); resource != "" {
 		query = query.Where("resource = ?", resource)
 	}
@@ -172,15 +177,71 @@ func (s server) listAudit(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "日志结果参数错误"})
 		return
 	}
+	today := audit.Day(time.Now())
+	from, through, err := auditDates(c.Query("startDate"), c.Query("endDate"), today)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	if from.Before(today) {
+		settings, err := audit.ReadSettings(db)
+		if err != nil {
+			s.failure(c, err)
+			return
+		}
+		cutoff := settings.Cutoff(today)
+		if from.Before(cutoff) {
+			from = cutoff
+		}
+	}
+	query = query.Where("created_at >= ? AND created_at < ?", from.UTC(), through.AddDate(0, 0, 1).UTC())
 	page, err := historyRows[audit.Entry](query, c)
 	if err == nil {
-		err = resolveAuditAccounts(s.db.WithContext(c.Request.Context()), page.Rows)
+		err = resolveAuditAccounts(db, page.Rows)
 	}
 	if err != nil {
 		s.failure(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, page)
+}
+
+func auditDates(start, end string, today time.Time) (time.Time, time.Time, error) {
+	if start == "" && end == "" {
+		return today, today, nil
+	}
+	from, startErr := time.ParseInLocation(time.DateOnly, start, audit.TimeZone)
+	through, endErr := time.ParseInLocation(time.DateOnly, end, audit.TimeZone)
+	if startErr != nil || endErr != nil || from.UTC().Year() < 1000 || through.Before(from) || through.After(today) {
+		return time.Time{}, time.Time{}, validation.Error("请选择有效的开始与结束日期，结束日期最晚为北京时间今天")
+	}
+	return from, through, nil
+}
+
+func (s server) logSettings(c *gin.Context) {
+	settings, err := audit.ReadSettings(s.db.WithContext(c.Request.Context()))
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, settings)
+}
+
+func (s server) saveLogSettings(c *gin.Context) {
+	var input struct {
+		RetentionDays int `json:"retentionDays"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	if err := audit.SaveRetention(s.db.WithContext(c.Request.Context()), input.RetentionDays); err != nil {
+		s.failure(c, err)
+		return
+	}
+	if entry := auditEntry(c); entry != nil {
+		entry.Detail = fmt.Sprintf("系统日志保留天数设为 %d 天", input.RetentionDays)
+	}
+	c.Status(http.StatusNoContent)
 }
 
 // 旧日志把查询条件中的账户写在详情开头，展示时仍能解析出账户。

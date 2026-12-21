@@ -110,7 +110,9 @@ OpenVOS3000/
 
 在 Windows x64 的仓库根目录执行 `install.bat`，产物为 Debian 13 amd64 的 `backend/openvos`。执行 `install.bat windows` 可生成本机开发用的 `backend/openvos.exe`。两种产物均使用 UPX 压缩并通过 `upx -t` 校验。
 
-脚本检查 Go 1.25+、Node.js 22.13+ 和前端锁定的 pnpm 12.30.1。缺失或版本不符合时，使用 Windows 的 `curl.exe` 和 `tar.exe` 下载并校验安装包，解压到 `.local/toolchains/`。Go 优先使用阿里云镜像，失败时切换到 Go 中文下载站。Node.js、pnpm 及前端依赖使用 npmmirror，Go 模块默认优先使用 goproxy.cn。后续构建可复用工具，工具路径只在本次构建进程生效。
+Go 最低版本由 [backend/go.mod](./backend/go.mod) 指定，当前为 1.26.10。脚本在 Windows 构建和 WSL 测试时启用 `GOTOOLCHAIN=auto`。本机 Go 1.21 及以上可自动下载并缓存所需的工具链。使用 WSL 测试时，发行版内也需安装支持自动切换的 Go。
+
+脚本还检查 Node.js 22.13+ 和前端锁定的 pnpm 12.30.1。Windows 缺少可用工具时，使用 `curl.exe` 和 `tar.exe` 下载并校验安装包，解压到 `.local/toolchains/`。Go 安装包优先使用阿里云镜像，失败时切换到 Go 中文下载站。Node.js、pnpm 及前端依赖使用 npmmirror，Go 模块默认优先使用 goproxy.cn。后续构建可复用工具，工具路径只在本次构建进程生效。
 
 构建时优先使用 PATH 中的 UPX 5.2.0 或更新版本。需要补齐时，脚本会从 UPX 官方发布下载 Windows 压缩包，通过 SHA-256 校验后放入项目的工具目录。
 
