@@ -1,20 +1,22 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, Download, Inbox, Info, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { type Access, type CallRecord, type HistoryPage, type ReportSection, reportTitles, request } from "../lib/access";
+import { type Access, type CallRecord, type HistoryPage, type ReportSection, type ReportStatus, reportTitles, request } from "../lib/access";
 import { failureName, labels, metrics, micros, presets, reportCSV, reportDates, totalRows,
   type Metric, type ReportGroup, type ReportRow } from "../lib/reports";
 import { CallDetails } from "./calls";
 import { defaultPageSize, PageControls, PageSizeSelect } from "./pagination";
 import { ReportTrend } from "./report-trend";
+import { ReportFreshness, ReportManagement, reportTime, reportWarning } from "./report-management";
 import { useDialog } from "./use-dialog";
 
-const groups: Record<ReportSection, ReportGroup[]> = {
+type View = Exclude<ReportSection, "reportManagement">;
+const groups: Record<View, ReportGroup[]> = {
   traffic: ["hour", "day", "month"], customerReport: ["customer"], carrierReport: ["carrier", "trunk"],
   finance: ["day", "month", "customer", "carrier", "pair"], failures: ["failure"],
 };
 const names = { hour: "小时", day: "日期", month: "月份", customer: "客户账户", carrier: "结算账户",
   trunk: "运营商中继", pair: "客户 × 结算账户", failure: "失败原因" };
-const columns: Record<ReportSection, Metric[]> = {
+const columns: Record<View, Metric[]> = {
   traffic: ["calls", "answered", "asr", "acd", "minutes", "failed", "ongoing", "review"],
   customerReport: ["calls", "answered", "asr", "acd", "minutes", "saleSeconds", "sale", "cost", "profit", "margin"],
   carrierReport: ["calls", "answered", "asr", "acd", "minutes", "costSeconds", "cost", "carrierDebit"],
@@ -23,10 +25,11 @@ const columns: Record<ReportSection, Metric[]> = {
 };
 const blank = { direction: "", carrierAccount: "", customer: "", trunk: "" };
 type Filters = typeof blank & ReturnType<typeof reportDates>;
-type Props = { section: ReportSection; access: Access };
+type Props = { section: View; access: Access };
 
-export function CallReports({ section, access }: Props) {
+export function CallReports({ section, access }: { section: ReportSection; access: Access }) {
   const [filters, setFilters] = useState<Filters>(() => ({ ...blank, ...reportDates("今天") }));
+  if (section === "reportManagement") return <ReportManagement access={access} />;
   return <div className="reports">
     <ReportPanel key={section} section={section} access={access} filters={filters} apply={setFilters} />
   </div>;
@@ -36,12 +39,13 @@ function ReportPanel({ section, access, filters, apply }: Props & { filters: Fil
   const [draft, setDraft] = useState(filters);
   const [group, setGroup] = useState(groups[section][0]);
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ query: string; rows?: ReportRow[]; error?: string }>();
+  const [result, setResult] = useState<{ query: string; rows?: ReportRow[]; status?: ReportStatus; error?: string }>();
   const [advanced, setAdvanced] = useState(false);
   const outbound = section === "carrierReport" || section === "finance";
   const direction = outbound || filters.carrierAccount ? "outbound" : filters.direction;
   const query = new URLSearchParams({ ...filters, direction, group }).toString();
-  const { rows, error } = result?.query === query ? result : {};
+  const { rows, status, error } = result?.query === query ? result : {};
+  const warning = status && reportWarning(status);
   const scope = [direction === "inbound" ? "呼入" : direction === "outbound" ? "呼出" : "全部方向",
     filters.customer && "客户 " + filters.customer, filters.carrierAccount === "unassigned" ? "未归属结算账户" :
       filters.carrierAccount && "结算账户 " + (access.carrierAccounts.find(a => a.id === filters.carrierAccount)?.number ?? "#" + filters.carrierAccount),
@@ -52,7 +56,7 @@ function ReportPanel({ section, access, filters, apply }: Props & { filters: Fil
     const controller = new AbortController();
     setResult(undefined);
     request(`reports/calls?${query}`, "GET", undefined, controller.signal)
-      .then(result => { if (!controller.signal.aborted) setResult({ query, rows: result.rows }); })
+      .then(result => { if (!controller.signal.aborted) setResult({ query, ...result }); })
       .catch(err => { if (!controller.signal.aborted) setResult({ query, error: err.message }); });
     return () => controller.abort();
   }, [query, access, revision]);
@@ -109,22 +113,24 @@ function ReportPanel({ section, access, filters, apply }: Props & { filters: Fil
         <p>按北京时间发起日期统计已生成的话单。选路前拒绝、欠费及费率校验失败未生成话单。中继按话单中的编码统计，运营商结算账户按发起时绑定的 ID 归属。</p>
         <p>应答率 = 已应答数 ÷ 呼叫量，含未结束话单。ACD = 有效通话总时长 ÷ 已结束且时间有效的应答数。失败分析只统计明确失败和取消的呼叫。</p>
         <p>收支及运营商报表仅含呼出。应收、核算成本和毛利取自已核算话单，实际扣款取自同一批话单的流水，均不含充值。未绑定上家仍可能有成本。毛利率 = 毛利 ÷ 应收，分母为零显示横线。</p>
-        <p>未结束话单及待核对记录可能随迟到事件变化。待核对包括已结束但应答事件缺失、时间异常或呼出核算不完整的记录。报表和 CSV 仅供管理端内部使用。</p>
+        <p>每分钟更新汇总，点击查询可读取最新结果。联查话单展示当前明细，可能与本次汇总有时间差。待核对包括已结束但应答事件缺失、时间异常或呼出核算不完整的记录。报表和 CSV 仅供管理端内部使用。</p>
       </details>
     </div>
+    {!dirty && status && <ReportFreshness status={status} />}
     {dirty ? <p role="status" className="records report-hint">筛选条件已变更，请点击查询。</p> :
       error ? <div role="alert">{error} <button onClick={() => setRevision(v => v + 1)}>重试</button></div> :
-      !rows?.length ? <div role="status" className="records empty"><Inbox size={32} />{rows ? "此范围内暂无符合条件的话单" : "正在汇总话单…"}</div> :
-      <ReportResults key={query} {...{ rows, section, group, access, query, filters, scope }} onTrunks={account => {
+      !rows?.length || !status ? <div role="status" className="records empty"><Inbox size={32} />
+        {!rows ? "正在读取汇总…" : warning || status?.pending ? "暂未生成匹配的汇总，请稍后重新查询" : "此范围内暂无符合条件的话单"}</div> :
+      <ReportResults key={query} {...{ rows, section, group, access, query, filters, scope, status }} onTrunks={account => {
         run({ ...filters, carrierAccount: account });
         setGroup("trunk");
       }} />}
   </>;
 }
 
-type ResultsProps = Props & { rows: ReportRow[]; group: ReportGroup; query: string; scope: string; filters: Filters; onTrunks: (id: string) => void };
+type ResultsProps = Props & { rows: ReportRow[]; status: ReportStatus; group: ReportGroup; query: string; scope: string; filters: Filters; onTrunks: (id: string) => void };
 
-function ReportResults({ rows, section, group, access, query, scope, filters, onTrunks }: ResultsProps) {
+function ReportResults({ rows, status, section, group, access, query, scope, filters, onTrunks }: ResultsProps) {
   const [sort, setSort] = useState<Metric | "key">(["hour","day","month"].includes(group) ? "key" : "calls");
   const [desc, setDesc] = useState(sort !== "key");
   const [page, setPage] = useState(1);
@@ -166,11 +172,12 @@ function ReportResults({ rows, section, group, access, query, scope, filters, on
     setPage(1);
   }
   function exportRows() {
-    const header = ["开始日期", "结束日期", "筛选范围", names[group], ...fields.map(f => labels[f])];
-    const line = (label: string, data: typeof totals) => [filters.startDate, filters.endDate, scope, label.replace("\n", " / "), ...fields.map(f => data[f])];
+    const header = ["开始日期", "结束日期", "筛选范围", names[group], "检查截止（北京时间，不含）", ...fields.map(f => labels[f])];
+    const checkedAt = reportTime(status.checkedAt);
+    const line = (label: string, data: typeof totals) => [filters.startDate, filters.endDate, scope, label.replace("\n", " / "), checkedAt, ...fields.map(f => data[f])];
     const data = sorted.map(item => line(item.label, item.data));
     data.push(line("合计", totals));
-    const url = URL.createObjectURL(new Blob([reportCSV(header, data, 4)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([reportCSV(header, data, 5)], { type: "text/csv;charset=utf-8" }));
     const file = document.createElement("a");
     file.href = url;
     file.download = reportTitles[section] + "-" + filters.startDate + "-" + filters.endDate + ".csv";
@@ -199,7 +206,8 @@ function ReportResults({ rows, section, group, access, query, scope, filters, on
         </select>
         <button className="report-mobile-sort" aria-label="切换排序方向" onClick={() => toggleSort(sort)}>{desc ? <ArrowDown size={16}/> : <ArrowUp size={16}/>}</button>
         <PageSizeSelect size={size} onChange={n => { setSize(n); setPage(1); }} />
-        <button className="row-edit" onClick={exportRows}><Download size={16}/>导出 CSV</button>
+        {reportWarning(status) ? <small>汇总完成后可导出</small> :
+          <button className="row-edit" onClick={exportRows}><Download size={16}/>导出 CSV</button>}
       </header>
       <div className="report-table" tabIndex={0} role="region" aria-label="报表结果">
         <table><thead><tr>{(["key", ...fields] as const).map(f =>

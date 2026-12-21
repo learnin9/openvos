@@ -12,6 +12,7 @@ import (
 	"openvos/internal/auth"
 	"openvos/internal/billing"
 	"openvos/internal/notification"
+	"openvos/internal/report"
 	"openvos/internal/telephony"
 )
 
@@ -49,6 +50,9 @@ func Ensure(db *gorm.DB) error {
 		}
 		if err := conn.AutoMigrate(&telephony.CallArchiveMonth{}, &telephony.CallArchiveLocation{}); err != nil {
 			return fmt.Errorf("话单归档表迁移失败，%w", err)
+		}
+		if err := conn.AutoMigrate(&telephony.ReportMark{}, &report.Bucket{}, &report.Progress{}); err != nil {
+			return fmt.Errorf("呼叫报表汇总表迁移失败，%w", err)
 		}
 		if err := notification.Register(conn); err != nil {
 			return fmt.Errorf("通知配置迁移失败，%w", err)

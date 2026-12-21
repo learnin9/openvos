@@ -15,6 +15,7 @@ import (
 
 	"openvos/internal/api"
 	"openvos/internal/config"
+	"openvos/internal/report"
 	"openvos/internal/schema"
 	"openvos/internal/telephony"
 )
@@ -54,6 +55,25 @@ func run(path string, reset bool) error {
 	gin.SetMode(gin.ReleaseMode)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	handler, closeHandler := api.New(ctx, db, log, cfg)
+	reportDone := make(chan struct{})
+	go func() {
+		defer close(reportDone)
+		for ctx.Err() == nil {
+			worker, err := cfg.ConnectReports()
+			if err == nil {
+				pool, _ := worker.DB()
+				defer pool.Close()
+				report.Run(ctx, worker, log)
+				return
+			}
+			log.Error("报表数据库连接失败，一分钟后重试", zap.Error(err))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Minute):
+			}
+		}
+	}()
 	archiveDone := make(chan struct{})
 	go func() {
 		defer close(archiveDone)
@@ -63,6 +83,7 @@ func run(path string, reset bool) error {
 		stop()
 		closeHandler()
 		<-archiveDone
+		<-reportDone
 	}()
 	srv := &http.Server{
 		Addr:              cfg.AdminAddress(),

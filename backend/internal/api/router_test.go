@@ -98,6 +98,8 @@ func TestManagementBoundary(t *testing.T) {
 		{"GET", "/api/calls", "", false, false, 401},
 		{"GET", "/api/reports/calls", "", false, false, 401},
 		{"GET", "/api/reports/calls/records", "", false, false, 401},
+		{"GET", "/api/reports/status", "", false, false, 401},
+		{"POST", "/api/reports/rebuild", "{}", false, false, 401},
 		{"GET", "/api/reports/calls?group=other", "", true, false, 400},
 		{"GET", "/api/calls/exports", "", false, false, 401},
 		{"GET", "/api/calls/exports/1/download", "", false, false, 401},

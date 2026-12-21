@@ -226,6 +226,8 @@ header p { margin-top: 4px; color: var(--muted); }
 .audit-filters select { width: auto; max-width: 100%; }
 .audit-filters input[type=search] { width: min(100%, 220px); }
 .audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
+.task-time { display: grid; gap: 3px; padding-block: 8px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.task-time small { color: var(--muted); font-size: 12px; }
 .audit-list td:is([data-label="操作对象"], :last-child) { white-space: normal; overflow-wrap: anywhere; }
 table { width: 100%; white-space: nowrap; text-align: left; border-collapse: collapse; }
 th, td { padding: 0 20px; height: 60px; border-bottom: 1px solid #edf0f4; }

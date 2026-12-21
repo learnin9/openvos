@@ -136,7 +136,10 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reaso
 				fields["rated_at"] = ratedAt
 			}
 		}
-		return tx.Table(table).Model(&call).Updates(fields).Error
+		if err := tx.Table(table).Model(&call).Updates(fields).Error; err != nil {
+			return err
+		}
+		return call.markReport(tx)
 	})
 }
 

@@ -1,11 +1,11 @@
 import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X,
   Tags, History, Wallet, Building2, ClipboardList, SquareTerminal, ChartNoAxesCombined, ChartColumn, ChartPie,
-  Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen } from "lucide-react";
+  Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen, CalendarClock } from "lucide-react";
 import { Section, sectionTitle, reportTitles } from "../lib/access";
 import { useEffect, useRef, useState } from "react";
 
 const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings,
-  traffic: ChartNoAxesCombined, customerReport: UsersRound, carrierReport: ChartPie, finance: Coins, failures: TriangleAlert };
+  traffic: ChartNoAxesCombined, customerReport: UsersRound, carrierReport: ChartPie, finance: Coins, failures: TriangleAlert, reportManagement: CalendarClock };
 
 const groups: { name: string; icon: typeof Network; links: Section[] }[] = [
   { name: "接入管理", icon: RadioTower, links: ["accounts", "extensions", "trunks"] },

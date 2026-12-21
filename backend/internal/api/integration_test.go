@@ -26,6 +26,7 @@ import (
 	"openvos/internal/auth"
 	"openvos/internal/billing"
 	"openvos/internal/config"
+	"openvos/internal/report"
 	"openvos/internal/schema"
 	"openvos/internal/telephony"
 )
@@ -163,6 +164,10 @@ func TestManagement(t *testing.T) {
 	}
 	t.Run("实时信令终端", func(t *testing.T) { checkSignalTerminal(t, db, cfg.Database.OpenSIPSName, cookie) })
 	checkCallArchive(t, db, func(path string, body any, status int) *http.Response { return call(path, body, cookie, status) })
+	call("reports/rebuild", map[string]string{"date": "2024-02-29"}, cookie, http.StatusAccepted)
+	if _, err := report.Tick(db, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	checkAuditLogs(t, func(path string) *http.Response { return call(path, nil, cookie, http.StatusOK) })
 	// 单独验证封禁边界。复用临时库中的测试账号，不对外部节点发起请求。
 	if err := db.Model(&auth.LoginIP{}).Where("ip=?", ip).Update("failures", 4).Error; err != nil {
@@ -192,6 +197,20 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 	failed := read("resource=auth&action=login&result=failure&ip=192.0.2.20")
 	if len(failed.Rows) != 1 || failed.Rows[0].Operator != "admin" || failed.Rows[0].Status != 401 {
 		t.Fatalf("登录失败记录不正确：%+v", failed)
+	}
+	requests := read("resource=reports&action=rebuild&result=success")
+	if len(requests.Rows) != 1 || requests.Rows[0].Status != 202 || requests.Rows[0].Operator != "admin" ||
+		!strings.Contains(requests.Rows[0].Detail, "2024-02-29") {
+		t.Fatalf("重建申请日志错误 %+v", requests)
+	}
+	tasks := read("resource=reports&action=schedule&result=success")
+	if len(tasks.Rows) == 0 {
+		t.Fatal("缺少报表任务日志")
+	}
+	for _, task := range tasks.Rows {
+		if task.Operator != "系统" || task.CreatedAt.IsZero() || task.FinishedAt == nil || task.FinishedAt.Before(task.CreatedAt) {
+			t.Fatalf("任务起止时间错误 %+v", task)
+		}
 	}
 	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "mappings", "carrierAccounts", "rates", "rateGroups", "recharges"} {
 		page := read("resource=" + resource + "&action=create&result=success&ip=127.0.0.1")

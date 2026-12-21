@@ -1,5 +1,15 @@
 .reports { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .reports h2 { font-size: 16px; font-weight: 650; }
+.report-admin { display: grid; gap: 14px; padding: clamp(14px, 2vw, 24px); }
+.report-admin header, .report-admin h2, .report-admin a, .report-freshness { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.report-admin header { justify-content: space-between; }
+.report-admin p, .report-freshness { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.reports :is(.report-admin, .report-freshness) a { color: #086352; font-weight: 600; font-size: 14px; text-underline-offset: 4px; }
+.reports a:hover { text-decoration: underline; }
+.report-admin .report-kpis { background: #f5f8fa; border-radius: 10px; }
+.report-admin .report-kpis dd { font-size: 18px; }
+.report-admin .report-dates { gap: 12px; }
+.report-freshness { justify-content: space-between; }
 .report-filters { padding: 15px 18px; gap: 12px; }
 .report-dates, .report-dates div, .report-options, .report-mode, .report-mode > div, .report-trend header div,
 .trend-values, .trend-values span, .failure-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -91,6 +101,8 @@
   .reports [aria-pressed], .report-mode summary, .report-options .button { min-height: 44px; }
 }
 @media (max-width: 650px) {
+  .report-admin .report-dates .button { width: 100%; }
+  .report-admin .report-kpis dd { font-size: 15px; }
   .reports { gap: 10px; margin-top: 12px; }
   .report-filters, .report-trend { padding: 10px; }
   .reports [aria-pressed] { padding-inline: 7px; font-size: 13px; }
@@ -121,4 +133,8 @@
   .report-table td:last-child::before { margin-right: auto; }
   .report-table .report-total td:first-child { color: var(--accent); }
   .report-dialog h2 { font-size: 16px; }
+}
+@media (max-width: 380px) {
+  .report-admin .report-kpis { grid-template-columns: 1fr; gap: 12px; }
+  .report-admin .report-kpis > div + div { border: none; }
 }

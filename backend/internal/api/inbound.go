@@ -137,7 +137,7 @@ func (s server) recordCall(c *gin.Context, record *telephony.CallRecord) error {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 150*time.Millisecond)
 	defer cancel()
 	record.CreatedAt = time.Now().UTC()
-	return s.db.Session(&gorm.Session{Context: ctx, SkipDefaultTransaction: true}).Create(record).Error
+	return s.db.WithContext(ctx).Create(record).Error
 }
 
 func (s server) callEvent(c *gin.Context) {

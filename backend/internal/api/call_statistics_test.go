@@ -2,15 +2,21 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
+	"openvos/internal/audit"
 	"openvos/internal/billing"
 	"openvos/internal/config"
+	"openvos/internal/report"
+	"openvos/internal/schema"
 	"openvos/internal/telephony"
 )
 
@@ -42,6 +48,69 @@ func TestReportParameters(t *testing.T) {
 	}
 }
 
+// 仅在一次性容器首次启动前执行，模拟旧版本写入的无标记话单。
+func TestReportBootstrap(t *testing.T) {
+	if !*integration {
+		t.Skip("需要隔离的 MariaDB")
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.Load("/tmp/openvos.toml")
+	must(err)
+	db, err := cfg.Connect()
+	must(err)
+	pool, err := db.DB()
+	must(err)
+	defer pool.Close()
+	must(schema.Ensure(db))
+	day := telephony.CallDay(time.Now().Add(-time.Hour)).UTC().Add(-24 * time.Hour)
+	for i := range 2 {
+		row := telephony.CallRecord{CreatedAt: day.Add(time.Duration(i) * time.Minute),
+			Direction: "inbound", Account: "old-report", CallID: "old"}
+		must(db.Session(&gorm.Session{SkipHooks: true}).Create(&row).Error)
+		if i == 0 {
+			_, err := telephony.ArchiveCalls(db, day.Add(time.Minute))
+			must(err)
+		}
+	}
+	check := func() {
+		t.Helper()
+		for _, grain := range []int{report.Hour, report.Day, report.PlatformHour, report.PlatformDay} {
+			var bucket report.Bucket
+			must(db.Where("grain=? AND period=?", grain, day).Take(&bucket).Error)
+			if bucket.Calls != 2 {
+				t.Fatalf("首次回填或跨日核对丢失话单 %+v", bucket)
+			}
+		}
+	}
+	_, err = report.Tick(db, day.Add(2*time.Hour))
+	must(err)
+	check()
+	_, err = telephony.ArchiveCalls(db, day.Add(24*time.Hour))
+	must(err)
+	must(schema.Ensure(db))
+	// 停机跨过北京时间凌晨一点，重启后分批核对，不能重复汇总。
+	for range 3 {
+		_, err = report.Tick(db, day.Add(25*time.Hour))
+		must(err)
+	}
+	check()
+	status, err := report.ReadStatus(db, day, day.Add(24*time.Hour))
+	must(err)
+	if !status.Initialized || status.Pending+status.Backfill+status.Rebuild != 0 {
+		t.Fatalf("跨日核对未完成 %+v", status)
+	}
+	var count int64
+	must(db.Model(&audit.Entry{}).Where("action='schedule' AND detail LIKE '%每日核对%' AND status=200 AND finished_at IS NOT NULL").Count(&count).Error)
+	if count != 2 {
+		t.Fatalf("期待分两批完成每日核对，得到 %d 批", count)
+	}
+}
+
 // 仅在一次性管理端测试容器中执行，跨北京时间月界混合热表、归档和迟到事件。
 func TestCallStatistics(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -61,6 +130,14 @@ func TestCallStatistics(t *testing.T) {
 	pool, err := db.DB()
 	must(err)
 	defer pool.Close()
+	worker, err := cfg.ConnectReports()
+	must(err)
+	workerPool, err := worker.DB()
+	must(err)
+	defer workerPool.Close()
+	if workerPool.Stats().MaxOpenConnections != 1 {
+		t.Fatal("汇总未限制为独立单连接")
+	}
 	at := time.Date(2024, 2, 29, 15, 59, 59, 999000000, time.UTC)
 	end := at.Add(1500 * time.Millisecond)
 	carrierID := uint64(19)
@@ -97,6 +174,18 @@ func TestCallStatistics(t *testing.T) {
 	row = call(time.Date(2024, 3, 1, 16, 0, 0, 0, time.UTC))
 	must(db.Create(&row).Error)
 	s := server{db: db, log: zap.NewNop(), reportSlots: make(chan struct{}, 2)}
+	now := time.Now().UTC().Truncate(time.Minute)
+	flush := func() {
+		t.Helper()
+		for i := 0; i < 500; i++ {
+			again, err := report.Tick(worker, now)
+			must(err)
+			if !again {
+				return
+			}
+		}
+		t.Fatal("报表回填未完成")
+	}
 	get := func(query string, records bool, dest any) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -117,6 +206,10 @@ func TestCallStatistics(t *testing.T) {
 		get(query, false, &result)
 		return result.Rows
 	}
+	if a := rows("customer"); len(a) != 0 {
+		t.Fatalf("定时汇总前已查询到明细 %+v", a)
+	}
+	flush()
 	a := rows("customer")
 	if len(a) != 1 || a[0].Calls != 7 || a[0].Answered != 3 || a[0].Ongoing != 1 || a[0].Completed != 2 ||
 		a[0].DurationMs != 1500 || a[0].Review != 1 || a[0].Failed != 3 || a[0].SaleSeconds != 6 || a[0].CostSeconds != 120 ||
@@ -173,6 +266,7 @@ func TestCallStatistics(t *testing.T) {
 	must(db.Create(&late).Error)
 	_, err = telephony.ArchiveCalls(db, at.Add(time.Millisecond))
 	must(err)
+	flush()
 	if a = rows("hour&trunk=late-test"); len(a) != 1 || a[0].Ongoing != 1 || a[0].Failed != 0 || a[0].Bucket != "2024-02-29 23:00" {
 		t.Fatalf("归档待应答统计错误 %+v", a)
 	}
@@ -180,6 +274,7 @@ func TestCallStatistics(t *testing.T) {
 		must(telephony.RecordEvent(db, late.ID, late.CallID, 200, "", "", at))
 		must(telephony.RecordEvent(db, late.ID, late.CallID, 0, "caller", "", end))
 	}
+	flush()
 	if a = rows("day&trunk=late-test"); len(a) != 1 || a[0].Ongoing != 0 || a[0].Completed != 1 || a[0].DurationMs != 1500 {
 		t.Fatalf("迟到事件统计错误 %+v", a)
 	}
@@ -195,7 +290,129 @@ func TestCallStatistics(t *testing.T) {
 		large.Charges = &telephony.CallCharges{Sale: 5_000_000_000_000_000_001, Profit: 5_000_000_000_000_000_001}
 		must(db.Create(&large).Error)
 	}
+	flush()
 	if a = rows("customer&trunk=large-test"); len(a) != 1 || a[0].Sale != "10000000000000.000002" || a[0].Profit != a[0].Sale {
 		t.Fatalf("超出 int64 的微元合计不正确 %+v", a)
+	}
+
+	rebuild := func(date string, code int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/api/reports/rebuild", strings.NewReader(`{"date":"`+date+`"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		s.rebuildReports(c)
+		if w.Code != code {
+			t.Fatalf("申请重建 %s 返回 %d %s", date, w.Code, w.Body)
+		}
+	}
+	rebuild("9999-01-01", 400)
+	rebuild("2024-02-30", 400)
+	rebuild("2024-03-01", 202)
+	rebuild("2024-03-01", 202)
+	var status report.Status
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/api/reports/status", nil)
+	s.reportStatus(c)
+	must(json.Unmarshal(w.Body.Bytes(), &status))
+	if !status.Initialized || status.CheckedAt == nil || status.SucceededAt == nil || status.Rebuild != 24 {
+		t.Fatalf("重建排队状态错误 %+v", status)
+	}
+	flush()
+	if after := rows("customer&trunk=large-test"); len(after) != 1 || after[0] != a[0] {
+		t.Fatalf("重复重建改变了金额 %+v", after)
+	}
+	testReportTasks(t, db, worker, now)
+}
+
+func testReportTasks(t *testing.T, db, worker *gorm.DB, now time.Time) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	latest := func() audit.Entry {
+		t.Helper()
+		var row audit.Entry
+		must(db.Where("resource=? AND action=?", "reports", "schedule").Last(&row).Error)
+		return row
+	}
+	start := now.Add(-time.Minute)
+	call := telephony.CallRecord{CreatedAt: start, Account: "report-live", Direction: "inbound", CallID: "test-task"}
+	must(db.Create(&call).Error)
+	read := func() (report.Status, report.Bucket) {
+		t.Helper()
+		status, err := report.ReadStatus(db, start, now)
+		must(err)
+		var bucket report.Bucket
+		must(db.Where("grain=? AND period=? AND account=?", report.Hour, start.Truncate(time.Hour), call.Account).Find(&bucket).Error)
+		return status, bucket
+	}
+	// 模拟工作进程在上轮写入开始日志之后退出。
+	orphan := audit.Entry{Resource: "reports", Action: "schedule", Operator: "系统"}
+	must(db.Create(&orphan).Error)
+	injected := errors.New("模拟汇总写入失败")
+	attempt := 0
+	var runningID uint64
+	must(worker.Callback().Raw().Before("gorm:raw").Register("test:report_publish", func(tx *gorm.DB) {
+		if !strings.HasPrefix(tx.Statement.SQL.String(), "DELETE FROM report_marks") {
+			return
+		}
+		attempt++
+		active := latest()
+		runningID = active.ID
+		if active.Status != 0 || active.FinishedAt != nil || active.CreatedAt.IsZero() || active.Operator != "系统" {
+			t.Errorf("执行中日志错误 %+v", active)
+		}
+		switch attempt {
+		case 1:
+			// 第二个调度进程不得把正在执行的任务判为中断。
+			_, err := report.Tick(db, now)
+			must(err)
+			if other := latest(); other.ID != active.ID || other.Status != 0 {
+				t.Errorf("并发调度重复执行 %+v", other)
+			}
+			tx.AddError(injected)
+		case 2:
+			// 快照产生后到达新事件，提交时不能把新版本一并删除。
+			must(telephony.RecordEvent(db, call.ID, call.CallID, 486, "failed", "", start.Add(time.Second)))
+		}
+	}))
+	_, err := report.Tick(worker, now)
+	if !errors.Is(err, injected) {
+		t.Fatalf("故障未触发 %v", err)
+	}
+	if failed := latest(); failed.ID != runningID || failed.Status != 500 || failed.FinishedAt == nil ||
+		failed.FinishedAt.Before(failed.CreatedAt) || !strings.Contains(failed.Detail, "重试") {
+		t.Fatalf("失败日志错误 %+v", failed)
+	}
+	must(db.First(&orphan, orphan.ID).Error)
+	if orphan.Status != 500 || orphan.FinishedAt != nil || !strings.Contains(orphan.Detail, "中断") {
+		t.Fatalf("中断日志错误 %+v", orphan)
+	}
+	if status, b := read(); status.LastError == "" || status.Pending != 1 || b.Calls != 0 {
+		t.Fatalf("回滚后进度或结果错误 %+v %+v", status, b)
+	}
+	_, err = report.Tick(worker, now)
+	must(err)
+	if status, b := read(); status.LastError != "" || status.Pending != 1 || b.Ongoing != 1 {
+		t.Fatalf("并发变更被丢弃 %+v %+v", status, b)
+	}
+	_, err = report.Tick(worker, now)
+	must(err)
+	if status, b := read(); status.Pending != 0 || b.Calls != 1 || b.Ongoing != 0 || b.Failed != 1 {
+		t.Fatalf("重试结果错误 %+v %+v", status, b)
+	}
+	ok := latest()
+	if ok.ID != runningID || ok.Status != 200 || ok.FinishedAt == nil || ok.FinishedAt.Before(ok.CreatedAt) {
+		t.Fatalf("成功日志错误 %+v", ok)
+	}
+	_, err = report.Tick(worker, now)
+	must(err)
+	if latest().ID != ok.ID {
+		t.Fatal("空闲检查产生了任务日志")
 	}
 }

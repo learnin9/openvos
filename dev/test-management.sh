@@ -32,6 +32,16 @@ CREATE TABLE admin_login_ips (
     failures TINYINT UNSIGNED NOT NULL DEFAULT 0
 ) ENGINE=InnoDB;
 INSERT INTO admin_login_ips VALUES ('192.0.2.10', 2);
+-- 旧管理日志没有结束时间，升级后应保留原有记录。
+CREATE TABLE operation_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    created_at DATETIME(3) NOT NULL,
+    operator VARCHAR(64) NOT NULL, ip VARCHAR(45) NOT NULL,
+    resource VARCHAR(32) NOT NULL, action VARCHAR(16) NOT NULL,
+    target_id BIGINT UNSIGNED NOT NULL, detail VARCHAR(240) NOT NULL,
+    status BIGINT NOT NULL
+) ENGINE=InnoDB;
+INSERT INTO operation_logs VALUES (1, NOW(), 'admin', '', 'system', 'update', 0, '旧版日志', 200);
 SQL
 # 模拟已有原生订户，验证冲突时新话机也会回滚。
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
@@ -71,6 +81,7 @@ max_size_mb=1
 max_backups=2
 max_age_days=1
 TOML
+management.test -test.run '^TestReportBootstrap$' -test.v -integration
 python3 -B /devtools/management.py --startup
 [[ $(mariadb -BN openvos -e "SELECT failures+blocked_until FROM admin_login_ips WHERE ip='192.0.2.10'") == 2 ]]
 management.test -test.run '^TestManagement$' -test.v -integration
@@ -80,6 +91,8 @@ grep -Fq 'SIP INVITE 转发 direction=outbound call_id=outbound-phone' /tmp/open
 grep -Fq 'SIP INVITE 应答 code=200 call_id=outbound-phone' /tmp/opensips.log
 grep -Fq 'SIP BYE 转发 call_id=outbound-phone' /tmp/opensips.log
 python3 -B /devtools/management.py --restart
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM operation_logs WHERE id=1 AND detail='旧版日志' AND finished_at IS NULL") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM report_progress WHERE id=1") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM admin_users WHERE username='admin' AND must_change=0 AND LENGTH(password_hash)=60") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM accounts") == 2 ]]
 [[ $(mariadb -BN openvos -e "SELECT CONCAT(balance, '/', credit_limit) FROM accounts WHERE code='A01'") == "-1471999/2000000" ]]

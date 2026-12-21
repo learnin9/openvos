@@ -33,12 +33,23 @@ func (c Config) Logger() (*zap.Logger, func(), error) {
 }
 
 func (c Config) Connect() (*gorm.DB, error) {
+	return c.connect(5 * time.Second)
+}
+
+// 仅供串行汇总使用，历史小时扫描不占用呼叫授权和结算的连接池。
+func (c Config) ConnectReports() (*gorm.DB, error) {
+	c.Database.MaxOpenConns = 1
+	c.Database.MaxIdleConns = 1
+	return c.connect(90 * time.Second)
+}
+
+func (c Config) connect(readTimeout time.Duration) (*gorm.DB, error) {
 	opt := driver.NewConfig()
 	opt.User, opt.Passwd = c.Database.User, c.Database.Password
 	opt.Net, opt.Addr, opt.DBName = "tcp", c.Database.Address, c.Database.Name
 	opt.ParseTime = true
 	opt.ClientFoundRows = true
-	opt.Timeout, opt.ReadTimeout, opt.WriteTimeout = 3*time.Second, 5*time.Second, 5*time.Second
+	opt.Timeout, opt.ReadTimeout, opt.WriteTimeout = 3*time.Second, readTimeout, 5*time.Second
 	// 禁止输出带有认证摘要的 SQL。
 	db, err := gorm.Open(mysql.Open(opt.FormatDSN()), &gorm.Config{Logger: logger.Discard})
 	if err != nil {

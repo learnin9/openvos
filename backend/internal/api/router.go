@@ -149,6 +149,8 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.GET("/calls/live", s.liveCalls)
 	g.GET("/reports/calls", s.callStatistics)
 	g.GET("/reports/calls/records", s.reportRecords)
+	g.GET("/reports/status", s.reportStatus)
+	g.POST("/reports/rebuild", s.rebuildReports)
 	g.GET("/extensions/online", s.onlineExtensions)
 	g.GET("/trunks/options", s.trunkOptionStatus)
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))

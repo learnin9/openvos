@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"openvos/internal/report"
 	"openvos/internal/telephony"
 	"openvos/internal/validation"
 )
@@ -34,8 +34,7 @@ var reportDimensions = map[string][2]string{
 	"carrier":  {settlementKey, "''"},
 	"pair":     {"account", settlementKey},
 	"trunk":    {"carrier", "''"},
-	"failure": {"CAST(sip_code AS CHAR)", `CASE WHEN ended_by='cancelled' THEN 'cancelled'
-		WHEN sip_code=480 AND failure_reason IN ('offline','over_limit') THEN failure_reason ELSE '' END`},
+	"failure":  {"CAST(sip_code AS CHAR)", report.FailureReason},
 }
 
 func parseReportQuery(c *gin.Context, detail bool) (reportQuery, error) {
@@ -66,7 +65,7 @@ func parseReportQuery(c *gin.Context, detail bool) (reportQuery, error) {
 	}
 	start, e1 := time.ParseInLocation(time.DateOnly, c.Query("startDate"), telephony.CallTimeZone)
 	end, e2 := time.ParseInLocation(time.DateOnly, c.Query("endDate"), telephony.CallTimeZone)
-	if e1 != nil || e2 != nil || start.Year() < 1000 || end.Before(start) || end.After(telephony.CallDay(time.Now())) {
+	if e1 != nil || e2 != nil || start.UTC().Year() < 1000 || end.Before(start) || end.After(telephony.CallDay(time.Now())) {
 		return r, validation.Error("请选择有效日期，结束日期最晚为北京时间今天")
 	}
 	if end.Sub(start) >= 366*24*time.Hour {
@@ -90,7 +89,7 @@ func (r reportQuery) apply(q *gorm.DB) *gorm.DB {
 	case "ongoing":
 		q = q.Where("ended_at IS NULL")
 	case "review":
-		q = q.Where(reportReview)
+		q = q.Where(report.Review)
 	}
 	if r.matchGroup {
 		dim := reportDimensions[r.group]
@@ -133,6 +132,9 @@ func (s server) withReport(c *gin.Context, detail bool, read func(*gorm.DB, call
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if !detail {
+			return read(tx, callSource{filter: r.filter, report: &r})
+		}
 		source, err := r.source(tx)
 		if err != nil {
 			return err
@@ -187,55 +189,53 @@ type statisticsRow struct {
 	CarrierDebit  string `json:"carrierDebit"`
 }
 
-// 只加总已核算的历史金额。两侧流水均以话单 ID 为唯一主键，未绑上家仍可能有成本。
-const reportRated = `direction='outbound' AND rated_at IS NOT NULL AND charge_sale IS NOT NULL
-	AND charge_cost IS NOT NULL AND charge_profit IS NOT NULL`
-
-const reportReview = `ended_at IS NOT NULL AND (
-		(answered_at IS NULL AND ended_by NOT IN ('failed','cancelled')) OR
-		(answered_at IS NOT NULL AND ended_at < answered_at) OR
-		(direction='outbound' AND (NOT (` + reportRated + `) OR pricing_issue<>'')))`
-
-const reportMetrics = `COUNT(*) AS calls, COUNT(answered_at) AS answered,
-	SUM(ended_by IN ('failed','cancelled')) AS failed, SUM(ended_at IS NULL) AS ongoing,
-	SUM(` + reportReview + `) AS review,
-	COUNT(IF(ended_at>=answered_at,1,NULL)) AS completed,
-	SUM(IF(ended_at>=answered_at,TIMESTAMPDIFF(MICROSECOND,answered_at,ended_at) DIV 1000,0)) AS duration_ms,
-	SUM(IF(` + reportRated + `,COALESCE(charge_sale_seconds,0),0)) AS sale_seconds,
-	SUM(IF(` + reportRated + `,COALESCE(charge_cost_seconds,0),0)) AS cost_seconds,
-	SUM(IF(` + reportRated + `,charge_sale,0)) AS sale,
-	SUM(IF(` + reportRated + `,charge_cost,0)) AS cost,
-	SUM(IF(` + reportRated + `,charge_profit,0)) AS profit,
-	SUM(COALESCE(cd.amount,0)) AS customer_debit, SUM(COALESCE(od.amount,0)) AS carrier_debit`
-
-func (s callSource) statistics(tx *gorm.DB) ([]statisticsRow, error) {
-	dim := reportDimensions[s.report.group]
-	parts := make([]string, 0, len(s.tables))
-	args := make([]any, 0, len(s.tables))
-	for _, table := range s.tables {
-		// 先在各表按索引筛选并分组，只合并分组小计。聚合前保留毫秒精度。
-		base := s.query(tx, table).Select("id, " + dim[0] + " AS bucket, " + dim[1] + ` AS sub_key,
-			answered_at, ended_at, ended_by, direction, rated_at, pricing_issue,
-			charge_sale_seconds, charge_cost_seconds, charge_sale, charge_cost, charge_profit`)
-		part := tx.Table("(?) AS r", base).
-			Joins("LEFT JOIN call_debits AS cd ON cd.call_record_id=r.id").
-			Joins("LEFT JOIN carrier_debits AS od ON od.call_record_id=r.id").
-			Select("r.bucket, r.sub_key, " + reportMetrics).Group("r.bucket, r.sub_key")
-		parts = append(parts, "?")
-		args = append(args, part)
+// 报表接口只读取已经发布的小时或日汇总，只有联查明细才访问原始话单。
+func (r reportQuery) statistics(tx *gorm.DB) ([]statisticsRow, error) {
+	f := r.filter
+	grain := report.Day
+	if r.group == "hour" {
+		grain = report.Hour
 	}
-	// MariaDB 的 SUM(BIGINT) 使用 DECIMAL。汇总后再转元，避免微元合计超出 int64。
+	if r.customer == "" && f.carrierAccount == "" && r.trunk == "" {
+		switch r.group {
+		case "hour":
+			grain = report.PlatformHour
+		case "day", "month":
+			grain = report.PlatformDay
+		}
+	}
+	q := tx.Model(&report.Bucket{}).Where("grain=? AND period>=? AND period<?", grain, f.from.UTC(), f.until.UTC())
+	if f.direction != "" {
+		q = q.Where("direction=?", f.direction)
+	}
+	if f.carrierAccount == "unassigned" {
+		q = q.Where("settlement=0")
+	} else if f.carrierAccount != "" {
+		q = q.Where("settlement=CAST(? AS UNSIGNED)", f.carrierAccount)
+	}
+	if r.customer != "" {
+		q = q.Where("account=?", r.customer)
+	}
+	if r.trunk != "" {
+		q = q.Where("carrier=?", r.trunk)
+	}
+	dim := reportDimensions[r.group]
+	if r.group == "failure" {
+		q = q.Where("failed>0")
+		dim = [2]string{"CAST(code AS CHAR)", "reason"}
+	}
+	source := q.Select("*, period AS created_at, NULLIF(settlement,0) AS carrier_account_id")
 	const maxGroups = 10000
 	rows := make([]statisticsRow, 0)
-	query := `SELECT bucket,sub_key,SUM(calls) AS calls,SUM(answered) AS answered,
-		SUM(failed) AS failed,SUM(ongoing) AS ongoing,SUM(review) AS review,
-		SUM(completed) AS completed,SUM(duration_ms) AS duration_ms,
-		SUM(sale_seconds) AS sale_seconds,SUM(cost_seconds) AS cost_seconds,
-		SUM(sale)*0.000001 AS sale,SUM(cost)*0.000001 AS cost,SUM(profit)*0.000001 AS profit,
-		SUM(customer_debit)*0.000001 AS customer_debit,SUM(carrier_debit)*0.000001 AS carrier_debit
-		FROM (` + strings.Join(parts, " UNION ALL ") + `) AS grouped
-		GROUP BY bucket,sub_key ORDER BY bucket,sub_key LIMIT ?`
-	err := tx.Raw(query, append(args, maxGroups+1)...).Scan(&rows).Error
+	query := `SELECT ` + dim[0] + ` AS bucket, ` + dim[1] + ` AS sub_key,
+ SUM(calls) AS calls, SUM(answered) AS answered,
+ SUM(failed) AS failed,SUM(ongoing) AS ongoing,SUM(review) AS review,
+ SUM(completed) AS completed,SUM(duration_ms) AS duration_ms,
+ SUM(sale_seconds) AS sale_seconds,SUM(cost_seconds) AS cost_seconds,
+ SUM(sale)*0.000001 AS sale,SUM(cost)*0.000001 AS cost,SUM(profit)*0.000001 AS profit,
+ SUM(customer_debit)*0.000001 AS customer_debit,SUM(carrier_debit)*0.000001 AS carrier_debit
+ FROM (?) AS grouped GROUP BY bucket,sub_key ORDER BY bucket,sub_key LIMIT ?`
+	err := tx.Raw(query, source, maxGroups+1).Scan(&rows).Error
 	if err == nil && len(rows) > maxGroups {
 		return nil, validation.Error("分组超过 10000 条，请缩短时间范围或增加筛选条件")
 	}
@@ -244,11 +244,49 @@ func (s callSource) statistics(tx *gorm.DB) ([]statisticsRow, error) {
 
 func (s server) callStatistics(c *gin.Context) {
 	var rows []statisticsRow
+	var status report.Status
 	if s.withReport(c, false, func(tx *gorm.DB, source callSource) error {
 		var err error
-		rows, err = source.statistics(tx)
+		status, err = report.ReadStatus(tx, source.filter.from.UTC(), source.filter.until.UTC())
+		if err != nil {
+			return err
+		}
+		rows, err = source.report.statistics(tx)
 		return err
 	}) {
-		c.JSON(http.StatusOK, gin.H{"rows": rows})
+		c.JSON(http.StatusOK, gin.H{"rows": rows, "status": status})
 	}
+}
+
+func (s server) reportStatus(c *gin.Context) {
+	now := time.Now().UTC()
+	status, err := report.ReadStatus(s.db.WithContext(c.Request.Context()), time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC), now)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, status)
+}
+
+func (s server) rebuildReports(c *gin.Context) {
+	var body struct {
+		Date string `json:"date"`
+	}
+	if !decode(c, &body) {
+		return
+	}
+	day, err := time.ParseInLocation(time.DateOnly, body.Date, telephony.CallTimeZone)
+	now := time.Now()
+	if err != nil || day.UTC().Year() < 1000 || day.After(telephony.CallDay(now)) {
+		s.failure(c, validation.Error("请选择今天或更早的报表日期"))
+		return
+	}
+	if entry := auditEntry(c); entry != nil {
+		entry.Detail = "申请重建 " + body.Date + " 呼叫报表"
+	}
+	if err := report.RequestDay(s.db.WithContext(c.Request.Context()), day, now); err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"date": body.Date})
 }

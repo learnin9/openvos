@@ -43,6 +43,7 @@ export default function Home() {
 
 function Dashboard({ logout }: { logout: () => void }) {
   const [section, setSection] = useState<Section>("accounts");
+  const [taskLogs, setTaskLogs] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -104,7 +105,9 @@ function Dashboard({ logout }: { logout: () => void }) {
   useEffect(() => {
     function navigate(event?: HashChangeEvent) {
       const hash = window.location.hash.slice(1);
-      const next = Object.hasOwn(titles, hash) ? hash as Section : "accounts";
+      const tasks = hash === "auditLogs?reports";
+      const next = tasks ? "auditLogs" : Object.hasOwn(titles, hash) ? hash as Section : "accounts";
+      setTaskLogs(tasks);
       setSection(next);
       setMenu(false);
       setNotice("");
@@ -213,7 +216,7 @@ function Dashboard({ logout }: { logout: () => void }) {
         </section> : !history && !operations && !report && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
         {report ? loaded && <CallReports section={section} access={data} /> :
          section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
-         section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs /> :
+         section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs key={String(taskLogs)} tasks={taskLogs} /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
           recharge={id => setRecharge({ id, carrier: section === "carrierAccounts" })}
           section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
