@@ -225,6 +225,12 @@ header p { margin-top: 4px; color: var(--muted); }
 .audit-filters { flex-wrap: wrap; }
 .audit-filters select { width: auto; max-width: 100%; }
 .audit-filters input[type=search] { width: min(100%, 220px); }
+.audit-logs :is([data-result="success"], option[value="success"], select:has(option[value="success"]:checked)) { color: #15803d; }
+.audit-logs :is([data-result="failure"], option[value="failure"], select:has(option[value="failure"]:checked)) { color: #c62828; }
+.audit-logs :is([data-result="pending"], option[value="pending"], select:has(option[value="pending"]:checked)) { color: #1d4ed8; }
+.audit-filters select[name="result"] option:not([value=""]):enabled:is(:checked, :hover, :focus-visible) {
+  background-color: color-mix(in srgb, currentColor 10%, white);
+}
 .audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
 .task-time { display: grid; gap: 3px; padding-block: 8px; font-variant-numeric: tabular-nums; font-weight: 500; }
 .task-time small { color: var(--muted); font-size: 12px; }

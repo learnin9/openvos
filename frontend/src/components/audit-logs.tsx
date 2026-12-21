@@ -99,18 +99,18 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
       <table className="audit-list" aria-label="系统日志列表">
         <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => {
-          const success = row.status >= 200 && row.status < 300;
+          const state = row.status === 0 ? "pending" : row.status >= 200 && row.status < 300 ? "success" : "failure";
           const resource = resources[row.resource] ?? row.resource;
           const targetType = row.resource === "recharges" ? "充值流水" : resource;
           const target = row.targetId
             ? <span title={`${targetType}内部 ID ${row.targetId}`}>{row.targetLabel || `${targetType} #${row.targetId}`}</span>
             : row.targetLabel || "—";
           const task = row.action === "schedule";
-          const result = row.status === 0 ? (task ? "运行中" : "结果待确认") : success ? "成功" :
+          const result = state === "pending" ? (task ? "运行中" : "结果待确认") : state === "success" ? "成功" :
             task ? (row.finishedAt ? "失败" : "已中断") : `失败 · ${row.status}`;
           const values = [task ? <TaskTime row={row} /> : dateFormatter.format(new Date(row.createdAt)), row.operator || "—", row.ip || "—",
             resource, actions[row.action] ?? row.action, target,
-            task ? <strong className={success ? "credit" : row.status ? "debt" : ""}>{result}</strong> : result, row.detail || "—"];
+            <strong data-result={state}>{result}</strong>, row.detail || "—"];
           return <tr key={row.id}>{values.map((value, index) =>
             <td key={columns[index]} data-label={columns[index]}>{value}</td>)}</tr>;
         })}</tbody>
