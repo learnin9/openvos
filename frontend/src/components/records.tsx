@@ -18,6 +18,7 @@ type Props = {
 };
 type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
 const headings = {
+  mappings: ["客户中继", "呼入主叫", "平台话机", "所属账户", "呼出被叫", "备注"],
   accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
   trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态", "并发上限", "费率组", "结算账户"],
@@ -68,6 +69,14 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
     </div> };
   }
   switch (section) {
+    case "mappings":
+      return data.mappings.map(m => {
+        const record = row(m, trunks.get(m.customerId) ?? "—", m.caller,
+          m.needsReview ? m.username : extensions.get(m.extensionId) ?? m.username,
+          accounts.get(m.accountId) ?? "—", m.called, m.note || "—");
+        if (m.needsReview) record.controls = <span className="offline">待核对</span>;
+        return editable(record, "编辑号码变换 " + m.caller, () => edit({ mode: "mappings", mapping: m }));
+      });
     case "accounts": {
       const phones = new Map<string, number>(), gateways = new Map<string, number>();
       for (const e of data.extensions) phones.set(e.accountId, (phones.get(e.accountId) || 0) + 1);

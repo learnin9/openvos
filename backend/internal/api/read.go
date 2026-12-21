@@ -71,6 +71,7 @@ func historyPage[T any](s server, c *gin.Context, query *gorm.DB) {
 }
 
 type access struct {
+	Mappings        []telephony.NumberMapping `json:"mappings"`
 	Accounts        []account.Account         `json:"accounts"`
 	Extensions      []telephony.Extension     `json:"extensions"`
 	Trunks          []telephony.Trunk         `json:"trunks"`
@@ -85,7 +86,7 @@ type access struct {
 func (s server) snapshot(c *gin.Context) {
 	data := access{Extensions: []telephony.Extension{}}
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		for _, rows := range []any{&data.Accounts, &data.Trunks, &data.Inbound, &data.Outbound, &data.RateGroups, &data.Rates, &data.CarrierAccounts} {
+		for _, rows := range []any{&data.Accounts, &data.Trunks, &data.Inbound, &data.Outbound, &data.RateGroups, &data.Rates, &data.CarrierAccounts, &data.Mappings} {
 			if err := tx.Order("id DESC").Find(rows).Error; err != nil {
 				return err
 			}

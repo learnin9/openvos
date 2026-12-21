@@ -1,3 +1,4 @@
+import { CallSource, sourceFields } from "./number-fields";
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
@@ -71,19 +72,12 @@ function QuoteFields({ data }: { data: Access }) {
       <option value="">请选择账户</option>
       {data.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
     </select></label>
-    <label>呼出来源<select key={account} name="customerId">
-      <option value="">话机 · 账户销售价</option>
-      {data.trunks.filter(t => t.accountId === account && t.kind === "customer").map(t =>
-        <option key={t.id} value={t.id}>客户中继 · {t.code}</option>)}
-    </select></label>
+    <CallSource key={account} data={data} account={account} quote />
     <label>落地中继<select required name="carrierId">
       <option value="">请选择运营商中继</option>
       {data.trunks.filter(t => t.kind === "carrier").map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
     </select></label>
-    <div className="rate-pair">
-      <label>主叫号码<input {...digits} name="caller" placeholder="留空仅匹配通用价" /></label>
-      <label>被叫号码<input {...digits} name="called" required /></label>
-    </div>
+    <label>被叫号码<input {...digits} name="called" required /></label>
     <label>接通时长（秒）<input name="duration" required type="number" min="0" max="4294967.295" step="0.001" defaultValue="61" /></label>
     <p>只试算所选路径的费用，不检查路由和在线状态。未接通填 0。</p>
   </>;
@@ -120,8 +114,8 @@ export function RateEditor({ editor, data, active, close: onClose, saved }: Prop
     setQuote(undefined);
     try {
       if (editor.mode === "quote") {
-        const { duration, customerId, ...body } = fields;
-        setQuote(await request("quote", "POST", { ...body, customerId: customerId || null, durationMs: Math.round(Number(duration) * 1000) }));
+        const { duration, source, ...body } = fields;
+        setQuote(await request("quote", "POST", { ...body, ...sourceFields(source), durationMs: Math.round(Number(duration) * 1000) }));
         return;
       }
       if (editor.mode === "binding") {

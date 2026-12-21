@@ -48,11 +48,23 @@ func TestReportFailureReason(t *testing.T) {
 
 func TestCustomerReportFields(t *testing.T) {
 	record := telephony.CallRecord{Direction: "outbound", Account: "客户A", Carrier: "上游落地", CarrierAccountName: "专用上家",
-		CarrierAccountNumber: "上家账单0001", SentCalled: "上家号码",
+		CarrierAccountNumber: "上家账单0001", SentCalled: "上家被叫", SentCaller: "上家主叫",
 		Charges: &telephony.CallCharges{Sale: billing.Money(10000), Cost: billing.Money(9000), Profit: billing.Money(1000)}}
 	for _, word := range []string{"成本", "毛利", "上家", "上游"} {
 		if strings.Contains(strings.Join(reportHeaders("customer"), " ")+strings.Join(reportRow(record, "customer"), " "), word) {
 			t.Fatalf("客户导出包含供应商字段 %s", word)
+		}
+	}
+}
+
+func TestCarrierReportNumbers(t *testing.T) {
+	headers := reportHeaders("carrier")
+	for _, charges := range []*telephony.CallCharges{nil, {}} {
+		record := telephony.CallRecord{Caller: "1001", Called: "991001", SentCalled: "008613800000001", SentCaller: "02188880001", Charges: charges}
+		row := reportRow(record, "carrier")
+		if len(row) != len(headers) || headers[len(headers)-1] != "送出主叫" || row[len(row)-1] != record.SentCaller ||
+			row[5] != record.Caller || row[6] != record.Called || row[7] != record.SentCalled {
+			t.Fatalf("运营商导出号码与话单不符 %v", row)
 		}
 	}
 }

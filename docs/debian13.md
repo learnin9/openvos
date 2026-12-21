@@ -116,14 +116,14 @@ curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:808
 ### 通话并发控制
 
 1. 先升级并启动 `openvos`。GORM 向业务库的 `extensions` 和 `trunks` 自动补齐 `max_calls`，旧记录默认不限，无需手动导入 SQL。
-2. 同步更新 `opensips/modules.cfg`、`opensips/routes/inbound.cfg` 和 `opensips/routes/outbound.cfg`，保留节点实际的管理端口、媒体地址和 MI 配置。新版使用 `cfgutils` 锁和 `dialog` 的 `callLimit` 对话计数。旧版路由不会执行并发限制。
+2. 按[号码变换升级与回退](./management.md#升级与回退)同步模块与路由，保留节点实际的管理端口、媒体地址和 MI 配置。新版使用 `cfgutils` 锁和 `dialog` 的 `callLimit` 对话计数。旧版路由不会执行并发限制。
 3. 先用 `opensips -V` 核对 4.x 版本，再执行 `opensips -C -f "/etc/opensips/opensips.cfg"`。模块配置变更需要在存量通话结束后重启 OpenSIPS。将测试话机的[并发上限](./management.md#通话并发上限)设为 1，保持一路振铃或接通，再次呼叫应收到 `480 over limit`。结束第一路后重试应能转发。
-4. 如需取消某项限制，在管理端将该项改回 0。若需回退版本，先成套恢复上述三份配置，检查并重启 OpenSIPS 后再回退管理端。保留业务库新增列。
+4. 如需取消某项限制，在管理端将该项改回 0。若需回退版本，先按上述说明成套恢复模块与路由，检查并重启 OpenSIPS 后再回退管理端。保留业务库新增列。
 
 ### 运营商呼入联调
 
 1. 中继管理中为来话运营商打开「接收」。核对来话来源 IP、源端口和传输协议。只有对端地址与实际来话来源不同时，才需要单独填写来话来源。
-2. 在「呼入路由」新增并启用规则，选择来源运营商，填写 INVITE 请求 URI 中的完整被叫号码，例如 `12345`，再选择已启用账户下的分机或客户中继。分机必须已注册，客户中继必须开启「送话」。
+2. 在「呼入路由」新增并启用规则，选择来源运营商，填写完整被叫号码，例如 `12345`。默认取 INVITE 请求 URI 中的被叫，配置了运营商接收规则时取规整后的被叫。选择已启用账户下的分机或客户中继。分机必须已注册，客户中继必须开启「送话」。
 3. 确认 RTPengine 的 NG 接口与 `modules.cfg` 中的 `rtpengine_sock` 一致，且 SIP 公告地址和 RTPengine 媒体地址均可由对应终端访问。升级时保留已有的 `database.local.cfg` 和节点的通告配置。
 4. 更新 `openvos` 和 OpenSIPS 接入配置。执行 `opensips -C -f "/etc/opensips/opensips.cfg"` 检查，通过后在维护窗口重启。用运营商测试号码检查振铃、接听、双向音频、取消和挂断。
 
@@ -133,9 +133,9 @@ curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:808
 
 ### 分机呼出联调
 
-1. 先升级管理端 `openvos`，再更新 OpenSIPS 的 `opensips.cfg`、`modules.cfg` 和 `routes/main.cfg`、`routes/inbound.cfg`、`routes/outbound.cfg`。保留各节点的监听、公告地址和数据库参数。执行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口重启。
-2. 确认分机已注册，所属账户和话机均已启用。为该账户配置启用的呼出规则，选择已开启「送话」的运营商中继。用「匹配预览」输入实际拨号号码核对出口。
-3. 用该分机拨出带 SDP 的测试呼叫。首个 INVITE 收到 `407 Proxy Authentication Required` 后，话机用注册账户凭据重发 INVITE。OpenSIPS 按最长被叫前缀和同前缀优先级选出口，原被叫数字送到中继对端。接通后核对双向音频、两端挂断和呼出记录。
+1. 先升级管理端 `openvos`，再更新 OpenSIPS 的 `opensips.cfg`，按[号码变换升级与回退](./management.md#升级与回退)同步模块与路由。保留各节点的监听、公告地址和数据库参数。配置检查通过后在维护窗口重启。
+2. 确认分机已注册，所属账户和话机均已启用。为该账户配置启用的呼出规则，选择已开启「送话」的运营商中继。在「匹配预览」选择该话机并输入实际拨号号码，核对出口和送出号码。
+3. 用该分机拨出带 SDP 的测试呼叫。首个 INVITE 收到 `407 Proxy Authentication Required` 后，话机用注册账户凭据重发 INVITE。系统按路由被叫的最长前缀和同前缀优先级选出口，再执行出口号码变换和拨号规则。接通后核对双向音频、两端挂断和呼出记录。
 
 持续收到 `407` 时检查话机的鉴权账号、密码及 From 域。返回 `404` 时核对分机和账户启停、号码前缀、规则启停和运营商中继的「送话」开关。`402 Insufficient Balance` 表示余额加欠费额度不足以发起该付费呼叫，`403 Rate Unavailable` 表示未匹配到可用的销售费率或成本费率。挂断后可从呼出话单详情核对扣费前后余额。
 

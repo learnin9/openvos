@@ -193,7 +193,7 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 	if len(failed.Rows) != 1 || failed.Rows[0].Operator != "admin" || failed.Rows[0].Status != 401 {
 		t.Fatalf("登录失败记录不正确：%+v", failed)
 	}
-	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "carrierAccounts", "rates", "rateGroups", "recharges"} {
+	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "mappings", "carrierAccounts", "rates", "rateGroups", "recharges"} {
 		page := read("resource=" + resource + "&action=create&result=success&ip=127.0.0.1")
 		if len(page.Rows) == 0 {
 			t.Fatalf("缺少 %s 的新增日志", resource)
@@ -204,7 +204,7 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 			}
 		}
 	}
-	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "system"} {
+	for _, resource := range []string{"accounts", "trunks", "extensions", "inbound", "outbound", "mappings", "system"} {
 		if len(read("resource="+resource+"&action=update&result=success").Rows) == 0 {
 			t.Fatalf("缺少 %s 的修改日志", resource)
 		}
@@ -304,14 +304,17 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	}
 	// 在一次性数据库模拟旧月表，验证启动补索引及对原有话单计算时长。
 	if err := db.Exec("ALTER TABLE " + oldTable + ` DROP INDEX call_caller_period, DROP INDEX call_called_period,
-		DROP INDEX call_trunk_ip_period, DROP INDEX call_connected_period, DROP COLUMN trunk_ip, DROP COLUMN connected_seconds, DROP COLUMN failure_reason`).Error; err != nil {
+		DROP INDEX call_trunk_ip_period, DROP INDEX call_connected_period, DROP COLUMN trunk_ip, DROP COLUMN connected_seconds,
+		DROP COLUMN failure_reason, DROP COLUMN route_caller, DROP COLUMN route_called, DROP COLUMN sent_caller`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := schema.Ensure(db); err != nil {
 		t.Fatal(err)
 	}
-	if !db.Migrator().HasColumn(oldTable, "failure_reason") {
-		t.Fatal("已有月表缺少失败原因字段")
+	for _, field := range []string{"failure_reason", "route_caller", "route_called", "sent_caller"} {
+		if !db.Migrator().HasColumn(oldTable, field) {
+			t.Fatalf("已有月表缺少字段 %s", field)
+		}
 	}
 	for _, name := range []string{"call_caller_period", "call_called_period", "call_trunk_ip_period", "call_connected_period"} {
 		if !db.Migrator().HasIndex(oldTable, name) {

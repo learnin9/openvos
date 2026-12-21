@@ -44,13 +44,17 @@ func (s server) failure(c *gin.Context, err error) {
 		c.JSON(404, gin.H{"error": "未找到记录或没有可用路由"})
 		return
 	}
-	if errors.Is(err, telephony.ErrTrunkInUse) || errors.Is(err, billing.ErrReferenceConflict) {
+	if errors.Is(err, telephony.ErrTrunkInUse) || errors.Is(err, telephony.ErrMappingNeedsReview) || errors.Is(err, billing.ErrReferenceConflict) {
 		c.JSON(409, gin.H{"error": err.Error()})
 		return
 	}
 	if errors.As(err, &sql) {
 		switch sql.Number {
 		case 1062:
+			if strings.HasPrefix(c.FullPath(), "/api/mappings") {
+				c.JSON(409, gin.H{"error": "该客户中继的呼入主叫或该账户的话机号码已被映射"})
+				return
+			}
 			if c.FullPath() == "/api/carrierAccounts" || c.FullPath() == "/api/carrierAccounts/:id" {
 				c.JSON(409, gin.H{"error": "同一运营商的结算账号已存在"})
 				return
@@ -147,13 +151,14 @@ func (s server) create(newItem func() creator) gin.HandlerFunc {
 }
 
 var resources = map[string]string{
+	"mappings": "number_mappings",
 	"accounts": "accounts", "extensions": "extensions", "trunks": "trunks",
 	"inbound": "inbound_routes", "outbound": "outbound_routes",
 	"rates": "rates", "rateGroups": "rate_groups",
 }
 
 func (s server) quote(c *gin.Context) {
-	var p billing.QuoteRequest
+	var p telephony.QuoteRequest
 	if !decode(c, &p) {
 		return
 	}
@@ -210,7 +215,16 @@ func (s server) switchState(c *gin.Context) {
 		}
 		entry.Detail = strings.Join(changes, "、")
 	}
-	result := s.db.WithContext(c.Request.Context()).Table(table).Where("id=?", id).Updates(fields)
+	db := s.db.WithContext(c.Request.Context())
+	if table == "number_mappings" && fields["enabled"] == true {
+		if err := telephony.EnableMapping(db, id); err != nil {
+			s.failure(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
+	result := db.Table(table).Where("id=?", id).Updates(fields)
 	if result.Error != nil {
 		s.failure(c, result.Error)
 		return
@@ -230,6 +244,10 @@ func (s server) preview(c *gin.Context) {
 	result, err := p.Lookup(s.db.WithContext(c.Request.Context()))
 	if err != nil {
 		s.failure(c, err)
+		return
+	}
+	if c.Query("numbers") != "1" && p.ExtensionID == 0 && p.CustomerID == 0 && p.Caller == "" {
+		c.JSON(200, gin.H{"code": result.Code, "prefix": result.Prefix, "priority": result.Priority})
 		return
 	}
 	c.JSON(200, result)

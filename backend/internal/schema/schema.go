@@ -35,6 +35,9 @@ func Ensure(db *gorm.DB) error {
 				return err
 			}
 		}
+		if err := conn.AutoMigrate(&telephony.NumberMapping{}); err != nil {
+			return fmt.Errorf("号码变换表迁移失败，%w", err)
+		}
 		if err := conn.AutoMigrate(&auth.Admin{}, &auth.LoginIP{}); err != nil {
 			return fmt.Errorf("认证表迁移失败，%w", err)
 		}

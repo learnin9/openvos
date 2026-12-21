@@ -8,15 +8,6 @@ import (
 	"openvos/internal/validation"
 )
 
-type QuoteRequest struct {
-	AccountID  uint64  `json:"accountId,string"`
-	CustomerID *uint64 `json:"customerId,string"`
-	CarrierID  uint64  `json:"carrierId,string"`
-	Caller     string  `json:"caller"`
-	Called     string  `json:"called"`
-	DurationMS uint32  `json:"durationMs"`
-}
-
 type Charge struct {
 	Group        string `json:"group"`
 	CalledPrefix string `json:"calledPrefix"`
@@ -99,46 +90,11 @@ func matchRate(db *gorm.DB, groupID *uint64, kind, label, called, caller string)
 	return MatchedRate{Rate: rate, Group: group.Name}, nil
 }
 
-func MatchRates(db *gorm.DB, saleGroupID, costGroupID *uint64, called, caller string) (RatePair, error) {
+func MatchRates(db *gorm.DB, saleGroupID, costGroupID *uint64, called, caller, costCalled, costCaller string) (RatePair, error) {
 	sale, err := matchRate(db, saleGroupID, Sale, "客户销售", called, caller)
 	if err != nil {
 		return RatePair{}, err
 	}
-	cost, err := matchRate(db, costGroupID, Cost, "运营商成本", called, caller)
+	cost, err := matchRate(db, costGroupID, Cost, "运营商成本", costCalled, costCaller)
 	return RatePair{Sale: sale, Cost: cost}, err
-}
-
-// Preview 仅试算选定的呼出路径，不产生话单。显式指定的客户中继费率组优先于账户默认组。
-func (p QuoteRequest) Preview(db *gorm.DB) (Quote, error) {
-	var q Quote
-	if p.AccountID == 0 || p.CarrierID == 0 || !digits.MatchString(p.Called) || (p.Caller != "" && !digits.MatchString(p.Caller)) {
-		return q, validation.Error("请选择账户、落地中继并填写数字号码")
-	}
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var account, customer, carrier struct{ RateGroupID *uint64 }
-		if err := tx.Table("accounts").Select("rate_group_id").Where("id=?", p.AccountID).Take(&account).Error; err != nil {
-			return err
-		}
-		if p.CustomerID != nil {
-			err := tx.Table("trunks").Select("rate_group_id").Where("id=? AND account_id=? AND kind='customer'", *p.CustomerID, p.AccountID).Take(&customer).Error
-			if err != nil {
-				return err
-			}
-			if customer.RateGroupID != nil {
-				account.RateGroupID = customer.RateGroupID
-			}
-		}
-		if err := tx.Table("trunks AS t").Select("COALESCE(t.rate_group_id, ca.rate_group_id) AS rate_group_id").
-			Joins("LEFT JOIN carrier_accounts ca ON ca.id=t.carrier_account_id").
-			Where("t.id=? AND t.kind='carrier'", p.CarrierID).Take(&carrier).Error; err != nil {
-			return err
-		}
-		rates, err := MatchRates(tx, account.RateGroupID, carrier.RateGroupID, p.Called, p.Caller)
-		if err != nil {
-			return err
-		}
-		q = rates.Calculate(p.DurationMS)
-		return nil
-	})
-	return q, err
 }

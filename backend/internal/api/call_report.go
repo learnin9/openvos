@@ -14,7 +14,7 @@ func reportHeaders(scope string) []string {
 			"客户账户", "呼叫结果", "计费秒数", "客户应收（元）"}
 	}
 	return []string{"话单ID", "Call-ID", "发起时间", "接听时间", "结束时间", "主叫", "原始被叫", "送出被叫",
-		"运营商", "运营商结算账号", "落地中继", "呼叫结果", "计费秒数", "运营商核算成本（元）"}
+		"运营商", "运营商结算账号", "落地中继", "呼叫结果", "计费秒数", "运营商核算成本（元）", "送出主叫"}
 }
 
 func reportRow(r telephony.CallRecord, scope string) []string {
@@ -39,10 +39,10 @@ func reportRow(r telephony.CallRecord, scope string) []string {
 	row = append(row, r.Caller, r.Called, r.SentCalled, r.CarrierAccountName,
 		r.CarrierAccountNumber, r.Carrier, result)
 	if r.Charges == nil {
-		return append(row, "", "")
+		return append(row, "", "", r.SentCaller)
 	}
 	amount, _ := r.Charges.Cost.MarshalText()
-	return append(row, strconv.FormatInt(r.Charges.CostSeconds, 10), string(amount))
+	return append(row, strconv.FormatInt(r.Charges.CostSeconds, 10), string(amount), r.SentCaller)
 }
 
 func reportOutcome(r telephony.CallRecord) string {

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"openvos/internal/telephony"
+	"openvos/internal/validation"
 )
 
 func (s server) inboundCall(c *gin.Context) {
@@ -23,7 +25,29 @@ func (s server) inboundCall(c *gin.Context) {
 		return
 	}
 	call := telephony.InboundCall{Source: source, Proto: proto, DID: c.Param("did")}
-	target, err := call.Lookup(s.db.WithContext(c.Request.Context()))
+	var callID, caller string
+	validBody := false
+	if c.Request.Method == http.MethodPost {
+		body, readErr := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
+		var ok bool
+		callID, caller, ok = strings.Cut(string(body), "\n")
+		callID = strings.TrimSuffix(callID, "\r")
+		validBody = readErr == nil && ok && callID != "" && len(callID) <= 255 && len(caller) <= 128 && !strings.ContainsAny(caller, "\r\n")
+		if !validBody {
+			caller = ""
+		}
+	}
+	var target telephony.InboundTarget
+	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var err error
+		target, err = call.Lookup(tx, caller)
+		return err
+	}, &callReadOnly)
+	var invalid validation.Error
+	if errors.As(err, &invalid) {
+		c.Status(484)
+		return
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		c.Status(http.StatusNotFound)
 		return
@@ -32,25 +56,29 @@ func (s server) inboundCall(c *gin.Context) {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
-	kind, uri := target.URI(call.DID)
+	kind, uri := target.URI(target.Sent.Called)
 	if uri == "" {
 		c.Status(http.StatusServiceUnavailable)
 		return
 	}
 	// 兼容旧版节点的 GET 查询。只有新节点在初始 INVITE 提交呼叫信息。
 	var recordID uint64
+	record := telephony.CallRecord{Caller: caller, Called: call.DID,
+		RouteCaller: target.Route.Caller, RouteCalled: target.Route.Called,
+		SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called}
+	if !supportsRoute(c, kind, target.CallLimits, record) {
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
 	if c.Request.Method == http.MethodPost {
-		body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
-		callID, caller, ok := strings.Cut(string(body), "\n")
-		callID = strings.TrimSuffix(callID, "\r")
-		if err == nil && ok && callID != "" && len(callID) <= 255 && len(caller) <= 128 {
+		if validBody {
 			destination := target.Customer
 			if kind == "phone" {
 				destination = target.Username + "@" + target.Domain
 			}
 			trunkIP := source.Addr().String()
-			record := telephony.CallRecord{Direction: "inbound", Account: target.Account, TrunkIP: &trunkIP,
-				Carrier: target.Carrier, Caller: caller, Called: call.DID, Target: destination, CallID: callID}
+			record.Direction, record.Account, record.TrunkIP = "inbound", target.Account, &trunkIP
+			record.Carrier, record.Target, record.CallID = target.Carrier, destination, callID
 			if err := s.recordCall(c, &record); err != nil {
 				s.log.Warn("呼入记录写入失败", zap.Bool("timeout", errors.Is(err, context.DeadlineExceeded)))
 			} else {
@@ -61,7 +89,7 @@ func (s server) inboundCall(c *gin.Context) {
 		}
 	}
 	if c.Query("limits") == "1" {
-		writeLimitedRoute(c, kind, uri, recordID, target.CallLimits)
+		writeNumberRoute(c, kind, uri, recordID, target.CallLimits, record)
 		return
 	}
 	if recordID != 0 && c.Query("events") == "1" {
@@ -69,6 +97,30 @@ func (s server) inboundCall(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, "%s|%s", kind, uri)
+}
+
+// 在写入话单前拒绝旧节点无法执行的改写，避免留下没有结束事件的记录。
+func supportsRoute(c *gin.Context, kind string, limits telephony.CallLimits, r telephony.CallRecord) bool {
+	if c.Request.Method == http.MethodGet || c.Query("limits") == "1" && c.Query("rewrite") == "1" {
+		return true
+	}
+	return r.SentCaller == r.Caller && (kind == "phone" || r.SentCalled == r.Called) && limits.MappedID == 0
+}
+
+// 旧节点继续接收七段响应。只有显式声明支持号码改写的节点才接收附加字段。
+func writeNumberRoute(c *gin.Context, kind, uri string, id uint64, limits telephony.CallLimits, r telephony.CallRecord) {
+	writeLimitedRoute(c, kind, uri, id, limits)
+	if c.Query("rewrite") != "1" {
+		return
+	}
+	caller, called := "-", "-"
+	if r.SentCaller != r.Caller {
+		caller = r.SentCaller
+	}
+	if kind == "trunk" && r.SentCalled != r.Called {
+		called = r.SentCalled
+	}
+	fmt.Fprintf(c.Writer, "|%s|%s|e%d|%d", caller, called, limits.MappedID, limits.MappedLimit)
 }
 
 // 新节点即使没有呼入话单也要检查上限。t 和 e 区分主键可能相同的中继与话机。

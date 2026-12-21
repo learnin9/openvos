@@ -1,6 +1,12 @@
 body:has(dialog[open], aside.open) { overflow: hidden; }
 dialog { --pad: 20px; margin: auto; border: none; padding: 0; color: var(--ink); width: min(480px, 94vw); max-height: 92dvh; border-radius: 16px; box-shadow: 0 16px 46px #10283b26, 0 3px 10px #10283b0c; }
 .compact-dialog { width: min(384px, 94vw); }
+.dial-plan { border-top: 1px solid var(--line); padding-top: 12px; }
+.dial-plan summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+.dial-plan :is(p, label:not(.check)) { margin: 10px 0; }
+.dial-plan textarea { width: 100%; border: 1px solid #8395a5; border-radius: 8px; padding: 7px 10px; resize: vertical; font-family: monospace; }
+.dial-plan .check { min-height: 34px; }
+.access-list.mappings td:not(:last-child) { white-space: normal; overflow-wrap: anywhere; max-width: 240px; }
 dialog::backdrop { background: #10273b66; }
 @media (prefers-reduced-motion: no-preference) {
   dialog[open] { animation: dialog-in .18s cubic-bezier(.16,.74,.28,1); }

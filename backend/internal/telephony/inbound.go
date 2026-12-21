@@ -14,6 +14,8 @@ type InboundCall struct {
 
 // CallLimits 用业务主键关联两个方向的对话，改名或调整上限时仍计入已有通话。
 type CallLimits struct {
+	MappedID      uint64
+	MappedLimit   uint16
 	CarrierID     uint64
 	CarrierLimit  uint16
 	ExtensionID   uint64
@@ -22,6 +24,9 @@ type CallLimits struct {
 }
 
 type InboundTarget struct {
+	Plan  *DialPlan `gorm:"type:text;serializer:json"`
+	Route Numbers   `gorm:"-"`
+	Sent  Numbers   `gorm:"-"`
 	CallLimits
 	Account      string
 	Carrier      string
@@ -33,23 +38,40 @@ type InboundTarget struct {
 	GatewayProto string
 }
 
-func (c InboundCall) Lookup(db *gorm.DB) (InboundTarget, error) {
+func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 	var target InboundTarget
 	if !digits.MatchString(c.DID) {
 		return target, gorm.ErrRecordNotFound
 	}
-	err := db.Table("inbound_routes AS r").
-		Select(`a.code AS account, src.code AS carrier, t.code AS customer, e.username, e.domain,
-			t.gateway_ip, t.gateway_port, t.gateway_proto, src.id AS carrier_id, src.max_calls AS carrier_limit,
+	src, err := SourceTrunk(db, c.Source, c.Proto)
+	if err == nil && (src.Kind != "carrier" || !src.AllowReceive) {
+		return target, gorm.ErrRecordNotFound
+	}
+	if err != nil {
+		return target, err
+	}
+	n, err := (Numbers{Caller: caller, Called: c.DID}).receive(src.Plan)
+	if err != nil {
+		return target, err
+	}
+	err = db.Table("inbound_routes AS r").
+		Select(`a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
+			t.gateway_ip, t.gateway_port, t.gateway_proto,
 			e.id AS extension_id, t.id AS customer_id, COALESCE(e.max_calls, t.max_calls) AS endpoint_limit`).
-		Joins("JOIN trunks AS src ON src.id=r.source_trunk_id AND src.kind='carrier' AND src.allow_receive=1").
 		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1").
 		Joins("LEFT JOIN extensions AS e ON e.id=r.extension_id AND e.account_id=r.account_id AND e.enabled=1").
 		Joins("LEFT JOIN trunks AS t ON t.id=r.target_trunk_id AND t.account_id=r.account_id AND t.kind='customer' AND t.allow_send=1").
-		Where("src.source_ip=? AND src.source_port=? AND src.source_proto=? AND r.did=? AND r.enabled=1",
-			c.Source.Addr().Unmap().String(), c.Source.Port(), c.Proto, c.DID).
+		Where("r.source_trunk_id=? AND r.did=? AND r.enabled=1", src.ID, n.Called).
 		Where("e.id IS NOT NULL OR t.id IS NOT NULL").
 		Take(&target).Error
+	if err == nil {
+		target.Carrier, target.CarrierID, target.CarrierLimit = src.Code, src.ID, src.MaxCalls
+		target.Route = n
+		target.Sent, err = n.send(target.Plan)
+		if target.Username != "" {
+			target.Sent.Called = target.Username
+		}
+	}
 	return target, err
 }
 

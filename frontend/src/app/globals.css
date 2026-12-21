@@ -254,6 +254,10 @@ tbody tr:hover { background: #f6fbfa; }
 .accounts th[data-label="话机数"] { width: 3.375rem; }
 .accounts th:is([data-label="客户中继数"], [data-label="销售费率组"]) { width: 5.25rem; }
 .accounts th:last-child { width: 17.5rem; }
+@media (width > 1920px), (width: 1920px) and (min-resolution: 2dppx) {
+  .accounts th[data-label="账户编码"] { width: 9rem; }
+  .accounts th[data-label="账户名称"] { width: 12rem; }
+}
 .access-list.trunks { min-width: 67rem; }
 .trunks th[data-label="中继编码"] { width: 6.375rem; }
 .trunks th[data-label="角色"] { width: 3.375rem; }

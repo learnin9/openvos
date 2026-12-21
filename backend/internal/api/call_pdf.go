@@ -63,7 +63,7 @@ func newPDFReport(dir string, job callExport, headers []string) (*pdfReport, err
 	if job.Scope == "customer" {
 		r.widths = []float64{17, 36, 34, 34, 34, 12, 21, 21, 22, 22, 12, 16}
 	} else {
-		r.widths = []float64{13, 27, 30, 30, 30, 17, 17, 17, 18, 19, 16, 19, 12, 16}
+		r.widths = []float64{13, 25, 25, 25, 25, 17, 17, 17, 18, 19, 16, 19, 12, 16, 17}
 	}
 	r.startVolume()
 	return r, r.pdf.Error()

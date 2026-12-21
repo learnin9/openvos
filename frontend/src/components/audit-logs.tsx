@@ -5,6 +5,7 @@ import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 import { RecordScroll } from "./record-scroll";
 
 const resources: Record<string, string> = {
+  mappings: "号码变换",
   auth: "登录与密码", accounts: "账户", recharges: "充值", trunks: "中继", extensions: "话机",
   inbound: "呼入路由", outbound: "呼出路由", carrierAccounts: "运营商结算账户", rateGroups: "费率组",
   rates: "费率", "rate-bindings": "费率绑定", calls: "话单", system: "系统设置",

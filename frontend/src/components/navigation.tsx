@@ -1,8 +1,8 @@
-import { Activity, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet, Building2, ClipboardList, SquareTerminal } from "lucide-react";
+import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X, Tags, History, Wallet, Building2, ClipboardList, SquareTerminal } from "lucide-react";
 import { Section, sectionTitle } from "../lib/access";
 import { useEffect, useRef } from "react";
 
-const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings };
+const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings };
 
 export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
   const dismiss = useRef<HTMLButtonElement>(null);

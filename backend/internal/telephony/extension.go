@@ -15,13 +15,14 @@ var digits = regexp.MustCompile(`^[0-9]{1,64}$`)
 var domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 type Extension struct {
-	ID        uint64 `json:"id,string"`
-	AccountID uint64 `json:"accountId,string"`
-	Username  string `json:"username"`
-	Domain    string `json:"domain"`
-	MaxCalls  uint16 `json:"maxCalls" gorm:"not null;default:0"`
-	Enabled   bool   `json:"enabled"`
-	Online    bool   `json:"online" gorm:"->;-:migration"`
+	Plan      *DialPlan `json:"plan,omitempty" gorm:"type:text;serializer:json"`
+	ID        uint64    `json:"id,string"`
+	AccountID uint64    `json:"accountId,string"`
+	Username  string    `json:"username"`
+	Domain    string    `json:"domain"`
+	MaxCalls  uint16    `json:"maxCalls" gorm:"not null;default:0"`
+	Enabled   bool      `json:"enabled"`
+	Online    bool      `json:"online" gorm:"->;-:migration"`
 }
 
 type ExtensionInput struct {
@@ -31,6 +32,9 @@ type ExtensionInput struct {
 }
 
 func (e *ExtensionInput) validate() error {
+	if err := e.Plan.validate("phone"); err != nil {
+		return err
+	}
 	e.Domain = strings.ToLower(strings.TrimSpace(e.Domain))
 	if !digits.MatchString(e.Username) || len(e.Domain) > 64 || !domainPattern.MatchString(e.Domain) || e.AccountID == 0 {
 		return validation.Error("请检查话机号码、域名及所属账户")

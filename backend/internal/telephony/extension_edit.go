@@ -20,15 +20,20 @@ func (e *ExtensionInput) Update(db *gorm.DB, id uint64) error {
 		if (current.Username != e.Username || current.Domain != e.Domain) && e.Password == "" {
 			return validation.Error("修改话机号码或 SIP 域名时，请填写注册密码")
 		}
+		if current.AccountID != e.AccountID || current.Username != e.Username {
+			if err := reviewDeviceMappings(tx, "extension_id", id); err != nil {
+				return err
+			}
+		}
 		if e.Password != "" {
 			err := opensips.UpdateSubscriber(tx, e.OpenSIPSDatabase, current.Username, current.Domain, e.Username, e.Domain, e.Password)
 			if err != nil {
 				return err
 			}
 		}
-		return tx.Model(&current).Updates(map[string]any{
-			"username": e.Username, "domain": e.Domain, "account_id": e.AccountID,
-			"max_calls": e.MaxCalls, "enabled": e.Enabled,
-		}).Error
+		if e.Plan == nil {
+			e.Plan = current.Plan
+		}
+		return tx.Model(&current).Select("Username", "Domain", "AccountID", "MaxCalls", "Enabled", "Plan").Updates(&e.Extension).Error
 	})
 }

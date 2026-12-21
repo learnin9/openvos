@@ -6,12 +6,15 @@ import (
 	"gorm.io/gorm"
 )
 
-func CarrierSourceAllowed(db *gorm.DB, ip string, port uint16, proto string) (bool, error) {
-	var allowed bool
-	err := db.Raw(`SELECT EXISTS(SELECT 1 FROM trunks
- WHERE source_ip=? AND source_port=? AND source_proto=? AND kind='carrier' AND (allow_receive=1 OR allow_send=1))`,
-		ip, port, proto).Scan(&allowed).Error
-	return allowed, err
+// SourceTrunk 与数据库唯一键一致，禁止仅凭主叫号码识别中继。
+func SourceTrunk(db *gorm.DB, peer netip.AddrPort, proto string) (Trunk, error) {
+	var t Trunk
+	err := db.Where("source_ip=? AND source_port=? AND source_proto=?", peer.Addr().Unmap().String(), peer.Port(), proto).Take(&t).Error
+	return t, err
+}
+
+func (t Trunk) AllowsOutbound() bool {
+	return t.Kind == "customer" && t.AccountID != nil && t.AllowReceive && t.Plan != nil && t.Plan.CustomerOutbound
 }
 
 func CarrierProbeTargets(db *gorm.DB) ([]string, error) {

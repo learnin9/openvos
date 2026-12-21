@@ -283,6 +283,7 @@ func (s server) calls(c *gin.Context) {
 			for i := range result.Rows {
 				row := &result.Rows[i]
 				row.Carrier, row.Target, row.SentCalled = "", "", ""
+				row.RouteCaller, row.RouteCalled, row.SentCaller = "", "", ""
 				row.TrunkIP = nil
 				row.CarrierAccountID, row.CarrierAccountName, row.CarrierAccountNumber = nil, "", ""
 				row.PricingIssue = ""

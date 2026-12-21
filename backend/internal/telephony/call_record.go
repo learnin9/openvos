@@ -27,6 +27,9 @@ type CallRecord struct {
 	Caller               string             `json:"caller" gorm:"size:128;not null;index:call_caller_period,priority:1"`
 	Called               string             `json:"called" gorm:"size:64;not null;index:call_called_period,priority:1"`
 	SentCalled           string             `json:"sentCalled,omitempty" gorm:"size:64;not null;default:''"`
+	RouteCaller          string             `json:"routeCaller,omitempty" gorm:"size:128;not null;default:''"`
+	RouteCalled          string             `json:"routeCalled,omitempty" gorm:"size:64;not null;default:''"`
+	SentCaller           string             `json:"sentCaller,omitempty" gorm:"size:128;not null;default:''"`
 	Target               string             `json:"target" gorm:"size:160;not null"`
 	CallID               string             `json:"callId" gorm:"size:255;not null"`
 	AnsweredAt           *time.Time         `json:"answeredAt"`

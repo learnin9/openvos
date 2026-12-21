@@ -124,8 +124,13 @@ def provision():
                  gatewayIp="127.0.0.4", gatewayPort=5080, gatewayProto="udp", allowSend=True, allowReceive=True)
     api("trunks", dict(trunk, maxCalls=65536), 400)
     api("trunks", trunk, 201)
-    api("trunks", dict(trunk, code="GW2", sourcePort=5071, gatewayPort=5081), 201)
+    for code in ("", "上海 电信", "上海/电信", "沪" * 33):
+        api("trunks", dict(trunk, code=code, sourcePort=5071), 400)
+    backup_code = "备用落地-" + "𠮷" * 27
+    api("trunks", dict(trunk, code=backup_code, sourcePort=5071, gatewayPort=5081), 201)
+    api("trunks", dict(trunk, code=backup_code, sourcePort=5072), 409)
     second, first = api("access")["trunks"]
+    assert second["code"] == backup_code
     assert first["sourceIp"] == "127.0.0.3" and first["gatewayIp"] == "127.0.0.4" and first["maxCalls"] == 0
     assert (second["sourcePort"], second["gatewayPort"]) == (5071, 5081)
     second_edit = "trunks/" + second["id"]
@@ -512,6 +517,227 @@ def digest_header(header, method, uri, domain, password, algorithm, challenge):
             f'nonce="{nonce}", uri="{uri}", qop=auth, nc=00000001, cnonce="{cnonce}", response="{response}"')
 
 
+def check_inbound_transform(carrier_code):
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as pbx, udp() as rtp):
+        carrier.bind(("127.0.0.3", 5075))
+        pbx.bind(("127.0.0.6", 5090))
+        carrier.settimeout(2)
+        pbx.settimeout(2)
+        uri = "sip:8010124@127.0.0.1"
+        via = "Via: SIP/2.0/UDP 127.0.0.3:5075;branch=z9hG4bK" + uuid4().hex
+        # 来话 To 只有主机和端口。出口补入规整后的被叫，应答仍须恢复原值。
+        origin = "sip:88001@127.0.0.3:5075;user=phone"
+        to = "sip:127.0.0.1:5060;transport=udp"
+        headers = [via, f"From: <{origin}>;tag=carrier", f"To: <{to}>",
+                   "Call-ID: inbound-rewrite", "Max-Forwards: 70"]
+        identities = ["P-Asserted-Identity", "P-Preferred-Identity", "Remote-Party-ID"]
+        send(carrier, [f"INVITE {uri} SIP/2.0"] + headers + ["CSeq: 1 INVITE", f"Contact: <{origin}>"]
+             + [f"{name}: <{origin}>" for name in identities], sdp(rtp.getsockname()[1]))
+        forwarded = receive(pbx, "INVITE sip:021124@127.0.0.6:5090;transport=udp SIP/2.0")
+        assert "From: <sip:66001@127.0.0.3:5075;user=phone>" in forwarded, forwarded
+        assert "To: <sip:021124@127.0.0.1:5060;transport=udp>" in forwarded, forwarded
+        assert all(name + ":" not in forwarded for name in identities), forwarded
+        respond(pbx, forwarded, "486 Busy Here")
+        receive(pbx, "ACK ")
+        final = receive(carrier, "SIP/2.0 486")
+        assert f"From: <{origin}>" in final and f"To: <{to}>" in final, final
+        headers[2] = re.search(r"^To: .*", final, re.M)[0].rstrip()
+        send(carrier, [f"ACK {uri} SIP/2.0"] + headers + ["CSeq: 1 ACK"])
+    row = api("calls?direction=inbound")["rows"][0]
+    assert row["carrier"] == carrier_code, row
+    assert [row[k] for k in ("caller", "called", "routeCaller", "routeCalled", "sentCaller", "sentCalled")] == [
+        "88001", "8010124", "66001", "010124", "66001", "021124"], row
+
+
+def check_number_transforms(account_id, extension_id):
+    snapshot = api("access")
+    gw = next(t for t in snapshot["trunks"] if t["code"] == "GW1-EDIT")
+    original_code = gw["code"]
+    gw["code"] = "上海电信-GW1"
+    pbx = next(t for t in snapshot["trunks"] if t["code"] == "PBX1")
+    phone = snapshot["extensions"][0]
+    gw_path, pbx_path = "trunks/" + gw["id"], "trunks/" + pbx["id"]
+    phone_path = "extensions/" + extension_id
+    caller = "88001"
+    mapping = dict(customerId=pbx["id"], caller=caller, extensionId=extension_id,
+                   called="13800000001", enabled=True, note="隔离联调")
+    api("mappings", mapping, 201)
+    api("mappings", mapping, 409)
+    item = api("access")["mappings"][0]
+    assert item["accountId"] == account_id and item["username"] == "1001"
+    path = "mappings/" + item["id"]
+    api(path, dict(mapping, note="编辑映射"), 204, "PUT")
+    api("outbound", dict(accountId=account_id, prefix="1", priority=1, targetTrunkId=gw["id"], enabled=True), 201)
+    preview = dict(accountId=account_id, customerId=pbx["id"], caller=caller, number="991001")
+    api("preview", preview, 400)
+    api(phone_path, dict(phone, plan=dict(inCalled="9:?")), 400, "PUT")
+    api(phone_path, dict(phone, plan=dict(inCaller="1001:81001", inCalled="9:")), 204, "PUT")
+    pbx_plan = dict(customerOutbound=True, mapCaller=True, useExtension=True, billExtension=True,
+                    inCalled="9:", outCalled="010:021")
+    api(pbx_path, dict(pbx, plan=pbx_plan), 204, "PUT")
+    gw_plan = dict(mapCalled=True, inCaller="88:66", inCalled="8:", outCaller="81001:02188880001", outCalled="*:0086*")
+    api(gw_path, dict(gw, plan=gw_plan), 204, "PUT")
+    with closing(http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)) as conn:
+        conn.request("GET", "/internal/trunks/inbound/udp/127.0.0.3/5075/8010124")
+        response = conn.getresponse()
+        assert response.read().startswith(b"trunk|sip:021124@"), response.status
+    check_inbound_transform(gw["code"])
+    phone_match = api("preview", dict(accountId=account_id, extensionId=extension_id, number="91001"))
+    result = api("preview", preview)
+    assert result["original"] == dict(caller=caller, called="991001"), result
+    assert result["code"] == gw["code"], result
+    assert result["route"] == phone_match["route"] == dict(caller="81001", called="1001"), result
+    assert result["sent"] == dict(caller="02188880001", called="008613800000001"), result
+    # 命中停用话机时，入口与出口均须拒绝。未命中时仍可按原号码选路。
+    direct = dict(accountId=account_id, number="1001")
+    api(phone_path, dict(enabled=False), 204, "PATCH")
+    api("preview", dict(preview, number="91002"), 404)
+    api("preview?numbers=1", direct, 404)
+    through = api("preview", dict(preview, caller="88002", number="91002"))
+    assert through["sent"] == dict(caller="88002", called="00861002"), through
+    api(phone_path, dict(enabled=True), 204, "PATCH")
+    assert api("preview?numbers=1", direct)["sent"]["called"] == "008613800000001"
+    api(path, dict(enabled=False), 204, "PATCH")
+    assert api("preview?numbers=1", direct)["sent"]["called"] == "00861001"
+    api("preview", preview, 404)
+    api(path, dict(enabled=True), 204, "PATCH")
+    cost = next(g["id"] for g in snapshot["rateGroups"] if g["name"] == "落地价")
+    api("rates", dict(groupId=cost, calledPrefix="0086", callerPrefix="021", firstSeconds=60,
+                      nextSeconds=60, firstPrice="0.09", nextPrice="0.09", enabled=True), 201)
+    quote = dict(accountId=account_id, customerId=pbx["id"], carrierId=gw["id"],
+                 called="991001", caller=caller, durationMs=1000)
+    assert api("quote", quote)["cost"]["amount"] == "0.05"
+    api(gw_path, dict(gw, plan=dict(gw_plan, costAfter=True)), 204, "PUT")
+    assert api("quote", quote)["cost"]["amount"] == "0.09"
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as customer,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier, udp() as rtp):
+        customer.bind(("127.0.0.6", 5070))
+        carrier.bind(("127.0.0.4", 5082))
+        customer.settimeout(2)
+        carrier.settimeout(2)
+        uri = "sip:991001@127.0.0.1"
+        via = "Via: SIP/2.0/UDP 127.0.0.6:5070;branch=z9hG4bK" + uuid4().hex
+        from_uri = "sip:88001@pbx.test:5070;user=phone"
+        to_uri = "sip:991001@127.0.0.1:5060;transport=udp"
+        headers = [via, f"From: <{from_uri}>;tag=customer", f"To: <{to_uri}>",
+                   "Call-ID: number-rewrite", "Max-Forwards: 70"]
+        send(customer, [f"INVITE {uri} SIP/2.0"] + headers +
+             ["CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.6:5070>"], sdp(rtp.getsockname()[1]))
+        forwarded = receive(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
+        assert from_uri.replace("88001@", "02188880001@") in forwarded, forwarded
+        assert to_uri.replace("991001@", "008613800000001@") in forwarded, forwarded
+        respond(carrier, forwarded, "486 Busy Here")
+        receive(carrier, "ACK ")
+        final = receive(customer, "SIP/2.0 486")
+        assert from_uri in final and to_uri in final, final
+        headers[2] = re.search(r"^To: .*", final, re.M)[0].rstrip()
+        send(customer, [f"ACK {uri} SIP/2.0"] + headers + ["CSeq: 1 ACK"])
+    cdr = api("calls?direction=outbound")["rows"][0]
+    assert cdr["carrier"] == gw["code"], cdr
+    assert [cdr[k] for k in ("caller", "called", "routeCaller", "routeCalled", "sentCaller", "sentCalled")] == [
+        caller, "991001", "81001", "1001", "02188880001", "008613800000001"], cdr
+    # 另一个账户的中继没有自己的路由。仅显式授权的映射可以使用话机账户。
+    other = next(a["id"] for a in snapshot["accounts"] if a["id"] != account_id)
+    api("trunks", dict(pbx, code="PBX2", accountId=other, sourceIp="127.0.0.7", maxCalls=0,
+                       gatewayIp="127.0.0.7", plan=pbx_plan), 201)
+    second = api("access")["trunks"][0]
+    shared = dict(preview, accountId=other, customerId=second["id"])
+    api("preview", shared, 404)
+    api(path, dict(mapping, customerId=second["id"]), 204, "PUT")
+    api("preview", preview, 404)
+    assert api("preview", shared)["account"] == "A01"
+    api("preview", dict(shared, caller="1001"), 404)
+    api("accounts/" + other, dict(enabled=False), 204, "PATCH")
+    api("preview", shared, 404)
+    api("accounts/" + other, dict(enabled=True), 204, "PATCH")
+    api(gw_path, dict(gw, maxCalls=0, plan=dict(gw_plan, costAfter=True)), 204, "PUT")
+    with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as customer,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier, udp() as rtp, udp() as answer_rtp):
+        customer.bind(("127.0.0.7", 5070))
+        carrier.bind(("127.0.0.4", 5082))
+        customer.settimeout(2)
+        carrier.settimeout(2)
+        call = "mapped-account"
+        via = "Via: SIP/2.0/UDP 127.0.0.7:5070;branch=z9hG4bK"
+        origin = "From: <sip:88001@pbx.test>;tag=customer"
+        headers = [origin, f"Call-ID: {call}", "Max-Forwards: 70"]
+        send(customer, [f"INVITE {uri} SIP/2.0", via + uuid4().hex, f"To: <{uri}>",
+                        "CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.7:5070>"] + headers, sdp(rtp.getsockname()[1]))
+        forwarded = receive(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
+        contact = "sip:008613800000001@127.0.0.4:5082"
+        reply = ["SIP/2.0 200 OK", f"Contact: <{contact}>"]
+        for line in forwarded.splitlines():
+            if line.startswith(("Via:", "Record-Route:", "From:", "To:", "Call-ID:", "CSeq:")):
+                reply.append(line + (";tag=carrier" if line.startswith("To:") else ""))
+        send(carrier, reply, sdp(answer_rtp.getsockname()[1]))
+        answer = receive(customer, "SIP/2.0 200")
+        assert "sip:88001@pbx.test" in answer and uri in answer, answer
+        route = re.search(r"^Record-Route: (.+)\r$", answer, re.M)[1]
+        for seq, method in enumerate(("ACK", "BYE"), 1):
+            send(customer, [f"{method} {contact} SIP/2.0", via + uuid4().hex, f"To: <{uri}>;tag=carrier",
+                            f"CSeq: {seq} {method}", "Route: " + route] + headers)
+            message = receive(carrier, f"{method} {contact} SIP/2.0")
+            assert "sip:02188880001@pbx.test" in message and "sip:008613800000001@127.0.0.1" in message, message
+            if method == "ACK":
+                # 两条中继均不限，只有映射话机限一路。第二通应在分配媒体前被拒绝。
+                branch = via + uuid4().hex
+                second_headers = [branch, origin, "Call-ID: mapped-busy", "Max-Forwards: 70"]
+                send(customer, [f"INVITE {uri} SIP/2.0", f"To: <{uri}>", "CSeq: 1 INVITE",
+                                "Contact: <sip:88001@127.0.0.7:5070>"] + second_headers, sdp(rtp.getsockname()[1]))
+                busy = receive(customer, "SIP/2.0 480")
+                assert_over_limit(busy)
+                to = re.search(r"^To: .*", busy, re.M)[0].rstrip()
+                send(customer, [f"ACK {uri} SIP/2.0", to, "CSeq: 1 ACK"] + second_headers)
+                assert len(ng("list")["calls"]) == 1
+        respond(carrier, message)
+        receive(customer, "SIP/2.0 200")
+
+    def settled():
+        rows = {r["callId"]: r for r in api("calls?direction=outbound")["rows"]}
+        row = rows[call]
+        if not row.get("debit"):
+            raise TimeoutError(row)
+        assert row["accountId"] == account_id and row["callId"] == call, row
+        assert row["debit"]["amount"] == "0.012" and row["charges"]["cost"] == "0.09", row
+        assert not rows["mapped-busy"].get("debit")
+    wait_ready(settled)
+    api(gw_path, dict(gw, plan=dict(gw_plan, costAfter=True)), 204, "PUT")
+    report = download_export(dict(carrierAccount=gw["carrierAccountId"]), "csv")
+    billed = next(r for r in csv.DictReader(report.decode("utf-8-sig").splitlines()) if r["Call-ID"] == call)
+    assert billed["落地中继"] == gw["code"], billed
+    assert [billed[k] for k in ("主叫", "原始被叫", "送出主叫", "送出被叫")] == [
+        caller, "991001", "02188880001", "008613800000001"], billed
+    # 停用后应可改号，旧映射不能直接重新启用。重新编辑后绑定到当前话机。
+    renamed = dict(phone, username="1003", password=PASSWORD)
+    api(phone_path, renamed, 400, "PUT")
+    api(path, dict(enabled=False), 204, "PATCH")
+    api(phone_path, renamed, 204, "PUT")
+    api(path, dict(enabled=True), 409, "PATCH")
+    api(phone_path, dict(phone, password=PASSWORD), 204, "PUT")
+    api(path, dict(mapping, customerId=second["id"]), 204, "PUT")
+    assert api("preview", shared)["account"] == "A01"
+    # 普通更新省略 plan 保留原设置。转户时不继承，且旧映射必须重新核对。
+    second_path = "trunks/" + second["id"]
+    config = {k: v for k, v in second.items() if k != "plan"}
+    api(second_path, config, 204, "PUT")
+    assert api("preview", shared)["account"] == "A01"
+    transferred = dict(config, accountId=account_id)
+    api(second_path, transferred, 400, "PUT")
+    api(path, dict(enabled=False), 204, "PATCH")
+    api(second_path, transferred, 204, "PUT")
+    changed = api("access")
+    assert changed["mappings"][0]["needsReview"]
+    assert not next(t for t in changed["trunks"] if t["id"] == second["id"]).get("plan")
+    api("preview", dict(shared, accountId=account_id), 400)
+    api(path, dict(enabled=True), 409, "PATCH")
+    api(second_path, second, 204, "PUT")
+    api(path, dict(mapping, customerId=second["id"]), 204, "PUT")
+    assert api("preview", shared)["account"] == "A01"
+    api(gw_path, dict(gw, code=original_code, plan=dict(gw_plan, costAfter=True)), 204, "PUT")
+    print("双向号码变换、跨账户计费、规整前后成本、SIP 应答恢复及 ACK/BYE 通过")
+
+
 def check_outbound_call(phone, account_id, extension_id):
     with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier, udp() as caller_rtp, udp() as callee_rtp):
         carrier.bind(("127.0.0.4", 5082))
@@ -746,11 +972,12 @@ def check_carrier_report(cdr, original, replacement):
     customer = dict(accountId=cdr["accountId"], month=params["month"], direction="outbound")
     report = api("calls?" + urlencode(dict(customer, summary="1")))
     assert len(report["rows"]) == 4 and "cost" not in report["totals"], report
-    assert all("trunkIp" not in r for r in report["rows"]), report
+    assert all(not set(r).intersection({"trunkIp", "routeCaller", "routeCalled", "sentCaller", "sentCalled"})
+               for r in report["rows"]), report
     raw = download_export(customer, "csv")
     rows = list(csv.DictReader(raw.decode("utf-8-sig").splitlines()))
     assert len(rows) == 4 and any(r["客户应收（元）"] == "3" for r in rows), rows
-    assert all(s not in raw.decode("utf-8-sig") for s in ["核算成本", "毛利", "落地中继", "上家甲", "上家乙", "00123"])
+    assert all(s not in raw.decode("utf-8-sig") for s in ["核算成本", "毛利", "落地中继", "上家甲", "上家乙", "00123", "送出主叫"])
     assert download_export(customer, "pdf").startswith(b"%PDF-")
     assert download_export(params, "pdf", startDate=start.date().isoformat(), endDate=start.date().isoformat()).startswith(b"%PDF-")
 
@@ -959,6 +1186,7 @@ if __name__ == "__main__":
             seq += 2
         check_inbound_calls(client, account_id, seq)
         check_outbound_call(client, account_id, extension_id)
+        check_number_transforms(account_id, extension_id)
         api("system/wecom", dict(enabled=False), 204, "PUT")
         seq += 4
         assert api("access")["extensions"][0]["online"]

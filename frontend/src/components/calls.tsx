@@ -45,7 +45,11 @@ function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) 
     {!customer && <div><dt>中继 IP</dt><dd>{row.trunkIp || "—"}</dd></div>}
     {!customer && row.direction === "outbound" && <>
       <div><dt>运营商结算账户</dt><dd>{settlementLabel(row)}</dd></div>
-      <div><dt>实际送出被叫</dt><dd>{row.sentCalled || "—"}</dd></div>
+    </>}
+    {!customer && <>
+      <div><dt>原始主叫 / 被叫</dt><dd>{row.caller || "—"} / {row.called}</dd></div>
+      <div><dt>路由主叫 / 被叫</dt><dd>{row.routeCaller || "—"} / {row.routeCalled || "—"}</dd></div>
+      <div><dt>送出主叫 / 被叫</dt><dd>{row.sentCaller || "—"} / {row.sentCalled || "—"}</dd></div>
     </>}
     {!customer && <div><dt>路由目标</dt><dd>{row.target}</dd></div>}
     <div><dt>接听时间</dt><dd>{date(row.answeredAt, callTimeZone)}</dd></div>

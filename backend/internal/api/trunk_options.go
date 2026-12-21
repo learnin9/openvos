@@ -1,12 +1,14 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"openvos/internal/telephony"
 )
@@ -25,16 +27,19 @@ func (s server) carrierSource(c *gin.Context) {
 		c.Status(http.StatusForbidden)
 		return
 	}
-	allowed, err := telephony.CarrierSourceAllowed(s.db.WithContext(c.Request.Context()), peer.Addr().String(), peer.Port(), proto)
-	if err != nil {
-		c.Status(http.StatusServiceUnavailable)
-		return
-	}
-	if !allowed {
+	t, err := telephony.SourceTrunk(s.db.WithContext(c.Request.Context()), peer, proto)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.Status(http.StatusForbidden)
-		return
+	case err != nil:
+		c.Status(http.StatusServiceUnavailable)
+	case t.Kind == "carrier" && (t.AllowReceive || t.AllowSend):
+		c.Status(http.StatusNoContent)
+	case c.Query("customer") == "1" && t.AllowsOutbound():
+		c.Status(http.StatusOK)
+	default:
+		c.Status(http.StatusForbidden)
 	}
-	c.Status(http.StatusNoContent)
 }
 
 func (s server) carrierProbes(c *gin.Context) {

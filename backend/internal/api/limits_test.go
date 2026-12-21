@@ -68,8 +68,19 @@ func TestWriteLimitedRoute(t *testing.T) {
 	}
 }
 
-// 与 opensips/routes/inbound.cfg 中 relay_call 的校验正则保持一致。
-// 后端生成的串必须能被该正则接受，否则呼叫会被判为 503 无效路由结果。
+func TestWriteNumberRoute(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "/?limits=1&rewrite=1", nil)
+	limits := telephony.CallLimits{CarrierID: 7, CarrierLimit: 10, CustomerID: 5, EndpointLimit: 3, MappedID: 2, MappedLimit: 1}
+	record := telephony.CallRecord{Caller: "111", Called: "222", SentCaller: "001", SentCalled: "002"}
+	writeNumberRoute(c, "trunk", "sip:002@example.com", 42, limits, record)
+	if got := w.Body.String(); got != "trunk|sip:002@example.com|42|t7|10|t5|3|001|002|e2|1" {
+		t.Fatal(got)
+	}
+}
+
+// 保留旧节点使用的七段路由格式。
 func TestWriteLimitedRouteMatchesOpenSIPS(t *testing.T) {
 	pattern := regexp.MustCompile(`^(phone|trunk)[|]sip:[^|]+[|][0-9]+[|]t[1-9][0-9]*[|][0-9]{1,5}[|][et][1-9][0-9]*[|][0-9]{1,5}$`)
 	for _, tc := range []struct {

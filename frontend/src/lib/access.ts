@@ -5,11 +5,22 @@ export type Account = {
   id: string; code: string; name: string; billingMode: "prepaid" | "postpaid"; enabled: boolean;
   email?: string; mobile?: string; company?: string;
 };
+export type DialPlan = {
+  inCaller?: string; inCalled?: string; outCaller?: string; outCalled?: string;
+  customerOutbound?: boolean; mapCaller?: boolean; billExtension?: boolean; useExtension?: boolean;
+  mapCalled?: boolean; costAfter?: boolean;
+};
+export type Mapping = {
+  id: string; customerId: string; caller: string; extensionId: string; accountId: string;
+  username: string; called: string; note: string; enabled: boolean; needsReview?: boolean;
+};
 export type Extension = {
+  plan?: DialPlan;
   id: string; accountId: string; username: string; domain: string; online: boolean; enabled: boolean;
   maxCalls: number;
 };
 export type Trunk = {
+  plan?: DialPlan;
   rateGroupId: string | null;
   carrierAccountId: string | null;
   id: string; code: string; accountId: string | null; kind: "carrier" | "customer";
@@ -44,7 +55,7 @@ export type CallRecord = {
   carrierAccountName?: string;
   carrierAccountNumber?: string;
   trunkIp?: string;
-  sentCalled?: string;
+  routeCaller?: string; routeCalled?: string; sentCaller?: string; sentCalled?: string;
 };
 export type CallTotals = { count: number; rated: number; sale: string; cost?: string; profit?: string };
 export type Pagination = { page: number; pages: number; total: number };
@@ -62,21 +73,24 @@ export type AuditEntry = {
   resource: string; action: string; targetId?: string; targetLabel?: string; detail: string; status: number;
 };
 export type Access = {
+  mappings: Mapping[];
   accounts: Account[]; extensions: Extension[]; trunks: Trunk[]; inbound: Inbound[]; outbound: Outbound[];
   rateGroups: RateGroup[]; rates: Rate[];
   carrierAccounts: CarrierAccount[];
 };
-export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], rateGroups: [], rates: [], carrierAccounts: [] };
+export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], mappings: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
 export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings";
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
+export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", mappings: "号码变换", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
 export function sectionTitle(section: Section) {
   return titles[section] + (["accounts", "extensions", "trunks"].includes(section) ? "管理" : "");
 }
 export function groupLabel(group: RateGroup) {
   return group.name + (group.enabled ? "" : "（已停用）");
 }
-export type Match = { code: string; prefix: string; priority: number };
+type Numbers = { caller: string; called: string };
+export type Match = { code: string; prefix: string; priority: number; account: string;
+  original: Numbers; route: Numbers; sent: Numbers; costAfter: boolean };
 export type Session = { username: string; mustChange: boolean };
 export type Captcha = { id: string; image: string };
 export type ServiceStatus = { opensips: boolean; rtpengine: boolean; database: boolean };
@@ -107,7 +121,7 @@ export function request(path: `${ServiceConfigPath}/test`, method: "POST", body:
 export function request(path: `${ServiceConfigPath}/restart`, method: "POST", body: { token: string }): Promise<ServiceConfig>;
 export function request(path: "system/notifications"): Promise<NotificationSettings>;
 export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;
-export function request(path: "preview", method: "POST", body: object): Promise<Match>;
+export function request(path: "preview?numbers=1", method: "POST", body: object): Promise<Match>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
 export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals }>;
 export function request(path: "calls/exports", method: "GET", body: undefined, signal: AbortSignal): Promise<CallExport[]>;

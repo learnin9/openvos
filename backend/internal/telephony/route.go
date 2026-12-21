@@ -94,27 +94,6 @@ func writeRoute(db *gorm.DB, carrierID, id uint64, route any) error {
 	})
 }
 
-type Preview struct {
-	AccountID uint64 `json:"accountId,string"`
-	Number    string `json:"number"`
-}
-
-type Match struct {
-	Code     string `json:"code"`
-	Prefix   string `json:"prefix"`
-	Priority uint32 `json:"priority"`
-}
-
-func (p Preview) Lookup(db *gorm.DB) (Match, error) {
-	var result Match
-	if p.AccountID == 0 || !digits.MatchString(p.Number) {
-		return result, validation.Error("请选择账户并填写被叫号码")
-	}
-	err := outboundRoutes(db, p.Number).Select("t.code,r.prefix,r.priority").
-		Where("r.account_id=?", p.AccountID).Take(&result).Error
-	return result, err
-}
-
 func outboundRoutes(db *gorm.DB, number string) *gorm.DB {
 	return db.Table("outbound_routes AS r").
 		Joins("JOIN accounts a ON a.id=r.account_id AND a.enabled=1").
