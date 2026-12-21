@@ -1,10 +1,10 @@
 import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIncoming, PhoneOutgoing, Server, X,
   Tags, History, Wallet, Building2, ClipboardList, SquareTerminal, ChartNoAxesCombined, ChartColumn, ChartPie,
-  Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen, CalendarClock } from "lucide-react";
+  Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen, CalendarClock, LayoutDashboard } from "lucide-react";
 import { Section, sectionTitle, reportTitles } from "../lib/access";
 import { useEffect, useRef, useState } from "react";
 
-const icons = { accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings,
+const icons = { dashboard: LayoutDashboard, accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings,
   traffic: ChartNoAxesCombined, customerReport: UsersRound, carrierReport: ChartPie, finance: Coins, failures: TriangleAlert, reportManagement: CalendarClock };
 
 const groups: { name: string; icon: typeof Network; links: Section[] }[] = [
@@ -15,15 +15,15 @@ const groups: { name: string; icon: typeof Network; links: Section[] }[] = [
   { name: "系统运维", icon: Wrench, links: ["callMonitor", "sngrep", "auditLogs", "settings"] },
 ];
 
-export function navigationGroup(section: Section) {
+export function navigationGroup(section: Exclude<Section,"dashboard">) {
   return groups.find(group => group.links.includes(section))!;
 }
 
 export function Navigation({ section, open, close }: { section: Section; open: boolean; close: () => void }) {
   const dismiss = useRef<HTMLButtonElement>(null);
-  const active = navigationGroup(section);
-  const [expanded, setExpanded] = useState<string | null>(active.name);
-  useEffect(() => { setExpanded(active.name); }, [active, section]);
+  const active = section === "dashboard" ? undefined : navigationGroup(section);
+  const [expanded, setExpanded] = useState<string | null>(active?.name ?? null);
+  useEffect(() => { setExpanded(active?.name ?? null); }, [active, section]);
   useEffect(() => {
     if (open) dismiss.current?.focus();
   }, [open]);
@@ -37,6 +37,9 @@ export function Navigation({ section, open, close }: { section: Section; open: b
         <button ref={dismiss} aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
       </div>
       <nav aria-label="业务导航">
+        <a href="#dashboard" className="overview-link" aria-current={section === "dashboard" ? "page" : undefined} onClick={close}>
+          <LayoutDashboard size={18} />运营总览
+        </a>
         {groups.map(group => {
           const shown = expanded === group.name;
           const id = "nav-" + group.links[0];

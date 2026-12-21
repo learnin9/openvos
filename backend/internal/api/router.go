@@ -75,7 +75,8 @@ func (s server) router(cfg config.Config) http.Handler {
 		s.auditResult(c)
 		if c.Writer.Status() < 500 && (c.FullPath() == "/internal/trunks/source/:proto/:ip/:port" ||
 			(c.FullPath() == "/api/calls/exports" && c.Request.Method == "GET" && c.Writer.Status() == http.StatusOK) ||
-			((c.FullPath() == "/api/calls" || c.FullPath() == "/api/calls/live") && c.Writer.Status() == http.StatusOK) ||
+			((c.FullPath() == "/api/calls" || c.FullPath() == "/api/calls/live" || c.FullPath() == "/api/system/status" ||
+				strings.HasPrefix(c.FullPath(), "/api/dashboard")) && c.Writer.Status() == http.StatusOK) ||
 			strings.HasPrefix(c.FullPath(), "/internal/trunks/options/")) {
 			return
 		}
@@ -147,6 +148,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/system/smtp/test", s.limit(false), s.testSMTP)
 	g.PUT("/system/wecom", s.saveWeCom)
 	g.GET("/calls/live", s.liveCalls)
+	g.GET("/dashboard", s.dashboard)
+	g.GET("/dashboard/live", s.dashboardLive)
+	g.GET("/dashboard/alerts", s.dashboardAlerts)
 	g.GET("/reports/calls", s.callStatistics)
 	g.GET("/reports/calls/records", s.reportRecords)
 	g.GET("/reports/status", s.reportStatus)

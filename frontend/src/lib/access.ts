@@ -90,8 +90,8 @@ export type ReportStatus = {
 };
 export const reportTitles = { traffic: "话务总览", customerReport: "客户报表", carrierReport: "运营商报表", finance: "收支报表", failures: "失败分析", reportManagement: "报表管理" };
 export type ReportSection = keyof typeof reportTitles;
-export type Section = AccessSection | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings" | ReportSection;
-export const titles = { accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", mappings: "号码变换", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", ...reportTitles, callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
+export type Section = AccessSection | "dashboard" | "calls" | "recharges" | "callMonitor" | "sngrep" | "auditLogs" | "settings" | ReportSection;
+export const titles = { dashboard: "运营总览", accounts: "账户", extensions: "话机", trunks: "中继", inbound: "呼入路由", outbound: "呼出路由", mappings: "号码变换", rates: "费率设置", carrierAccounts: "运营商结算账户", calls: "呼叫记录", recharges: "充值流水", ...reportTitles, callMonitor: "呼叫监控", sngrep: "信令跟踪", auditLogs: "系统日志", settings: "系统设置" };
 export function isReport(section: Section): section is ReportSection {
   return Object.hasOwn(reportTitles, section);
 }
@@ -128,6 +128,10 @@ export function request(path: "access", method?: "GET"): Promise<Access>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
 export function request(path: "system/status"): Promise<ServiceStatus>;
+export function request(path: "system/status", method: "GET", body: undefined, signal: AbortSignal): Promise<ServiceStatus>;
+export function request(path: "dashboard", method: "GET", body: undefined, signal: AbortSignal): Promise<import("./dashboard").DashboardData>;
+export function request(path: "dashboard/alerts", method: "GET", body: undefined, signal: AbortSignal): Promise<import("./dashboard").DashboardAlerts>;
+export function request(path: "dashboard/live", method: "GET", body: undefined, signal: AbortSignal): Promise<Pick<LiveCalls, "connected" | "early">>;
 export function request(path: "system/sngrep"): Promise<SngrepStatus>;
 export function request(path: ServiceConfigPath): Promise<ServiceConfig>;
 export function request(path: `${ServiceConfigPath}/test`, method: "POST", body: ServiceConfig): Promise<{ token: string }>;

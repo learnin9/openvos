@@ -20,6 +20,7 @@ export function AuthGate({ children }: GateProps) {
   }, []);
   async function logout() {
     await request("auth/logout", "POST", {});
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     setConfirmLogout(false);
     setSession(null);
   }

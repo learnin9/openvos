@@ -44,12 +44,16 @@ type LiveCall struct {
 	Answered  *time.Time `json:"answeredAt,omitempty"`
 }
 
+type DialogCounts struct {
+	Connected *int `json:"connected"`
+	Early     *int `json:"early"`
+}
+
 type LiveCalls struct {
-	Connected *int       `json:"connected"`
-	Early     *int       `json:"early"`
-	More      bool       `json:"more"`
-	Calls     []LiveCall `json:"calls"`
-	Total     int        `json:"-"`
+	DialogCounts
+	More  bool       `json:"more"`
+	Calls []LiveCall `json:"calls"`
+	Total int        `json:"-"`
 }
 
 const LivePageSize = 20
@@ -103,24 +107,14 @@ func (m Monitor) liveDialogs(ctx context.Context, offset, pageSize int) ([]liveD
 	return dialogs, total, nil
 }
 
-func (m Monitor) Calls(ctx context.Context, offset, pageSize int) (LiveCalls, error) {
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	statsDone := make(chan map[string]int, 1)
-	go func() {
-		var stats map[string]int
-		if m.openSIPSMI(ctx, "get_statistics", map[string]any{"statistics": []string{"dialog:"}}, &stats) != nil {
-			stats = nil
-		}
-		statsDone <- stats
-	}()
-	dialogs, total, err := m.liveDialogs(ctx, offset, pageSize)
-	if err != nil {
-		return LiveCalls{}, err
+// 首页只读全局计数，不枚举 SIP 对话。缺少计数时保留空值。
+func (m Monitor) Counts(ctx context.Context) (DialogCounts, error) {
+	var result DialogCounts
+	var stats map[string]int
+	if err := m.openSIPSMI(ctx, "get_statistics", map[string]any{"statistics": []string{"dialog:"}}, &stats); err != nil {
+		return result, err
 	}
-	more := len(dialogs) > 0 && offset+len(dialogs) < total
-	result := LiveCalls{Total: total, More: more, Calls: make([]LiveCall, 0, len(dialogs))}
-	for name, count := range <-statsDone {
+	for name, count := range stats {
 		_, stat, found := strings.Cut(name, ":")
 		if !found {
 			stat = name
@@ -132,6 +126,23 @@ func (m Monitor) Calls(ctx context.Context, offset, pageSize int) (LiveCalls, er
 			result.Early = &count
 		}
 	}
+	return result, nil
+}
+
+func (m Monitor) Calls(ctx context.Context, offset, pageSize int) (LiveCalls, error) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	statsDone := make(chan DialogCounts, 1)
+	go func() {
+		counts, _ := m.Counts(ctx)
+		statsDone <- counts
+	}()
+	dialogs, total, err := m.liveDialogs(ctx, offset, pageSize)
+	if err != nil {
+		return LiveCalls{}, err
+	}
+	more := len(dialogs) > 0 && offset+len(dialogs) < total
+	result := LiveCalls{DialogCounts: <-statsDone, Total: total, More: more, Calls: make([]LiveCall, 0, len(dialogs))}
 	var early, connected int
 	seen := make(map[string]bool, len(dialogs))
 	for _, dialog := range dialogs {

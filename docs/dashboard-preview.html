@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenVOS · 运营总览交互预览</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#f2f5fa;--card:#fff;--ink:#102244;--dim:#586982;--line:#e4eaf2;--blue:#2559e6;--teal:#008568;--red:#c33240;--amber:#a4550b;--grid:#dbe4ef;--sky:#376bf6;--mint:#06ae98;--violet:#8662e9;--orange:#f9a542;--nav:#101f38;--soft:#f3f6fb;--g:18px;color-scheme:light}
+:root.dark{--bg:#0a1324;--card:#14233c;--ink:#eff6ff;--dim:#b1c1d8;--line:#283c5b;--grid:#334661;--blue:#87b3ff;--teal:#42debe;--red:#ff919b;--amber:#ffc37f;--soft:#1d304d;--nav:#0d1c33;--sky:#6999ff;--mint:#28c6ad;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,h3,p,dl,dd{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;font-weight:650}h3{font-size:15px}
+button{font:inherit;background:none;color:inherit;padding:0;border:none;cursor:pointer;transition:background-color .16s,box-shadow .16s,filter .16s;text-align:inherit;touch-action:manipulation}
+button:active{filter:brightness(.9)}:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+small{font-size:12px;color:var(--dim)}svg.ico{width:18px;height:18px;flex-shrink:0;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.flex,.spread,.heading,.toolbar,nav button,.tag,.service,.seg,.legend,.row,.issue,.metric label{display:flex;align-items:center;gap:9px}.spread,.heading{justify-content:space-between}.spread>*{min-width:0}
+aside{position:fixed;inset:0 auto 0 0;width:194px;background:var(--nav);color:#cedaef;padding:24px 14px 18px;display:flex;flex-direction:column;overflow:auto}
+.brand{color:white;font-size:22px;letter-spacing:-.6px;font-weight:700;margin:0 8px 30px}.brand>svg{width:39px;height:39px}
+nav button{width:100%;padding:0 15px;gap:13px;height:46px;border-radius:10px;font-weight:500;margin:3px 0}
+nav button:hover{background:#ffffff10}nav .active{color:white;background:#234760;box-shadow:inset 3px 0 #4cdec7}nav .active svg{color:#69f4dd}
+nav small{color:#96a9c8;display:block;margin:27px 15px 9px;letter-spacing:1px}
+.badge{font-size:12px;letter-spacing:0;font-weight:650;padding:2px 8px;border-radius:6px;color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent)}
+nav .badge{margin-left:auto;color:#ffb3b9;background:#663443}
+.node{margin-top:auto;padding:18px 10px 6px;border-top:1px solid #2a3a54;line-height:1.8;font-size:13px}
+.node small{color:#a8bad3}.node svg{color:#4cdec7}
+main{margin-left:194px}.page{max-width:1690px;margin:auto;padding:22px clamp(18px,2vw,40px) 26px}
+header{margin-bottom:20px;gap:16px;flex-wrap:wrap}.heading{gap:12px}.toolbar{gap:18px;flex-wrap:wrap}.service{font-size:13px;color:var(--dim);gap:14px}
+.dot{display:inline-block;flex:none;border-radius:50%;height:8px;width:8px;background:var(--mint)}.service .dot{margin-right:6px}
+.tag{border:1px solid var(--line);font-size:12px;line-height:23px;border-radius:6px;padding:0 8px;color:var(--dim);background:var(--card);white-space:nowrap}
+.square{display:grid;place-items:center;border-radius:10px;color:var(--dim);width:40px;height:40px;background:var(--card);border:1px solid var(--line)}
+.square:hover,.seg button:hover,.issue:hover,.reason:hover{background:var(--soft);color:var(--blue)}
+.grid{display:grid;gap:var(--g);grid-template-columns:repeat(12,minmax(0,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 3px 7px #0d345005,0 7px 22px #15446c03;min-width:0;padding:20px 22px;position:relative}
+.metric{grid-column:span 3;min-height:148px;overflow:hidden;display:flex;flex-direction:column;gap:9px;align-items:flex-start;justify-content:space-between}
+.metric:hover,.tile:hover{box-shadow:0 5px 16px #0d34501a}
+.metric .label{color:var(--dim);font-weight:550;display:flex;align-items:center;gap:8px;font-size:14px}.metric .ico{color:var(--shade)}
+.metric .num{display:block;font-size:clamp(27px,2.36vw,42px);letter-spacing:-1px;font-weight:680;line-height:1.25}
+.num span{font-size:.72em;font-weight:570;margin:0 2px}
+.metric .meta{display:flex;gap:6px;align-items:center;color:var(--dim);font-size:12px}
+.spark{position:absolute;bottom:14px;right:14px;width:31%;height:38px}
+.live{color:white;background:linear-gradient(110deg,#0b2a53,#0c4564 70%,#114878);border:0;isolation:isolate}
+.live .label,.live .meta{color:#e4f5ff}.live .num{font-size:clamp(32px,2.7vw,47px)}.live .meta{gap:12px}.live .meta b{color:white;font-size:14px}.live .label i{background:#49f8cd;box-shadow:0 0 0 4px #44e3da23}
+.wave{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.trend{grid-column:span 8;display:flex;flex-direction:column}.alerts,.lower{grid-column:span 4}.trend .heading{flex-wrap:wrap}
+.seg{border-radius:9px;padding:4px;background:var(--soft);gap:2px}
+.seg button{font-size:13px;color:var(--dim);padding:6px 14px;border-radius:7px;font-weight:500}
+.seg button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 5px #0c2e5214;color:var(--blue);font-weight:650}
+.legend{font-size:13px;margin:9px 0 18px;gap:18px;flex-wrap:wrap;color:var(--dim)}
+.legend b{color:var(--ink);margin-left:6px;font-weight:600}.legend .dot{margin-right:6px;width:9px;height:9px}
+.chart{flex:1;position:relative;min-height:210px;display:flex;flex-direction:column}
+#plot{position:absolute;inset:0;cursor:crosshair;touch-action:pan-y}#plot svg{display:block;width:100%;height:100%;overflow:visible}
+#plot text{font:12px "Segoe UI",sans-serif;fill:var(--dim)}#tip{position:absolute;pointer-events:none;background:#10223bf5;color:white;padding:11px 15px;border-radius:10px;box-shadow:0 8px 16px #10203a1c;font-size:13px;line-height:1.9;min-width:135px}
+#tip .dot{margin-right:6px}#tip b{float:right;margin-left:12px}
+.arrow{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--dim)}
+.arrow:hover{color:var(--blue);background:var(--soft)}
+.alerts{display:flex;flex-direction:column}.alerts .heading{margin-bottom:5px}
+.issue{flex:1;gap:12px;width:100%;padding:12px 0;min-height:70px;border-radius:9px}
+.issue span:nth-child(2){flex:1;min-width:0}
+.issue strong{font-size:14px;font-weight:600;display:block}.issue small{display:block;margin-top:3px}
+.issue>svg{color:var(--dim);width:16px}.mark{display:grid;width:38px;height:38px;place-items:center;border-radius:11px;background:color-mix(in srgb,currentColor 9%,transparent);flex:none}
+.job{margin-top:9px;display:flex;align-items:center;background:var(--soft);border-radius:9px;padding:11px 13px;font-size:12px;gap:7px;justify-content:space-between;width:100%;color:var(--dim);flex-wrap:wrap}
+.job .ico{width:15px}.ok{color:var(--teal)}.job:hover{color:var(--blue)}
+.lower{display:flex;flex-direction:column}.lower .heading{margin-bottom:14px}
+#tree{display:grid;grid-template-columns:43fr 32fr 25fr;gap:4px;min-height:183px;flex:1}
+.treecol{display:flex;gap:4px;flex-direction:column;min-width:0}.tile{display:flex;flex-direction:column;text-align:left;justify-content:center;padding:9px 11px;font-size:13px;color:#fff;border-radius:8px;overflow:hidden}
+.tile:hover{filter:brightness(1.08)}.tile b{font-size:18px;font-weight:650}.tile small{color:inherit;opacity:.95}
+.donutwrap{display:flex;align-items:center;gap:6%;flex:1}.donut{width:44%;max-width:192px;position:relative}.donut svg{display:block;width:100%;height:auto}
+.center{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:1px;flex-direction:column}.center strong{font-size:clamp(17px,1.38vw,25px);line-height:1.25}
+#reasons{flex:1;min-width:0}.reason{width:100%;display:flex;align-items:center;gap:7px;padding:10px 3px;border-radius:5px;font-size:13px;white-space:nowrap}.reason b{margin-left:auto;font-weight:600}
+#donut circle{transition:stroke-width .15s}
+.bar{display:flex;height:11px;border-radius:5px;gap:3px;overflow:hidden;margin:11px 0 13px}.bar i{background:var(--sky)}.bar i+i{background:var(--mint)}
+.income{font-size:24px;letter-spacing:-.4px;font-weight:650}.finance dd{font-weight:600}.finance dl .spread{padding-block:4px;font-size:14px}.finance dt{color:var(--dim);font-size:13px}.finance .dot{margin-right:7px}
+#debit{margin-top:auto;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);flex-wrap:wrap;gap:5px;display:flex;justify-content:space-between}
+footer{color:var(--dim);font-size:12px;margin-top:16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);width:min(455px,92vw);padding:23px;border-radius:18px;box-shadow:0 16px 65px #0003}dialog::backdrop{background:#081b3866;backdrop-filter:blur(3px)}
+dialog h2{font-size:19px}dialog p{font-size:14px;color:var(--dim);line-height:1.8;margin-top:16px}dialog dl{margin-top:16px}dialog dl>div{border-bottom:1px solid var(--line);padding:12px 0}dialog dd{font-weight:600;text-align:right}dialog dt{color:var(--dim)}dialog .tag{display:inline-block;margin-top:15px}
+@media(max-width:1350px){aside{width:170px;padding-inline:11px}main{margin-left:170px}.card{padding:17px}.metric{min-height:140px}.donutwrap{gap:4%}.spark{width:27%}.tile{padding-inline:8px}.tile b{font-size:16px}}
+@media(max-width:1200px){aside{width:76px}.brand span,nav button span,nav small,.node{display:none}.brand{justify-content:center;margin:0 0 24px}main{margin-left:76px}nav button{justify-content:center;padding-inline:0}nav button svg.ico{width:21px;height:21px}.reason{font-size:12px}.card{padding:16px}:root{--g:13px}}
+@media(max-width:1100px){.alerts{grid-column:span 5}.trend{grid-column:span 7}.lower{grid-column:span 6}.finance{grid-column:span 12}.spark{width:24%;height:32px;bottom:12px}.toolbar{gap:8px}.service{gap:9px}}
+@media(max-width:940px){aside{display:none}main{margin-left:0}.page{padding:16px}.metric{grid-column:span 6}.trend,.alerts{grid-column:span 12}.spark{width:33%;height:42px}.chart{min-height:225px}.toolbar{width:100%;justify-content:space-between}header{position:relative}.themes{position:absolute;right:0;top:0}.card{padding:17px}.heading{gap:6px}}
+@media(max-width:700px){.lower{grid-column:span 12}.donut{max-width:160px}.reason{font-size:14px}.center strong{font-size:20px}.tile{font-size:14px}.toolbar{flex-direction:column;align-items:flex-start}.legend{gap:12px;font-size:12px}.legend b{margin-left:3px}}
+@media(max-width:540px){.metric{padding:13px 12px;min-height:125px}.metric .num{font-size:clamp(20px,5.4vw,28px)}.metric .label{font-size:13px}.live .num{font-size:28px}.live .meta{gap:6px;flex-wrap:wrap}.live .meta b{font-size:12px}.spark{display:none}.metric .meta{font-size:12px}.tag{font-size:11px}.toolbar{font-size:12px}.page{padding:15px 12px}.seg button{padding-inline:11px}.seg{width:100%;justify-content:space-evenly}.seg button{flex:1;text-align:center}.heading{flex-wrap:wrap}.chart{min-height:190px}.legend{margin-bottom:12px}h1{font-size:22px}.tile{font-size:12px}.tile b{font-size:15px}.service{font-size:12px}.card:not(.metric){padding:14px}.grid{gap:11px}}
+@media(max-width:370px){.metric{grid-column:span 12}.spark{display:block;width:30%}.metric .num{font-size:26px}.service{flex-wrap:wrap}.donutwrap{flex-direction:column;gap:6px}#reasons{width:100%}.tag{display:none}}
+@media(pointer:coarse){.square,.arrow,.seg button,.reason,.job{min-height:44px}.square,.arrow{min-width:44px}}
+@media(min-width:1101px) and (max-height:940px){
+  .page{padding-block:16px 12px}.grid{gap:15px}header{margin-bottom:15px}
+  #tree{min-height:174px}footer{margin-top:11px}
+}
+@media(min-width:1101px) and (max-height:825px){
+  .page{padding-block:12px}.card{padding:14px 18px}.metric{min-height:126px;gap:4px}
+  .issue{min-height:56px;padding-block:6px}.job{margin-top:4px}.chart{min-height:174px}
+  .lower .heading{margin-bottom:9px}#tree{min-height:151px}.reason{padding-block:7px}
+  .legend{margin-block:5px 12px}.grid{gap:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+</style>
+</head>
+<body>
+<!-- Lucide icons
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The MIT License (MIT) (for portions derived from Feather)
+
+Copyright (c) 2013-2026 Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="icon-LayoutDashboard" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></symbol>
+<symbol id="icon-Radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"></path><path d="M19.075 4.933a10 10 0 0 1 0 14.134"></path><path d="M4.925 19.067a10 10 0 0 1 0-14.134"></path><path d="M7.753 16.239a6 6 0 0 1 0-8.478"></path><circle cx="12" cy="12" r="2"></circle></symbol>
+<symbol id="icon-UsersRound" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0"></path><circle cx="10" cy="8" r="5"></circle><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"></path></symbol>
+<symbol id="icon-Wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"></path><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"></path></symbol>
+<symbol id="icon-ChartPie" viewBox="0 0 24 24"><path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"></path><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path></symbol>
+<symbol id="icon-ClipboardList" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><path d="M12 11h4"></path><path d="M12 16h4"></path><path d="M8 11h.01"></path><path d="M8 16h.01"></path></symbol>
+<symbol id="icon-Activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"></path></symbol>
+<symbol id="icon-ChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></symbol>
+<symbol id="icon-ArrowUpRight" viewBox="0 0 24 24"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></symbol>
+<symbol id="icon-Moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"></path></symbol>
+<symbol id="icon-Sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></symbol>
+<symbol id="icon-PhoneCall" viewBox="0 0 24 24"><path d="M13 2a9 9 0 0 1 9 9"></path><path d="M13 6a5 5 0 0 1 5 5"></path><path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"></path></symbol>
+<symbol id="icon-Clock3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6h4"></path></symbol>
+<symbol id="icon-CircleCheckBig" viewBox="0 0 24 24"><path d="M21.801 10A10 10 0 1 1 17 3.335"></path><path d="m9 11 3 3L22 4"></path></symbol>
+<symbol id="icon-Server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"></rect><rect width="20" height="8" x="2" y="14" rx="2" ry="2"></rect><line x1="6" x2="6.01" y1="6" y2="6"></line><line x1="6" x2="6.01" y1="18" y2="18"></line></symbol>
+<symbol id="icon-BellRing" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M22 8c0-2.3-.8-4.3-2-6"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path><path d="M4 2C2.8 3.7 2 5.7 2 8"></path></symbol>
+<symbol id="icon-X" viewBox="0 0 24 24"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></symbol>
+<symbol id="icon-Maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></symbol>
+<symbol id="icon-Minimize" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></symbol>
+<symbol id="icon-ChartNoAxesCombined" viewBox="0 0 24 24"><path d="M12 16v5"></path><path d="M16 14v7"></path><path d="M20 10v11"></path><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path><path d="M4 18v3"></path><path d="M8 14v7"></path></symbol>
+<symbol id="icon-Cable" viewBox="0 0 24 24"><path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z"></path><path d="M17 21v-2"></path><path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10"></path><path d="M21 21v-2"></path><path d="M3 5V3"></path><path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z"></path><path d="M7 5V3"></path></symbol>
+<symbol id="icon-ListChecks" viewBox="0 0 24 24"><path d="M13 5h8"></path><path d="M13 12h8"></path><path d="M13 19h8"></path><path d="m3 17 2 2 4-4"></path><path d="m3 7 2 2 4-4"></path></symbol>
+<symbol id="icon-CircleDollarSign" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"></circle><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"></path><path d="M12 18V6"></path></symbol>
+</svg>
+<aside>
+  <div class="brand flex"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">OpenVOS</title>
+  <defs>
+    <linearGradient id="badge-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#17c8d6"/>
+      <stop offset="35%" stop-color="#00899d"/>
+      <stop offset="68%" stop-color="#004d66"/>
+      <stop offset="100%" stop-color="#13c2d1"/>
+    </linearGradient>
+    <filter id="letter-shadow" x="-10%" y="-15%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#002330" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <path d="M180 12H500V332C500 424.78 424.78 500 332 500H12V180C12 87.22 87.22 12 180 12Z"
+        fill="url(#badge-gradient)" stroke="#b7f9fa" stroke-width="3" stroke-opacity=".3"/>
+  <g fill="#fff" font-family="Georgia, 'Times New Roman', serif" font-weight="700"
+     text-anchor="middle" filter="url(#letter-shadow)">
+    <text x="256" y="239" font-size="132" textLength="342" lengthAdjust="spacingAndGlyphs">OPEN</text>
+    <text x="256" y="360" font-size="110" textLength="286" lengthAdjust="spacing">VOS</text>
+  </g>
+</svg><span>OpenVOS</span></div>
+  <nav aria-label="面板快捷查看">
+    <button data-show="home" class="active" title="运营总览" aria-current="page"><svg class="ico" aria-hidden="true"><use href="#icon-LayoutDashboard"/></svg><span>运营总览</span></button>
+    <small>业务数据</small>
+    <button data-show="live" title="呼叫监控"><svg class="ico" aria-hidden="true"><use href="#icon-Radio"/></svg><span>呼叫监控</span></button>
+    <button data-show="traffic" title="话务分析"><svg class="ico" aria-hidden="true"><use href="#icon-ChartNoAxesCombined"/></svg><span>话务分析</span></button>
+    <button data-show="customers" title="客户报表"><svg class="ico" aria-hidden="true"><use href="#icon-UsersRound"/></svg><span>客户报表</span></button>
+    <button data-show="finance" title="收支报表"><svg class="ico" aria-hidden="true"><use href="#icon-Wallet"/></svg><span>收支报表</span></button>
+    <button data-show="failures" title="失败分析"><svg class="ico" aria-hidden="true"><use href="#icon-ChartPie"/></svg><span>失败分析</span></button>
+    <small>系统运维</small>
+    <button data-show="alerts" title="待处理事项"><svg class="ico" aria-hidden="true"><use href="#icon-BellRing"/></svg><span>待处理</span><span class="badge">3</span></button>
+    <button data-show="log" title="任务日志"><svg class="ico" aria-hidden="true"><use href="#icon-ClipboardList"/></svg><span>任务日志</span></button>
+  </nav>
+  <div class="node flex"><svg class="ico" aria-hidden="true"><use href="#icon-Server"/></svg><div>OpenVOS 系统<br><small>单机管理端</small></div></div>
+</aside>
+<main><div class="page">
+  <header class="spread">
+    <div class="heading"><h1>运营总览</h1><span class="tag">演示数据</span></div>
+    <div class="toolbar">
+      <div class="service" aria-label="核心服务正常"><span><i class="dot"></i>OpenSIPS</span><span><i class="dot"></i>RTPengine</span><span><i class="dot"></i>MariaDB</span></div>
+      <small class="flex"><svg class="ico" aria-hidden="true"><use href="#icon-Clock3"/></svg>北京时间 12 月 21 日 20:00</small>
+      <div class="flex themes"><button id="theme" class="square" aria-label="切换深浅主题" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#icon-Moon"/></svg></button>
+      <button id="screen" class="square" aria-label="切换全屏"><svg class="ico" aria-hidden="true"><use href="#icon-Maximize"/></svg></button></div>
+    </div>
+  </header>
+  <div class="grid">
+    <button class="card metric live" data-show="live">
+      <svg class="wave" viewBox="0 0 320 150" preserveAspectRatio="none" aria-hidden="true" id="waves"></svg>
+      <span class="label"><i class="dot"></i>当前并发</span>
+      <b class="num">1,286</b><span class="meta"><span>接通 <b>1,082</b></span><span>振铃 <b>204</b></span></span>
+    </button>
+    <button class="card metric" data-show="traffic" style="--shade:var(--sky)">
+      <span class="label"><svg class="ico" aria-hidden="true"><use href="#icon-PhoneCall"/></svg>今日呼叫量</span>
+      <b class="num" id="total"></b><span class="meta" id="answerCount"></span><svg id="vol" class="spark" aria-hidden="true"></svg>
+    </button>
+    <button class="card metric" data-show="quality" style="--shade:var(--violet)">
+      <span class="label"><svg class="ico" aria-hidden="true"><use href="#icon-Activity"/></svg>应答率 ASR</span>
+      <b class="num" id="asr"></b><span class="meta" id="acd"></span><svg id="rate" class="spark" aria-hidden="true"></svg>
+    </button>
+    <button class="card metric" data-show="finance" style="--shade:var(--mint)">
+      <span class="label"><svg class="ico" aria-hidden="true"><use href="#icon-CircleDollarSign"/></svg>呼出毛利</span>
+      <b class="num" id="profit"></b><span class="meta" id="margin"></span><svg id="earn" class="spark" aria-hidden="true"></svg>
+    </button>
+    <section class="card trend">
+      <div class="heading"><h2 id="chartLabel">今日话务趋势</h2>
+        <div class="seg" role="group" aria-label="趋势指标">
+          <button data-mode="0" aria-pressed="true">话务量</button>
+          <button data-mode="1" aria-pressed="false">应答率</button>
+          <button data-mode="2" aria-pressed="false">收支</button>
+        </div>
+      </div>
+      <div id="legend" class="legend"></div>
+      <div class="chart"><div id="plot" tabindex="0" role="slider" aria-label="各小时汇总，按左右键切换时间" aria-valuemin="0" aria-valuemax="19"></div>
+        <div id="tip" hidden></div></div>
+    </section>
+    <section class="card alerts">
+      <div class="heading"><h2 class="flex">待处理事项 <span class="badge">3 类</span></h2><small>按优先级排列</small></div>
+      <button class="issue" data-show="trunk"><span class="mark" style="color:var(--red)"><svg class="ico" aria-hidden="true"><use href="#icon-Cable"/></svg></span><span><strong>1 条中继探测失败</strong><small>沪东 02 · 出向 OPTIONS 异常</small></span><svg class="ico" aria-hidden="true"><use href="#icon-ChevronRight"/></svg></button>
+      <button class="issue" data-show="balance"><span class="mark" style="color:var(--amber)"><svg class="ico" aria-hidden="true"><use href="#icon-Wallet"/></svg></span><span><strong>2 个运营商账户余额偏低</strong><small>低于各自设置的告警阈值</small></span><svg class="ico" aria-hidden="true"><use href="#icon-ChevronRight"/></svg></button>
+      <button class="issue" data-show="review"><span class="mark" style="color:var(--blue)"><svg class="ico" aria-hidden="true"><use href="#icon-ListChecks"/></svg></span><span><strong>7 通话单待核对</strong><small>缺少应答事件或核算不完整</small></span><svg class="ico" aria-hidden="true"><use href="#icon-ChevronRight"/></svg></button>
+      <button class="job" data-show="log"><span class="ok flex"><svg class="ico" aria-hidden="true"><use href="#icon-CircleCheckBig"/></svg>汇总正常</span><span>已检查至 20:00 前 <svg class="ico" aria-hidden="true"><use href="#icon-ChevronRight"/></svg></span></button>
+    </section>
+    <section class="card lower">
+      <div class="heading"><h2>客户话务分布</h2><button data-show="customers" class="arrow" aria-label="查看客户占比列表"><svg class="ico" aria-hidden="true"><use href="#icon-ArrowUpRight"/></svg></button></div>
+      <div id="tree" aria-label="按呼叫量占比绘制的矩形树图"></div>
+    </section>
+    <section class="card lower">
+      <div class="heading"><h2>失败与取消原因</h2><button class="arrow" data-show="failures" aria-label="查看失败分析"><svg class="ico" aria-hidden="true"><use href="#icon-ArrowUpRight"/></svg></button></div>
+      <div class="donutwrap"><div class="donut"><svg id="donut" viewBox="0 0 180 180" aria-hidden="true"></svg><div class="center"><strong id="failNum"></strong><small>失败及取消</small></div></div>
+        <div id="reasons"></div></div>
+    </section>
+    <section class="card lower finance">
+      <div class="heading"><h2>呼出收支</h2><button class="arrow" data-show="finance" aria-label="查看收支详情"><svg class="ico" aria-hidden="true"><use href="#icon-ArrowUpRight"/></svg></button></div>
+      <div class="spread"><small>客户应收</small><b class="income" id="sale"></b></div>
+      <div class="bar" aria-hidden="true"><i id="costWidth"></i><i id="profitWidth"></i></div>
+      <dl>
+        <div class="spread"><dt><i class="dot" style="background:var(--sky)"></i>核算成本</dt><dd id="cost"></dd></div>
+        <div class="spread"><dt><i class="dot"></i>核算毛利</dt><dd class="ok" id="gross"></dd></div>
+      </dl>
+      <div id="debit"></div>
+    </section>
+  </div>
+  <footer><span>按北京时间发起日统计 · 今日汇总至 20:00 前 · 金额单位为元</span><span>交互预览 · 所有数据均为模拟</span></footer>
+</div></main>
+<dialog id="details" aria-labelledby="detailLabel">
+  <div class="heading"><h2 id="detailLabel"></h2><button class="square" id="close" aria-label="关闭"><svg class="ico" aria-hidden="true"><use href="#icon-X"/></svg></button></div>
+  <dl id="facts"></dl><p id="note"></p><div class="tag" id="source"></div>
+</dialog>
+<script>
+// 模拟一组已结束的发起小时，所有视图共用同一批演示数据。金额按分生成。
+const $ = id => document.getElementById(id)
+const count = x => x.toLocaleString('zh-CN')
+const cash = x => '¥'+(x/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+const sum = a => a.reduce((x,y)=>x+y,0)
+const pct = x => (x*100).toFixed(2)+'%'
+const h = x => String(x).padStart(2,'0')+':00'
+const calls = [17600,10500,7450,3900,4110,7100,22300,45800,90700,119000,108000,129500,82700,65400,101300,137400,125700,149300,116400,80400]
+const rates = [66,63,61,59,64,69,70,71,74,78,77,76,70,72,75,76,72,77,74,71]
+const answers = calls.map((n,i)=>Math.round(n*rates[i]/100))
+const sale = answers.map((n,i)=>Math.round(n*(9.5+1.65*Math.sin(i*1.4))))
+const cost = sale.map((x,i)=>Math.round(x*(0.744+.055*Math.sin(i*.9))))
+const profit = sale.map((x,i)=>x-cost[i])
+const total=sum(calls), answered=sum(answers), failed=total-answered-204-7
+const saleSum=sum(sale), costSum=sum(cost), gross=sum(profit), margin=pct(gross/saleSum)
+const actualSale=saleSum-38462, actualCost=costSum-64250
+const clients=['云帆通信','锦程科技','远星网络','南方云联','海岳通信','其他客户']
+const shares=[30,13,18,14,15,10]
+const reasons=['被叫忙','主叫取消','话机离线','其他失败']
+const parts=[42,29,18,11]
+const colors=['var(--sky)','var(--violet)','var(--orange)','var(--mint)']
+function split(n,weights){
+  const counts=weights.map(v=>Math.round(v*n/100))
+  counts[counts.length-1]+=n-sum(counts)
+  return counts
+}
+const clientCalls=split(total,shares), failures=split(failed,parts)
+$('total').textContent=count(total)
+$('answerCount').textContent='应答 '+count(answered)+' 通'
+$('asr').textContent=pct(answered/total)
+$('acd').textContent='平均通话 96.8 秒'
+$('profit').innerHTML='<span>¥</span>'+cash(gross).slice(1)
+$('margin').textContent='毛利率 '+margin
+$('sale').textContent=cash(saleSum)
+$('cost').textContent=cash(costSum)
+$('gross').textContent=cash(gross)
+$('debit').innerHTML='<span>客户实扣 '+cash(actualSale)+'</span><span>上家实扣 '+cash(actualCost)+'</span>'
+$('costWidth').style.flex=costSum
+$('profitWidth').style.flex=gross
+$('failNum').textContent=count(failed)
+$('tree').innerHTML=[0,2,4].map(k=>'<div class="treecol">'+[k,k+1].map((i)=>
+  '<button data-show="client'+i+'" class="tile" style="background:'+['#315be4','#5371c2','#007d7b','#216399','#5a48b3','#506683'][i]+';flex:'+shares[i]+' 0 0" title="'+clients[i]+' · '+count(clientCalls[i])+' 通">'+clients[i]+'<b>'+shares[i]+'%</b></button>').join('')+'</div>').join('')
+let rotation=0
+$('donut').innerHTML=parts.map((value,i)=>{
+  const arc='<circle cx="90" cy="90" r="74" pathLength="100" stroke-width="22" fill="none" stroke="'+colors[i]+'" stroke-dasharray="'+(value-.85)+' 100" transform="rotate('+(rotation-89)+' 90 90)"/>'
+  rotation+=value*3.6
+  return arc
+}).join('')
+$('reasons').innerHTML=reasons.map((item,i)=>'<button class="reason" data-show="reason'+i+'"><i class="dot" style="background:'+colors[i]+'"></i>'+item+'<b>'+parts[i]+'%</b></button>').join('')
+document.querySelectorAll('.reason').forEach((btn,i)=>{
+  const highlight=on=>{
+    $('donut').children[i].style.strokeWidth=on?29:22
+    $('failNum').textContent=count(on?failures[i]:failed)
+    $('failNum').nextElementSibling.textContent=on?reasons[i]:'失败及取消'
+  }
+  btn.onmouseenter=btn.onfocus=()=>highlight(true)
+  btn.onmouseleave=btn.onblur=()=>highlight(false)
+})
+$('waves').innerHTML='<defs><linearGradient id="a"><stop stop-color="#26c8f5" stop-opacity="0"/><stop offset=".55" stop-color="#39efd5"/><stop offset="1" stop-color="#75a2ff"/></linearGradient></defs>'+
+  Array.from({length:42},(_,i)=>'<path fill="none" stroke="url(#a)" stroke-width=".86" opacity=".64" d="M95 90 C 165 '+(150-i*3)+' 183 '+(35+i*3)+' 227 '+(68+i)+ ' S 280 '+(4-i*.6)+' 330 '+(52+i*1.8)+'"/>').join('')
+function curve(points){
+  let d='M'+points[0]
+  for(let i=1;i<points.length;i++){
+    const [x,y]=points[i-1], [u,v]=points[i], t=(u-x)*.4
+    d+=' C'+(x+t)+','+y+' '+(u-t)+','+v+' '+u+','+v
+  }
+  return d
+}
+function gradient(id,c,a){
+  return '<linearGradient id="'+id+'" x1="0" y1="0" x2="0" y2="1"><stop stop-color="'+c+'" stop-opacity="'+a+'"/><stop offset="1" stop-color="'+c+'" stop-opacity=".01"/></linearGradient>'
+}
+function spark(id,values){
+  const n=$(id), data=values.slice(-12), max=Math.max(...data), min=Math.min(...data)
+  const d=curve(data.map((v,i)=>[i*9,32-29*(v-min)/(max-min)]))
+  n.setAttribute('viewBox','0 0 100 40')
+  n.innerHTML=gradient('s'+id,'var(--shade)',.26)+'<path d="'+d+' L99 40 H0Z" fill="url(#s'+id+')"/><path d="'+d+'" fill="none" stroke="var(--shade)" stroke-width="2.1"/>'
+}
+spark('vol',calls);spark('rate',rates);spark('earn',profit)
+const modes=[
+  ['今日话务趋势',160000,[['呼叫量',calls,count(total)],['应答量',answers,count(answered)]]],
+  ['今日应答率',100,[['应答率',rates,pct(answered/total)]]],
+  ['今日呼出收支',12000,[['客户应收',sale.map(n=>n/100),cash(saleSum)],['核算成本',cost.map(n=>n/100),cash(costSum)]]]
+]
+const plot=$('plot'), tip=$('tip')
+let mode=0,index=17, width, height, lines
+function draw(){
+  const [title,top,items]=modes[mode]
+  $('chartLabel').textContent=title
+  const paint=['var(--sky)','var(--mint)']
+  $('legend').innerHTML=items.map(([name,,label],j)=>'<span><i class="dot" style="background:'+paint[j]+'"></i>'+name+'<b>'+label+'</b></span>').join('')
+  width=plot.clientWidth-66
+  height=plot.clientHeight-36
+  const axis=v=>mode===0?(v===0?'0':v/10000+'万'):mode===1?v+'%':count(v)
+  let body=''
+  for(let n=0;n<=4;n++){
+    const y=7+height*n/4
+    body+='<path d="M42 '+y+'h'+width+'" stroke="var(--grid)" stroke-dasharray="4 4"/><text x="34" y="'+(y+4)+'" text-anchor="end">'+axis(top*(4-n)/4)+'</text>'
+  }
+  lines=items.map(([,arr],j)=>{
+    const pts=arr.map((v,i)=>[42+width*i/19,7+height*(1-v/top)])
+    const d=curve(pts)
+    body+=gradient('g'+j,paint[j],.23)+'<path d="'+d+' V'+(height+7)+' H42 Z" fill="url(#g'+j+')"/><path d="'+d+'" stroke="'+paint[j]+'" stroke-width="2.8" stroke-linecap="round" fill="none"/>'
+    return pts
+  })
+  const step=width<370?5:width<530?3:2
+  lines[0].forEach(([x],i)=>{
+    if(i===19 || (i%step===0 && i<19-step*.6)) body+='<text x="'+x+'" y="'+(height+32)+'" text-anchor="middle">'+h(i)+'</text>'
+  })
+  plot.innerHTML='<svg aria-hidden="true">'+body+'<g id="cursor"></g></svg>'
+  locate(index,false)
+}
+function locate(i,visible=true){
+  index=Math.max(0,Math.min(19,i))
+  const x=lines[0][index][0]
+  const values=modes[mode][2].map(([name,a],k)=>[name,mode===1?a[index]+'%':mode===2?cash(Math.round(a[index]*100)):count(a[index]),k?'var(--mint)':'var(--sky)'])
+  plot.setAttribute('aria-valuenow',index)
+  plot.setAttribute('aria-valuetext',h(index)+' '+values.map(([key,v])=>key+' '+v).join('，'))
+  tip.hidden=!visible
+  $('cursor').innerHTML=visible?'<path d="M'+x+' 7v'+height+'" stroke="var(--dim)" stroke-dasharray="4 4"/>'+values.map(([,,color],j)=>'<circle cx="'+x+'" cy="'+lines[j][index][1]+'" r="5" fill="'+color+'" stroke="var(--card)" stroke-width="2"/>').join(''):''
+  if(!visible)return
+  tip.innerHTML=h(index)+' – '+h(index+1)+values.map(([key,v,c])=>'<div><i class="dot" style="background:'+c+'"></i>'+key+'<b>'+v+'</b></div>').join('')
+  tip.style.left=Math.max(0,x+tip.offsetWidth+12>plot.clientWidth?x-tip.offsetWidth-12:x+12)+'px'
+  tip.style.top='4px'
+}
+plot.onpointermove=plot.onpointerdown=e=>locate(Math.round((e.clientX-plot.getBoundingClientRect().left-42)/width*19))
+plot.onpointerleave=e=>{if(e.pointerType!=='touch')locate(index,false)}
+plot.onfocus=()=>locate(index)
+plot.onblur=()=>locate(index,false)
+plot.onkeydown=e=>{
+  if(e.key==='Escape')return locate(index,false)
+  const dest={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:19}[e.key]
+  if(dest!==undefined){e.preventDefault();locate(dest)}
+}
+document.querySelectorAll('[data-mode]').forEach(btn=>btn.onclick=()=>{
+  mode=Number(btn.dataset.mode)
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b===btn))
+  draw()
+})
+new ResizeObserver(draw).observe(plot)
+draw()
+const panels={
+ live:['当前并发',[['已接通','1,082 通'],['振铃中','204 通'],['当前并发','1,286 通']],'并发为当前接通与振铃之和。正式接入后可从这里查看实时通话。','呼叫监控'],
+ traffic:['今日话务量',[['已生成话单',count(total)+' 通'],['已应答',count(answered)+' 通'],['失败及取消',count(failed)+' 通'],['振铃中','204 通'],['缺失应答事件','7 通']],'示例中全部在途呼叫均于今日发起。实际统计按发起日归属。','话务总览'],
+ quality:['接通表现',[['应答率 ASR',pct(answered/total)],['平均通话时长 ACD','96.8 秒'],['已应答',count(answered)+' 通']],'应答率包含已接通但尚未挂断的呼叫。平均通话时长只统计已经结束且应答时间有效的通话。','话务总览'],
+ finance:['今日呼出收支',[['客户应收',cash(saleSum)],['核算成本',cash(costSum)],['核算毛利',cash(gross)],['毛利率',margin],['客户实扣',cash(actualSale)],['上家实扣',cash(actualCost)]],'毛利按已核算呼出话单的应收减成本计算。实扣来自扣款流水，不能直接作为毛利。','收支报表'],
+ customers:['客户话务分布',clients.map((n,i)=>[n,count(clientCalls[i])+' 通 · '+shares[i]+'%']),'矩形面积表示客户呼叫量的占比。点击色块可查看该客户的呼出分布。','客户报表'],
+ failures:['失败与取消原因',reasons.map((n,i)=>[n,count(failures[i])+' 通 · '+parts[i]+'%']),'分母是明确失败或取消的呼叫。振铃中、未结束及缺少应答事件的通话不归入失败。','失败分析'],
+ alerts:['待处理事项',[['中继探测失败','1 条'],['运营商余额偏低','2 个账户'],['话单待核对','7 通']],'先确认落地中继可用性，再检查余额与核算异常。','系统运维'],
+ trunk:['出向中继探测失败',[['运营商中继','沪东 02'],['中继编码','GW-SH02'],['出向 OPTIONS','探测失败']],'检查对端是否支持 OPTIONS，再结合失败话单核对最近的实际接通情况。单次探测失败不能直接判定线路中断。','中继管理'],
+ balance:['运营商余额偏低',[['华东一号 · 当前余额','¥ 324.60'],['告警阈值','¥ 500.00'],['华南二号 · 当前余额','¥ 820.00'],['告警阈值','¥ 1,000.00']],'余额来自平台账本。请核对上家平台实际余额，再决定是否充值。','运营商结算账户'],
+ review:['话单待核对',[['待核对','7 通'],['原因','结束时缺少应答事件']],'核对信令与扣款流水。迟到事件可能使下一轮汇总发生变化。','话务总览 · 待核对'],
+ log:['最近一次汇总',[['任务','话务与收支汇总'],['开始时间','20:00:00.001'],['结束时间','20:00:00.068'],['耗时','0.067 秒'],['执行结果','成功']],'已检查北京时间 20:00 之前发起的话单。迟到的信令会进入下一轮汇总。','系统日志 · 定时任务']
+}
+clients.forEach((name,i)=>{
+  const out=Math.round(clientCalls[i]*.74), trunks=split(out,[50,30,20])
+  panels['client'+i]=[name,[['全部呼叫',count(clientCalls[i])+' 通'],['其中呼出',count(out)+' 通'],...['华东一号','华南二号','其他结算账户'].map((n,k)=>[n,count(trunks[k])+' 通'])],'下一级按呼叫发起时绑定的运营商结算账户拆分呼出量。','客户报表 · 收支报表']
+})
+reasons.forEach((name,i)=>panels['reason'+i]=[name,[['数量',count(failures[i])+' 通'],['失败及取消占比',parts[i]+'%']],['SIP 486 表示被叫忙，可结合客户和时段分析。','单独查看主叫取消，避免将其全部归因于运营商。','只包含明确上报话机离线的 480，建议先检查注册状态。','其余失败按 SIP 状态码继续拆分。'][i],'失败分析'])
+const modal=$('details')
+document.querySelectorAll('[data-show]').forEach(button=>button.onclick=()=>{
+  const key=button.dataset.show
+  if(key==='home'){window.scrollTo(0,0);return}
+  const [title,rows,note,source]=panels[key]
+  $('detailLabel').textContent=title
+  $('facts').innerHTML=rows.map(([k,v])=>'<div class="spread"><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')
+  $('note').textContent=note
+  $('source').textContent='演示数据 · '+source
+  modal.showModal()
+})
+$('close').onclick=()=>modal.close()
+modal.onclick=e=>{const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)modal.close()}
+$('theme').onclick=()=>{
+  const dark=document.documentElement.classList.toggle('dark')
+  $('theme').setAttribute('aria-pressed',dark)
+  $('theme').querySelector('use').setAttribute('href',dark?'#icon-Sun':'#icon-Moon')
+}
+if(!document.fullscreenEnabled)$('screen').remove()
+else{
+  $('screen').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+  document.onfullscreenchange=()=>$('screen').querySelector('use').setAttribute('href',document.fullscreenElement?'#icon-Minimize':'#icon-Maximize')
+}
+
+</script>
+</body>
+</html>

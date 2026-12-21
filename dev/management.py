@@ -408,6 +408,7 @@ def check_inbound_calls(phone, account_id, seq):
             receive(target, f"ACK {contact} SIP/2.0")
             live = api("calls/live?page=1&size=10")
             assert live["connected"] == 1, live
+            assert api("dashboard/live") == {"connected": 1, "early": 0}
             assert live["pagination"]["page"] == 1 and live["pagination"]["total"] >= len(live["calls"]), live
             monitored = [row for row in live["calls"] if row["callId"] == call]
             assert len(monitored) == 1 and monitored[0]["status"] == "connected", live
@@ -455,6 +456,7 @@ def check_inbound_calls(phone, account_id, seq):
         respond(phone, invite, "180 Ringing")
         receive(carrier, "SIP/2.0 180")
         ringing = api("calls/live")
+        assert api("dashboard/live") == {"connected": 0, "early": 1}
         assert ringing["early"] == 1 and any(row["status"] == "ringing" for row in ringing["calls"]), ringing
         request(carrier, "CANCEL", 1, did_uri, call="cancel-inbound", branch=branch)
         cancel = receive(phone, f"CANCEL {phone_uri} SIP/2.0")
@@ -804,12 +806,16 @@ def check_outbound_call(phone, account_id, extension_id):
 
         api(path, dict(profile, alertThreshold=None), 204, "PUT")
         assert current()["alertThreshold"] is None and current()["checkBalance"]
+        assert api("dashboard/alerts")["carriers"] == []
         api(path, profile, 204, "PUT")
         api(path, dict(name=original["name"], number=original["number"], rateGroupId=original["rateGroupId"],
                        checkBalance=False), 204, "PUT")
         assert current()["alertThreshold"] == "0.000001" and not current()["checkBalance"]
+        assert api("dashboard/alerts")["carriers"] == [dict(
+            name=original["name"], code=original["number"], balance="0", threshold="0.000001", total=1)]
         api(path, profile, 204, "PUT")
         api(path, dict(enabled=False), 204, "PATCH")
+        assert api("dashboard/alerts")["carriers"] == []
         invite("disabled-carrier-account", "010123", 404)
         api(path, dict(enabled=True), 204, "PATCH")
         api(path + "/credit-limit", dict(creditLimit="0.049999"), 204, "PUT")
@@ -823,6 +829,7 @@ def check_outbound_call(phone, account_id, extension_id):
         assert sum(r["replayed"] for r in receipts) == 3
         entry = receipts[0]["entry"]
         assert entry["carrierName"] == "上家甲" and entry["balanceAfter"] == "0.000001" and "accountId" not in entry
+        assert api("dashboard/alerts")["carriers"] == []  # 正好等于阈值
         history = api("recharges?carrierAccountId=" + original["id"])["rows"]
         assert history == [entry] and all(r["entry"] == entry for r in receipts), (history, receipts)
         api("recharges", dict(credit, amount="10"), 409)
@@ -1095,6 +1102,7 @@ def check_credit_limit(account_id, rate, invite):
     api(rate_path, dict(rate, firstSeconds=1, firstPrice="10", nextSeconds=60, nextPrice="1.5"), 204, "PUT")
     charged = finish("credit-limit-call", "caller", wait=1.05)
     assert charged["debit"]["amount"] == "11.5" and balance() == "-2.459999", charged
+    assert api("dashboard/alerts")["customers"][0]["balance"] == "-2.459999"
     api(rate_path, dict(rate, firstPrice="0.54", nextPrice="1"), 204, "PUT")
     invite("over-credit-limit", "010123", 402)
 

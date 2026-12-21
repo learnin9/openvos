@@ -209,8 +209,22 @@ func TestCallStatistics(t *testing.T) {
 	if a := rows("customer"); len(a) != 0 {
 		t.Fatalf("定时汇总前已查询到明细 %+v", a)
 	}
+	var dashboard dashboardData
+	must(dashboard.load(db, end.Add(2*time.Hour)))
+	if len(dashboard.Hours)+len(dashboard.Customers)+len(dashboard.Failures)+len(dashboard.Losses)+len(dashboard.Outbound) != 0 {
+		t.Fatal("发布汇总前首页不应查询话单")
+	}
 	flush()
 	a := rows("customer")
+	must(dashboard.load(db, end.Add(2*time.Hour)))
+	if dashboard.Day != "2024-03-01" || len(dashboard.Hours) != 2 || len(dashboard.Outbound) != 2 ||
+		dashboard.Hours[1].Calls != 6 || dashboard.Outbound[1].Calls != 5 || dashboard.Outbound[1].Profit != "-0.000009" ||
+		dashboard.Outbound[0].CustomerDebit != "0.000001" || dashboard.Outbound[0].CarrierDebit != "0.000003" ||
+		dashboard.Outbound[1].Cost != "0.000009" || dashboard.Outbound[1].CarrierDebit != "0.000000" ||
+		len(dashboard.Customers) != 1 || dashboard.Customers[0].Calls != 6 || len(dashboard.Failures) != 3 ||
+		len(dashboard.Losses) != 1 || dashboard.Losses[0].Total != 1 || dashboard.Losses[0].Profit != "-0.000009" {
+		t.Fatalf("首页汇总与报表不一致 %+v", dashboard)
+	}
 	if len(a) != 1 || a[0].Calls != 7 || a[0].Answered != 3 || a[0].Ongoing != 1 || a[0].Completed != 2 ||
 		a[0].DurationMs != 1500 || a[0].Review != 1 || a[0].Failed != 3 || a[0].SaleSeconds != 6 || a[0].CostSeconds != 120 ||
 		a[0].Sale != "0.000001" || a[0].Cost != "0.000012" || a[0].Profit != "-0.000011" ||

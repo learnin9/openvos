@@ -4,9 +4,10 @@ import "./login.css";
 import "@xterm/xterm/css/xterm.css";
 import "./signal-console.css";
 import "./reports.css";
+import "./dashboard.css";
 
 export const metadata = {
-  title: "OpenVOS 系统 · 接入管理",
+  title: "OpenVOS 系统 · 运营总览",
   icons: { icon: { url: "/favicon.ico?v=24a5f27b", type: "image/x-icon" } },
 };
 

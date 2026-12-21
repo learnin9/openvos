@@ -27,17 +27,21 @@ const blank = { direction: "", carrierAccount: "", customer: "", trunk: "" };
 type Filters = typeof blank & ReturnType<typeof reportDates>;
 type Props = { section: View; access: Access };
 
-export function CallReports({ section, access }: { section: ReportSection; access: Access }) {
-  const [filters, setFilters] = useState<Filters>(() => ({ ...blank, ...reportDates("今天") }));
+export function CallReports({ section, access, initialQuery }: { section: ReportSection; access: Access; initialQuery: string }) {
+  const [filters, setFilters] = useState<Filters>(() => {
+    const params = new URLSearchParams(initialQuery);
+    return { ...blank, ...reportDates("今天"), customer: params.get("customer") ?? "", trunk: params.get("trunk") ?? "" };
+  });
   if (section === "reportManagement") return <ReportManagement access={access} />;
   return <div className="reports">
-    <ReportPanel key={section} section={section} access={access} filters={filters} apply={setFilters} />
+    <ReportPanel key={section} section={section} access={access} filters={filters} apply={setFilters}
+      losses={section === "carrierReport" && initialQuery === "losses"} />
   </div>;
 }
 
-function ReportPanel({ section, access, filters, apply }: Props & { filters: Filters; apply: (f: Filters) => void }) {
+function ReportPanel({ section, access, filters, apply, losses }: Props & { filters: Filters; apply: (f: Filters) => void; losses: boolean }) {
   const [draft, setDraft] = useState(filters);
-  const [group, setGroup] = useState(groups[section][0]);
+  const [group, setGroup] = useState<ReportGroup>(section === "carrierReport" && (losses || filters.trunk) ? "trunk" : groups[section][0]);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ query: string; rows?: ReportRow[]; status?: ReportStatus; error?: string }>();
   const [advanced, setAdvanced] = useState(false);
@@ -92,6 +96,7 @@ function ReportPanel({ section, access, filters, apply }: Props & { filters: Fil
         </select>
         <select aria-label="客户账户" value={draft.customer} onChange={e => setDraft({ ...draft, customer: e.target.value })}>
           <option value="">全部客户账户</option>
+          {draft.customer && !access.accounts.some(a => a.code === draft.customer) && <option value={draft.customer}>{draft.customer} · 历史编码</option>}
           {access.accounts.map(a => <option key={a.id} value={a.code}>{a.code} · {a.name}</option>)}
         </select>
         <select aria-label="运营商结算账户" value={draft.carrierAccount} onChange={e => setDraft({ ...draft, carrierAccount: e.target.value })}>
@@ -121,23 +126,23 @@ function ReportPanel({ section, access, filters, apply }: Props & { filters: Fil
       error ? <div role="alert">{error} <button onClick={() => setRevision(v => v + 1)}>重试</button></div> :
       !rows?.length || !status ? <div role="status" className="records empty"><Inbox size={32} />
         {!rows ? "正在读取汇总…" : warning || status?.pending ? "暂未生成匹配的汇总，请稍后重新查询" : "此范围内暂无符合条件的话单"}</div> :
-      <ReportResults key={query} {...{ rows, section, group, access, query, filters, scope, status }} onTrunks={account => {
+      <ReportResults key={query} {...{ rows, section, group, access, query, filters, scope, status }} losses={losses && group === "trunk"} onTrunks={account => {
         run({ ...filters, carrierAccount: account });
         setGroup("trunk");
       }} />}
   </>;
 }
 
-type ResultsProps = Props & { rows: ReportRow[]; status: ReportStatus; group: ReportGroup; query: string; scope: string; filters: Filters; onTrunks: (id: string) => void };
+type ResultsProps = Props & { rows: ReportRow[]; status: ReportStatus; group: ReportGroup; query: string; scope: string; filters: Filters; losses: boolean; onTrunks: (id: string) => void };
 
-function ReportResults({ rows, status, section, group, access, query, scope, filters, onTrunks }: ResultsProps) {
-  const [sort, setSort] = useState<Metric | "key">(["hour","day","month"].includes(group) ? "key" : "calls");
-  const [desc, setDesc] = useState(sort !== "key");
+function ReportResults({ rows, status, section, group, access, query, scope, filters, losses, onTrunks }: ResultsProps) {
+  const [sort, setSort] = useState<Metric | "key">(losses ? "profit" : ["hour","day","month"].includes(group) ? "key" : "calls");
+  const [desc, setDesc] = useState(sort === "calls");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(defaultPageSize);
   const [drill, setDrill] = useState<{ title: string; query: string }>();
   const failures = section === "failures";
-  const fields = columns[section];
+  const fields: Metric[] = group === "trunk" ? [...columns[section], "profit"] : columns[section];
   const total = useMemo(() => totalRows(rows), [rows]);
   const totals = metrics(total, total.calls);
   const sorted = useMemo(() => {
@@ -236,7 +241,7 @@ function ReportResults({ rows, status, section, group, access, query, scope, fil
   </>;
 }
 
-function ReportRecords({ title, query, onClose }: { title: string; query: string; onClose: () => void }) {
+export function ReportRecords({ title, query, onClose }: { title: string; query: string; onClose: () => void }) {
   const { dialog, close } = useDialog(onClose);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<HistoryPage<CallRecord>>();

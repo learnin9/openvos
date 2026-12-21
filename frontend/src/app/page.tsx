@@ -16,6 +16,7 @@ import { SystemSettings } from "../components/system-settings";
 import { CallMonitor } from "../components/call-monitor";
 import { SignalConsole } from "../components/signal-console";
 import { AuditLogs } from "../components/audit-logs";
+import { Overview } from "../components/overview";
 import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel, isReport } from "../lib/access";
 
 type OpenEditor = Exclude<AccessSection, "rates"> | "preview" | EditItem;
@@ -41,9 +42,15 @@ export default function Home() {
   return <AuthGate>{logout => <Dashboard logout={logout} />}</AuthGate>;
 }
 
+function currentPage() {
+  const [name, query = ""] = window.location.hash.slice(1).split("?");
+  const section: Section = Object.hasOwn(titles, name) ? name as Section : "dashboard";
+  return { section, query };
+}
+
 function Dashboard({ logout }: { logout: () => void }) {
-  const [section, setSection] = useState<Section>("accounts");
-  const [taskLogs, setTaskLogs] = useState(false);
+  const [{ section, query }, setPage] = useState(currentPage);
+  const taskLogs = query === "reports";
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenu(false), []);
@@ -103,22 +110,22 @@ function Dashboard({ logout }: { logout: () => void }) {
     finally { setBusy(false); }
   }
   useEffect(() => {
+    let previous: Section | undefined;
     function navigate(event?: HashChangeEvent) {
-      const hash = window.location.hash.slice(1);
-      const tasks = hash === "auditLogs?reports";
-      const next = tasks ? "auditLogs" : Object.hasOwn(titles, hash) ? hash as Section : "accounts";
-      setTaskLogs(tasks);
-      setSection(next);
+      const page = currentPage();
+      const next = page.section;
+      setPage(page);
+      document.title = "OpenVOS 系统 · " + sectionTitle(next);
       setMenu(false);
       setNotice("");
       setEditor(undefined);
       setRateEditor(undefined);
       setRecharge(undefined);
-      if (event && (next === "accounts" || next === "carrierAccounts")) void refresh();
+      if (next !== "dashboard" && (!event || previous === "dashboard" || next === "accounts" || next === "carrierAccounts")) void refresh();
+      previous = next;
     }
     navigate();
     window.addEventListener("hashchange", navigate);
-    void refresh();
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
 
@@ -167,6 +174,12 @@ function Dashboard({ logout }: { logout: () => void }) {
     try { await request(section + "/" + id, "PATCH", body); await refresh(); }
     catch (err) { setError((err as Error).message); setBusy(false); }
   }
+  const navigation = <Navigation section={section} open={menu} close={closeMenu} />;
+  const menuToggle = <button ref={menuButton} className="mobile" aria-label="打开菜单" aria-controls="navigation" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} /></button>;
+  if (section === "dashboard") return <>
+    {navigation}
+    <main inert={menu}><Overview menu={menuToggle} logout={logout} /></main>
+  </>;
   const report = isReport(section);
   const history = section === "calls" || section === "recharges";
   const operations = section === "settings" || section === "callMonitor" || section === "sngrep" || section === "auditLogs";
@@ -174,10 +187,10 @@ function Dashboard({ logout }: { logout: () => void }) {
   const group = data.rateGroups.find(g => g.id === groupId) ?? data.rateGroups[0];
   const disabled = !loaded || busy;
   return <>
-    <Navigation section={section} open={menu} close={closeMenu} />
+    {navigation}
     <main inert={menu}>
       <div className="bar">
-        <button ref={menuButton} className="mobile" aria-label="打开菜单" aria-controls="navigation" aria-expanded={menu} onClick={() => setMenu(true)}><Menu size={20} /></button>
+        {menuToggle}
         <span>{navigationGroup(section).name}</span><ChevronRight size={15} /><b>{title}</b>
         <small aria-live="polite">{!operations && (busy ? "正在加载…" : !report && time && "更新于 " + time)}</small>
         {!operations && <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>}
@@ -214,7 +227,7 @@ function Dashboard({ logout }: { logout: () => void }) {
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
         </section> : !history && !operations && !report && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
-        {report ? loaded && <CallReports section={section} access={data} /> :
+        {report ? loaded && <CallReports key={query} section={section} access={data} initialQuery={query} /> :
          section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
          section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs key={String(taskLogs)} tasks={taskLogs} /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}

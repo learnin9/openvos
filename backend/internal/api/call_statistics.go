@@ -121,7 +121,20 @@ func (s server) withReport(c *gin.Context, detail bool, read func(*gorm.DB, call
 		s.failure(c, err)
 		return false
 	}
-	// 限制大范围汇总对共享连接池的占用，不在呼叫处理路径中计算统计值。
+	return s.readReport(c, func(tx *gorm.DB) error {
+		if !detail {
+			return read(tx, callSource{filter: r.filter, report: &r})
+		}
+		source, err := r.source(tx)
+		if err != nil {
+			return err
+		}
+		return read(tx, source)
+	})
+}
+
+// 首页和报表共用并发上限，单次请求的所有数字取自同一只读快照。
+func (s server) readReport(c *gin.Context, read func(*gorm.DB) error) bool {
 	select {
 	case s.reportSlots <- struct{}{}:
 		defer func() { <-s.reportSlots }()
@@ -131,16 +144,7 @@ func (s server) withReport(c *gin.Context, detail bool, read func(*gorm.DB, call
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if !detail {
-			return read(tx, callSource{filter: r.filter, report: &r})
-		}
-		source, err := r.source(tx)
-		if err != nil {
-			return err
-		}
-		return read(tx, source)
-	}, &callReadOnly)
+	err := s.db.WithContext(ctx).Transaction(read, &callReadOnly)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "报表查询超时，请缩短日期范围"})
 		return false
