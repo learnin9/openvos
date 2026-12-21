@@ -3,6 +3,7 @@ import { Activity, ArrowLeftRight, Settings, UsersRound, Phone, Network, PhoneIn
   Coins, TriangleAlert, ChevronDown, Waypoints, RadioTower, Wrench, BookOpen, CalendarClock, LayoutDashboard } from "lucide-react";
 import { Section, sectionTitle, reportTitles } from "../lib/access";
 import { useEffect, useRef, useState } from "react";
+import release from "../../../version.json";
 
 const icons = { dashboard: LayoutDashboard, accounts: UsersRound, extensions: Phone, trunks: Network, inbound: PhoneIncoming, outbound: PhoneOutgoing, mappings: ArrowLeftRight, rates: Tags, carrierAccounts: Building2, calls: History, recharges: Wallet, callMonitor: Activity, sngrep: SquareTerminal, auditLogs: ClipboardList, settings: Settings,
   traffic: ChartNoAxesCombined, customerReport: UsersRound, carrierReport: ChartPie, finance: Coins, failures: TriangleAlert, reportManagement: CalendarClock };
@@ -33,7 +34,11 @@ export function Navigation({ section, open, close }: { section: Section; open: b
       aria-modal={open || undefined} aria-label="导航菜单" onKeyDown={event => {
         if (open && event.key === "Escape") close();
       }}>
-      <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="44" height="44" />OpenVOS
+      <div className="brand">
+        <img className="brand-mark" src="/openvos-badge.svg" alt="" width="44" height="44" />
+        <div className="brand-name">OpenVOS
+          <small className="brand-version" title={release.version}>{release.version}</small>
+        </div>
         <button ref={dismiss} aria-label="关闭菜单" onClick={close} className="mobile"><X /></button>
       </div>
       <nav aria-label="业务导航">

@@ -106,6 +106,8 @@ OpenVOS3000/
 
 前后端源码分开维护。发布时将管理界面和 Go API 打包为一个 `openvos` 可执行文件。OpenSIPS、RTPengine 和数据库仍独立运行。
 
+发布前修改仓库根目录 [version.json](./version.json) 中的 `version` 字段，填写含 `V` 前缀的完整版本号。重新构建前端和 Go 程序后，管理端左侧 OpenVOS 名称下方会显示该版本号。
+
 在 Windows x64 的仓库根目录执行 `install.bat`，产物为 Debian 13 amd64 的 `backend/openvos`。执行 `install.bat windows` 可生成本机开发用的 `backend/openvos.exe`。两种产物均使用 UPX 压缩并通过 `upx -t` 校验。
 
 脚本检查 Go 1.25+、Node.js 22.13+ 和前端锁定的 pnpm 12.30.1。缺失或版本不符合时，使用 Windows 的 `curl.exe` 和 `tar.exe` 下载并校验安装包，解压到 `.local/toolchains/`。Go 优先使用阿里云镜像，失败时切换到 Go 中文下载站。Node.js、pnpm 及前端依赖使用 npmmirror，Go 模块默认优先使用 goproxy.cn。后续构建可复用工具，工具路径只在本次构建进程生效。
