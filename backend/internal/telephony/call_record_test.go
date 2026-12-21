@@ -34,6 +34,8 @@ func TestCallRating(t *testing.T) {
 			rates: &rates, wantIssue: "应答和结束时间异常，需核对信令"},
 		{name: "历史费率缺失", duration: time.Second, answered: true, endBy: "caller",
 			wantIssue: "这通呼叫缺少发起时的费率"},
+		{name: "运营商计费段损坏", duration: time.Second, answered: true, endBy: "caller",
+			rates: &billing.RatePair{Sale: rates.Sale, DebitCarrier: true}, wantIssue: "通话费率快照无效，需核对计费段和金额"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			end := answer.Add(tc.duration)

@@ -22,7 +22,7 @@ const headings = {
   accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
   trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态", "并发上限", "费率组", "结算账户"],
-  carrierAccounts: ["运营商名称", "结算账号", "默认成本费率组", "落地中继数"],
+  carrierAccounts: ["运营商名称", "结算账号", "余额（元）", "欠费额度（元）", "付费模式", "余额校验", "告警阈值（元）", "默认成本费率组", "落地中继数"],
   inbound: ["完整 DID", "来源运营商", "所属账户", "呼入目标"],
   outbound: ["号码前缀", "优先级", "所属账户", "出口运营商"],
   rates: ["被叫前缀", "主叫前缀", "首段（秒）", "首段费用（元）", "续段（秒）", "续段费用（元）"],
@@ -128,10 +128,19 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
       for (const trunk of data.trunks) {
         if (trunk.carrierAccountId) counts.set(trunk.carrierAccountId, (counts.get(trunk.carrierAccountId) ?? 0) + 1);
       }
-      return data.carrierAccounts.map(a => editable({
-        id: a.id, enabled: true, controls: null,
-        values: [a.name, a.number, groups.get(a.rateGroupId ?? "") ?? "未设置", String(counts.get(a.id) ?? 0)],
-      }, `编辑结算账户 ${a.name} ${a.number}`, () => edit({ mode: "carrierAccounts", carrierAccount: a })));
+      return data.carrierAccounts.map(a => {
+        const record = row(a, a.name, a.number, a.balance, a.creditLimit, a.billingMode === "prepaid" ? "预付费" : "后付费",
+          a.checkBalance ? "开启" : "关闭", a.alertThreshold ?? "未设置", groups.get(a.rateGroupId ?? "") ?? "未设置", String(counts.get(a.id) ?? 0));
+        const label = a.name + " · " + a.number;
+        return { ...record, controls: <div className="directions">{record.controls}
+          <button type="button" className="row-edit" disabled={pending} aria-label={"编辑结算账户 " + label}
+            onClick={() => edit({ mode: "carrierAccounts", carrierAccount: a })}>编辑</button>
+          <button type="button" className="row-edit" disabled={pending} aria-label={"调整欠费额度 " + label}
+            onClick={() => edit({ mode: "carrierAccounts", creditAccount: a })}>额度</button>
+          <button type="button" className="row-edit" disabled={pending} aria-label={"运营商充值 " + label}
+            onClick={() => recharge(a.id)}>充值</button>
+        </div> };
+      });
     }
     case "inbound":
       return data.inbound.map(r => {
@@ -191,6 +200,7 @@ export function Records(props: Props) {
   const singleLine = section === "accounts" || section === "trunks";
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [billingMode, setBillingMode] = useState<Account["billingMode"] | "">("");
   const [balanceFilter, setBalanceFilter] = useState(emptyAmountFilter);
   const [creditFilter, setCreditFilter] = useState(emptyAmountFilter);
@@ -210,8 +220,10 @@ export function Records(props: Props) {
   const keyword = search.trim().toLowerCase();
   const isFiltered = Boolean(keyword || filter || billingMode) || balance !== null || credit !== null || ip !== null;
   let { data } = props;
-  if (section === "accounts" && (billingMode || balance !== null || credit !== null)) {
-    data = { ...data, accounts: data.accounts.filter(account =>
+  const accountList = section === "accounts" || section === "carrierAccounts";
+  const filterCount = [filter, billingMode, balanceFilter.value, creditFilter.value, pageSize !== defaultPageSize].filter(Boolean).length;
+  if (accountList && (billingMode || balance !== null || credit !== null)) {
+    data = { ...data, [section]: data[section].filter(account =>
       (!billingMode || account.billingMode === billingMode) &&
       matchesAmount(account.balance, balanceFilter.comparison, balance) &&
       matchesAmount(account.creditLimit, creditFilter.comparison, credit)) };
@@ -226,18 +238,20 @@ export function Records(props: Props) {
   const current = Math.min(pages, page);
   const controlsHeading = "操作";
   const columns = headings[section];
-  return <section className="records record-list">
-    <div className="tools record-filters">
+  return <section className={"records record-list" + (section === "carrierAccounts" ? " carrier-list" : "")}>
+    <div className={"tools record-filters" + (filtersOpen ? " filters-open" : "")}>
       <label className="search"><Search size={17} />
         <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
           value={search} onChange={e => { setSearch(e.target.value); goToPage(1); }} />
       </label>
-      {section !== "carrierAccounts" && <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); goToPage(1); }}>
+      {section === "carrierAccounts" && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen(!filtersOpen)}>{filtersOpen ? "收起" : "筛选"}{filterCount ? " · " + filterCount : ""}</button>}
+      <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); goToPage(1); }}>
         <option value="">全部状态</option>
         <option value="true">{section === "trunks" ? "有方向开启" : "已启用"}</option>
         <option value="false">{section === "trunks" ? "双向关闭" : "已停用"}</option>
-      </select>}
-      {section === "accounts" && <>
+      </select>
+      {accountList && <>
         <select aria-label="筛选付费模式" value={billingMode} onChange={e => { setBillingMode(e.target.value as typeof billingMode); goToPage(1); }}>
           <option value="">全部付费模式</option>
           <option value="prepaid">预付费</option>

@@ -110,8 +110,23 @@ func (s server) update(newItem func() updater) gin.HandlerFunc {
 			return
 		}
 		if entry := auditEntry(c); entry != nil {
-			if binding, ok := item.(*billing.Binding); ok {
-				switch binding.Target {
+			switch input := item.(type) {
+			case *billing.CreditLimitInput:
+				if input.Limit != nil {
+					limit, _ := input.Limit.MarshalText()
+					entry.Detail = "调整运营商欠费额度至 " + string(limit) + " 元"
+				}
+			case *billing.CarrierUpdate:
+				entry.Detail = "修改结算账户资料"
+				if input.CheckBalance != nil {
+					if *input.CheckBalance {
+						entry.Detail += "，开启余额校验"
+					} else {
+						entry.Detail += "，关闭余额校验"
+					}
+				}
+			case *billing.Binding:
+				switch input.Target {
 				case "account":
 					entry.Detail = "账户销售费率"
 				case "customer":
@@ -151,7 +166,7 @@ func (s server) create(newItem func() creator) gin.HandlerFunc {
 }
 
 var resources = map[string]string{
-	"mappings": "number_mappings",
+	"mappings": "number_mappings", "carrierAccounts": "carrier_accounts",
 	"accounts": "accounts", "extensions": "extensions", "trunks": "trunks",
 	"inbound": "inbound_routes", "outbound": "outbound_routes",
 	"rates": "rates", "rateGroups": "rate_groups",

@@ -24,7 +24,11 @@ func (s server) recharge(c *gin.Context) {
 	if log := auditEntry(c); log != nil {
 		log.TargetID = entry.ID
 		amount, _ := entry.Amount.MarshalText()
-		log.Detail = fmt.Sprintf("账户 #%d，单号 %s，金额 %s 元", entry.AccountID, entry.Reference, amount)
+		target := fmt.Sprintf("账户 #%d", entry.AccountID)
+		if entry.CarrierAccountID != 0 {
+			target = fmt.Sprintf("运营商结算账户 #%d", entry.CarrierAccountID)
+		}
+		log.Detail = fmt.Sprintf("%s，单号 %s，金额 %s 元", target, entry.Reference, amount)
 		if replayed {
 			log.Detail += "（重复提交，未再次入账）"
 		}
@@ -35,14 +39,29 @@ func (s server) recharge(c *gin.Context) {
 func (s server) recharges(c *gin.Context) {
 	query := s.db.WithContext(c.Request.Context()).Model(&billing.Recharge{})
 	var filters []string
-	if account := c.Query("accountId"); account != "" {
+	account, carrier := c.Query("accountId"), c.Query("carrierAccountId")
+	if account != "" && carrier != "" {
+		c.JSON(400, gin.H{"error": "请选择一种充值账户"})
+		return
+	}
+	column, label := "account_id", "账户"
+	if carrier != "" {
+		account, column, label = carrier, "carrier_account_id", "运营商结算账户"
+	}
+	if account == "all" {
+		query = query.Where(column + "<>0")
+		if carrier == "" {
+			label = "客户账户"
+		}
+		filters = append(filters, "全部"+label)
+	} else if account != "" {
 		id, err := strconv.ParseUint(account, 10, 64)
 		if err != nil || id == 0 {
 			c.JSON(400, gin.H{"error": "账户参数错误"})
 			return
 		}
-		query = query.Where("account_id=?", id)
-		filters = append(filters, fmt.Sprintf("账户 #%d", id))
+		query = query.Where(column+"=?", id)
+		filters = append(filters, fmt.Sprintf("%s #%d", label, id))
 	}
 	if ref := c.Query("reference"); ref != "" {
 		query = query.Where("reference=?", ref)

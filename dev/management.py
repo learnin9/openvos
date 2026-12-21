@@ -182,6 +182,9 @@ def check_carrier_accounts(account, first, second, customer):
     api("carrierAccounts", dict(default, rateGroupId=groups["账户价"]), 400)
     api("carrierAccounts", dict(default, name="上家乙"), 201)
     carrier_account = next(a for a in api("access")["carrierAccounts"] if a["name"] == "上家甲")
+    assert carrier_account["enabled"] and not carrier_account["checkBalance"]
+    assert carrier_account["balance"] == carrier_account["creditLimit"] == "0"
+    assert carrier_account["billingMode"] == "postpaid" and carrier_account["alertThreshold"] is None
     target = dict(carrierAccountId=carrier_account["id"])
     api(f"trunks/{customer['id']}/carrier-account", target, 404, "PUT")
     api(f"trunks/{first['id']}/carrier-account", dict(carrierAccountId="999999"), 400, "PUT")
@@ -790,6 +793,39 @@ def check_outbound_call(phone, account_id, extension_id):
         api("accounts/" + account_id, dict(enabled=False), 204, "PATCH")
         invite("disabled-account-outbound", "010123", 404)
         api("accounts/" + account_id, dict(enabled=True), 204, "PATCH")
+        original = next(a for a in api("access")["carrierAccounts"] if a["name"] == "上家甲")
+        path = "carrierAccounts/" + original["id"]
+        profile = dict(name=original["name"], number=original["number"], rateGroupId=original["rateGroupId"],
+                       billingMode="prepaid", checkBalance=True, alertThreshold="0.000001")
+        api(path, dict(profile, balance="10"), 400, "PUT")
+        api(path, profile, 204, "PUT")
+        def current():
+            return next(a for a in api("access")["carrierAccounts"] if a["id"] == original["id"])
+
+        api(path, dict(profile, alertThreshold=None), 204, "PUT")
+        assert current()["alertThreshold"] is None and current()["checkBalance"]
+        api(path, profile, 204, "PUT")
+        api(path, dict(name=original["name"], number=original["number"], rateGroupId=original["rateGroupId"],
+                       checkBalance=False), 204, "PUT")
+        assert current()["alertThreshold"] == "0.000001" and not current()["checkBalance"]
+        api(path, profile, 204, "PUT")
+        api(path, dict(enabled=False), 204, "PATCH")
+        invite("disabled-carrier-account", "010123", 404)
+        api(path, dict(enabled=True), 204, "PATCH")
+        api(path + "/credit-limit", dict(creditLimit="0.049999"), 204, "PUT")
+        invite("carrier-one-micro-short", "010123", 402)
+        credit = dict(carrierAccountId=original["id"], carrierName=original["name"], carrierNumber=original["number"],
+                      amount="0.000001", reference="CARRIER-01")
+        api("recharges", dict(credit, accountId=account_id), 400)
+        api("recharges", dict(credit, reference="ORDER-0001"), 409)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            receipts = list(pool.map(lambda _: api("recharges", credit), range(4)))
+        assert sum(r["replayed"] for r in receipts) == 3
+        entry = receipts[0]["entry"]
+        assert entry["carrierName"] == "上家甲" and entry["balanceAfter"] == "0.000001" and "accountId" not in entry
+        history = api("recharges?carrierAccountId=" + original["id"])["rows"]
+        assert history == [entry] and all(r["entry"] == entry for r in receipts), (history, receipts)
+        api("recharges", dict(credit, amount="10"), 409)
         assert api("calls?direction=outbound")["rows"] == []
 
         invite("outbound-phone", "010123", None)
@@ -807,7 +843,8 @@ def check_outbound_call(phone, account_id, extension_id):
         original, replacement = accounts["上家甲"], accounts["上家乙"]
         gateway = next(t for t in access["trunks"] if t["code"] == "GW1-EDIT")
         api(f"trunks/{gateway['id']}/carrier-account", dict(carrierAccountId=replacement["id"]), 204, "PUT")
-        api("carrierAccounts/" + original["id"], dict(original, name="上家甲改名", number="00789"), 204, "PUT")
+        api(path, dict(name="上家甲改名", number="00789", rateGroupId=original["rateGroupId"]), 204, "PUT")
+        api(path, dict(enabled=False), 204, "PATCH")
         reply = ["SIP/2.0 200 OK"]
         for line in forwarded.splitlines():
             if line.startswith(("Via:", "Record-Route:", "From:", "To:", "Call-ID:", "CSeq:")):
@@ -844,12 +881,20 @@ def check_outbound_call(phone, account_id, extension_id):
             assert rows[0]["charges"] == dict(sale="3", cost="0.05", profit="2.95", saleSeconds=6, costSeconds=60), rows
             assert rows[0]["debit"]["amount"] == "3", rows
             assert rows[0]["debit"]["balanceBefore"] == "12.040001" and rows[0]["debit"]["balanceAfter"] == "9.040001", rows
+            debit = rows[0]["carrierDebit"]
+            assert debit["accountId"] == original["id"] and debit["amount"] == "0.05", debit
+            assert debit["balanceBefore"] == "0.000001" and debit["balanceAfter"] == "-0.049999", debit
             return rows[0]
 
         settled = wait_ready(final_record)
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda event: report_call(settled["id"], event, "outbound-phone"), ["200", "callee"] * 4))
         assert api("calls?direction=outbound")["rows"] == [settled]
+        saved = current()
+        assert saved["balance"] == "-0.049999" and saved["checkBalance"] and not saved["enabled"], saved
+        assert api("recharges", credit)["entry"] == entry
+        api("recharges", dict(credit, reference="STALE-CARRIER"), 400)
+        api(path, dict(enabled=True), 204, "PATCH")
 
         check_credit_limit(account_id, rate, invite)
         check_carrier_report(settled, original, replacement)
@@ -972,7 +1017,7 @@ def check_carrier_report(cdr, original, replacement):
     customer = dict(accountId=cdr["accountId"], month=params["month"], direction="outbound")
     report = api("calls?" + urlencode(dict(customer, summary="1")))
     assert len(report["rows"]) == 4 and "cost" not in report["totals"], report
-    assert all(not set(r).intersection({"trunkIp", "routeCaller", "routeCalled", "sentCaller", "sentCalled"})
+    assert all(not set(r).intersection({"trunkIp", "routeCaller", "routeCalled", "sentCaller", "sentCalled", "carrierDebit"})
                for r in report["rows"]), report
     raw = download_export(customer, "csv")
     rows = list(csv.DictReader(raw.decode("utf-8-sig").splitlines()))
@@ -1056,11 +1101,13 @@ def check_credit_limit(account_id, rate, invite):
     api(rate_path, dict(rate, firstPrice="0", nextPrice="0"), 204, "PUT")
     free = finish("free-call-on-credit", "caller")
     assert free["charges"]["sale"] == "0" and not free.get("debit") and balance() == "-2.459999", free
+    assert free["carrierDebit"]["amount"] == "0.05" and free["carrierDebit"]["balanceAfter"] == "-0.1", free
 
     api("recharges", dict(accountId=account_id, amount="1", reference="RECOVER-CREDIT"), 200)
     api(rate_path, dict(rate, firstPrice="0.54", nextPrice="1"), 204, "PUT")
     failed = finish("call-after-recharge", "486")
     assert failed["charges"]["sale"] == "0" and not failed.get("debit") and balance() == "-1.459999", failed
+    assert not failed.get("carrierDebit")
 
 
 def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):

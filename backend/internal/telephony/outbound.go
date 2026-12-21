@@ -38,6 +38,9 @@ type OutboundTarget struct {
 	CarrierAccountID     *uint64
 	CarrierAccountName   string
 	CarrierAccountNumber string
+	CarrierBalance       billing.Money
+	CarrierCreditLimit   billing.Money
+	CarrierCheckBalance  bool
 	GatewayIP            string
 	GatewayPort          uint16
 	GatewayProto         string
@@ -200,11 +203,15 @@ func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTa
 	if carrierID != 0 {
 		query = db.Table("accounts AS a").Joins("JOIN trunks t ON t.id=? AND t.kind='carrier'", carrierID).Where("a.id=?", t.AccountID)
 		routeColumns = ""
+	} else {
+		// 未绑定的中继仍可按专用成本价送话，已绑定但失效的结算账户不能绕过校验。
+		query = query.Where("(t.carrier_account_id IS NULL OR ca.enabled=1)")
 	}
 	sale := t.SaleGroupID
 	err := query.Select(routeColumns + `a.code AS account,a.balance,a.credit_limit,t.code,t.plan,
  t.id AS carrier_id,t.max_calls AS carrier_limit,
  ca.id AS carrier_account_id,ca.name AS carrier_account_name,ca.number AS carrier_account_number,
+ ca.balance AS carrier_balance,ca.credit_limit AS carrier_credit_limit,ca.check_balance AS carrier_check_balance,
  t.gateway_ip,t.gateway_port,t.gateway_proto,a.rate_group_id AS sale_group_id,
  COALESCE(t.rate_group_id,ca.rate_group_id) AS cost_group_id`).
 		Joins("LEFT JOIN carrier_accounts ca ON ca.id=t.carrier_account_id").Take(&t).Error

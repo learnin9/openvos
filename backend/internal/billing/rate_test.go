@@ -8,9 +8,12 @@ import (
 
 func TestCreditLimit(t *testing.T) {
 	first, next := Money(500000), Money(10000)
-	rates := RatePair{Sale: MatchedRate{Rate: Rate{FirstPrice: &first, NextPrice: &next}}}
+	rates := Rate{FirstSeconds: 1, NextSeconds: 1, FirstPrice: &first, NextPrice: &next}
 	if !rates.CanStart(-1500000, 2000000) || rates.CanStart(-1500001, 2000000) {
 		t.Fatal("余额加欠费额度必须足以支付完整首段")
+	}
+	if !rates.CanStart(math.MaxInt64, 1) || rates.CanStart(math.MinInt64, 1) || rates.CanStart(0, -1) {
+		t.Fatal("极值余额或非法授信判断错误")
 	}
 	first = 0
 	if rates.CanStart(-2000000, 2000000) {

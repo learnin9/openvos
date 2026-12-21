@@ -207,6 +207,9 @@ header p { margin-top: 4px; color: var(--muted); }
 .search input { min-width: 0; flex: 1; outline: none; color: var(--ink); }
 .record-filters { align-items: flex-start; flex-wrap: wrap; }
 .record-filters > .search { flex: 1 1 215px; max-width: 320px; }
+.carrier-list { margin-top: 14px; }
+.carrier-list .record-filters { gap: 8px; }
+.carrier-list .record-filters > .search { flex-basis: 185px; min-width: 0; }
 .record-amount-filter { display: grid; grid-template-columns: auto auto minmax(0, 6.5rem); align-items: center; column-gap: 6px; max-width: 100%; }
 .record-amount-filter .search { width: 100%; padding-inline: 8px; }
 .record-ip-filter { width: min(100%, 240px); }
@@ -341,6 +344,7 @@ tbody tr:hover { background: #f6fbfa; }
   .calls { margin-top: 14px; }
   .call-time-presets button { min-height: 40px; }
   .filter-toggle { display: inline-flex; }
+  .carrier-list .record-filters:not(.filters-open) > :is(select, .record-amount-filter) { display: none; }
   .calls:not(.filters-open) :is(.call-filter-toolbar select, .advanced-filter) { display: none; }
   .calls .call-search label { flex-basis: 42%; }
   .calls .call-search label.advanced-filter { flex-basis: 100%; }

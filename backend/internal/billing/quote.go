@@ -31,6 +31,12 @@ type MatchedRate struct {
 type RatePair struct {
 	Sale MatchedRate
 	Cost MatchedRate
+	// 仅新呼叫在绑定结算账户时写入，旧快照即使收到迟到事件也不补扣成本。
+	DebitCarrier bool `json:",omitempty"`
+}
+
+func (r RatePair) ValidSnapshot() bool {
+	return r.Sale.validateSegments() == nil && r.Cost.validateSegments() == nil
 }
 
 func (r RatePair) Calculate(ms uint32) Quote {
@@ -41,9 +47,12 @@ func (r RatePair) Calculate(ms uint32) Quote {
 
 // CanStart 用当前余额及授信额度判断新呼叫是否足以支付首段。
 // 首段免费而续段收费时，账户仍须有可用额度才能开始付费呼叫。
-func (r RatePair) CanStart(balance, creditLimit Money) bool {
-	minimum := *r.Sale.FirstPrice
-	if *r.Sale.NextPrice > 0 {
+func (r Rate) CanStart(balance, creditLimit Money) bool {
+	if !ValidCreditLimit(creditLimit) || r.validateSegments() != nil {
+		return false
+	}
+	minimum := *r.FirstPrice
+	if *r.NextPrice > 0 {
 		minimum = max(minimum, 1)
 	}
 	return minimum == 0 || balance >= minimum-creditLimit

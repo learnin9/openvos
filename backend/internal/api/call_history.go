@@ -201,6 +201,14 @@ type callResult struct {
 	Totals *callTotals `json:"totals,omitempty"`
 }
 
+func (s callSource) withDebits(query *gorm.DB) *gorm.DB {
+	query = query.Omit("RateSnapshot").Preload("Debit")
+	if s.filter.customer == "" {
+		query = query.Preload("CarrierDebit")
+	}
+	return query
+}
+
 func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]telephony.CallRecord, error) {
 	rows := make([]telephony.CallRecord, 0, size)
 	for _, table := range s.tables {
@@ -209,7 +217,7 @@ func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]
 			query = query.Where("id < ?", before)
 		}
 		if details {
-			query = query.Omit("RateSnapshot").Preload("Debit")
+			query = s.withDebits(query)
 		} else {
 			query = query.Omit("RateSnapshot", "PricingIssue")
 			f := s.filter

@@ -16,7 +16,7 @@ import (
 )
 
 var (
-	errInsufficientBalance = errors.New("预付费余额不足")
+	errInsufficientBalance = errors.New("账户可用额度不足")
 	errOutboundRate        = errors.New("呼出缺少有效费率")
 )
 
@@ -71,9 +71,11 @@ func (s server) outboundCall(c *gin.Context) {
 			}
 			return err
 		}
-		if !rates.CanStart(target.Balance, target.CreditLimit) {
+		if !rates.Sale.CanStart(target.Balance, target.CreditLimit) ||
+			(target.CarrierCheckBalance && !rates.Cost.CanStart(target.CarrierBalance, target.CarrierCreditLimit)) {
 			return errInsufficientBalance
 		}
+		rates.DebitCarrier = target.CarrierAccountID != nil
 		record.RateSnapshot = &rates
 		return tx.Create(&record).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})

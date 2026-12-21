@@ -28,7 +28,9 @@ export type Trunk = {
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
   allowReceive: boolean; allowSend: boolean; maxCalls: number;
 };
-export type CarrierAccount = { id: string; name: string; number: string; rateGroupId: string | null };
+export type CarrierAccount = Pick<Account, "id" | "name" | "rateGroupId" | "balance" | "creditLimit" | "billingMode" | "enabled"> & {
+  number: string; checkBalance: boolean; alertThreshold: string | null;
+};
 export type TrunkOptionsStatus = Record<string, { inbound?: "ok"; outbound?: "ok" | "failed" }>;
 type Rule = { id: string; accountId: string; enabled: boolean };
 export type Inbound = Rule & {
@@ -43,6 +45,7 @@ export type Rate = {
 export type Binding = { id: string; code: string; kind: "account" | Trunk["kind"]; rateGroupId: string | null };
 type Charge = { group: string; calledPrefix: string; callerPrefix: string; seconds: number; amount: string };
 export type Quote = { sale: Charge; cost: Charge; profit: string };
+type Debit = { createdAt: string; amount: string; balanceBefore: string; balanceAfter: string };
 export type CallRecord = {
   id: string; createdAt: string; direction: "inbound" | "outbound"; account: string; carrier: string;
   caller: string; called: string; target: string; callId: string;
@@ -50,7 +53,8 @@ export type CallRecord = {
   failureReason?: "over_limit" | "offline";
   pricingIssue?: string;
   charges?: { saleSeconds: number; costSeconds: number; sale: string; cost: string; profit: string };
-  debit?: { createdAt: string; amount: string; balanceBefore: string; balanceAfter: string };
+  debit?: Debit;
+  carrierDebit?: Debit;
   carrierAccountId: string | null;
   carrierAccountName?: string;
   carrierAccountNumber?: string;
@@ -64,7 +68,7 @@ export type CallExport = {
   format: "csv" | "pdf"; period: string; scope: "customer" | "carrier"; accountId: string; fileName?: string; error?: string;
 };
 export type Recharge = {
-  id: string; createdAt: string; accountId: string; accountCode: string; reference: string;
+  id: string; createdAt: string; accountId?: string; carrierAccountId?: string; carrierName?: string; accountCode: string; reference: string;
   amount: string; balanceBefore: string; balanceAfter: string; operator: string; note: string;
 };
 export type HistoryPage<T> = { rows: T[]; more: boolean; pagination?: Pagination };

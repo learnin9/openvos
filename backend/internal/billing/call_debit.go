@@ -21,28 +21,61 @@ type CallDebit struct {
 	BalanceAfter  Money     `json:"balanceAfter" gorm:"not null"`
 }
 
+// 同一话单的应收与成本各有一个唯一主键，客户和运营商的账户 ID 可以相同。
+type CarrierDebit CallDebit
+
 type accountBalance struct {
-	Code    string
-	Balance Money
+	table          string
+	id             uint64
+	Code           string
+	CarrierName    string
+	Balance        Money
+	AlertThreshold *Money
 }
 
-func lockBalance(tx *gorm.DB, id uint64) (accountBalance, error) {
-	var account accountBalance
-	err := tx.Table("accounts").Select("code,balance").Where("id=?", id).
+func lockBalance(tx *gorm.DB, customerID, carrierID uint64) (accountBalance, error) {
+	if (customerID == 0) == (carrierID == 0) {
+		return accountBalance{}, errors.New("余额变动须指定唯一的账户")
+	}
+	account := accountBalance{table: "accounts", id: customerID}
+	columns := "code,balance"
+	if carrierID != 0 {
+		account.table, account.id = "carrier_accounts", carrierID
+		columns = "number AS code,name AS carrier_name,balance,alert_threshold"
+	}
+	err := tx.Table(account.table).Select(columns).Where("id=?", account.id).
 		Clauses(clause.Locking{Strength: "UPDATE"}).Take(&account).Error
 	return account, err
 }
 
-func saveBalance(tx *gorm.DB, id uint64, balance Money) error {
-	return updated(tx.Table("accounts").Where("id=?", id).Update("balance", balance))
+func (a accountBalance) save(tx *gorm.DB, balance Money) error {
+	return updated(tx.Table(a.table).Where("id=?", a.id).Update("balance", balance))
 }
 
-// DebitCall 在调用方的话单事务内扣费。账户行锁串行化扣费与人工充值。
-func DebitCall(tx *gorm.DB, recordID, accountID uint64, amount Money, at time.Time) error {
-	if recordID == 0 || accountID == 0 || amount <= 0 {
+// DebitCall 在话单事务中固定先锁客户、再锁运营商，已接通的呼叫仍按原归属结算。
+func DebitCall(tx *gorm.DB, recordID uint64, customerID, carrierID *uint64, sale, cost Money, at time.Time) error {
+	if recordID == 0 || sale < 0 || cost < 0 || (sale > 0 && customerID == nil) || (cost > 0 && carrierID == nil) {
 		return errors.New("无效的通话扣费数据")
 	}
-	account, err := lockBalance(tx, accountID)
+	notice := notification.DebtNotice{CallRecordID: recordID, CreatedAt: at, NextAttempt: at}
+	if sale > 0 {
+		if err := debit(tx, &notice, *customerID, 0, sale); err != nil {
+			return err
+		}
+	}
+	if cost > 0 {
+		if err := debit(tx, &notice, 0, *carrierID, cost); err != nil {
+			return err
+		}
+	}
+	if notice.AccountCode != "" || notice.CarrierAccount != "" {
+		return notification.QueueDebt(tx, notice)
+	}
+	return nil
+}
+
+func debit(tx *gorm.DB, notice *notification.DebtNotice, customerID, carrierID uint64, amount Money) error {
+	account, err := lockBalance(tx, customerID, carrierID)
 	if err != nil {
 		return err
 	}
@@ -50,15 +83,20 @@ func DebitCall(tx *gorm.DB, recordID, accountID uint64, amount Money, at time.Ti
 		return errors.New("扣费后账户余额超出范围")
 	}
 
-	entry := CallDebit{CallRecordID: recordID, AccountID: accountID, CreatedAt: at,
+	entry := CallDebit{CallRecordID: notice.CallRecordID, AccountID: account.id, CreatedAt: notice.CreatedAt,
 		Amount: amount, BalanceBefore: account.Balance, BalanceAfter: account.Balance - amount}
-	if err := tx.Create(&entry).Error; err != nil {
+	var ledger any = &entry
+	if carrierID != 0 {
+		ledger = (*CarrierDebit)(&entry)
+		if limit := account.AlertThreshold; limit != nil && entry.BalanceBefore >= *limit && entry.BalanceAfter < *limit {
+			notice.CarrierAccount = account.CarrierName + " · " + account.Code
+			notice.CarrierBalance, notice.CarrierThreshold = int64(entry.BalanceAfter), int64(*limit)
+		}
+	} else if entry.BalanceBefore >= 0 && entry.BalanceAfter < 0 {
+		notice.AccountCode, notice.Balance = account.Code, int64(entry.BalanceAfter)
+	}
+	if err := tx.Create(ledger).Error; err != nil {
 		return err
 	}
-	if entry.BalanceBefore >= 0 && entry.BalanceAfter < 0 {
-		if err := notification.QueueDebt(tx, recordID, account.Code, int64(entry.BalanceAfter), at); err != nil {
-			return err
-		}
-	}
-	return saveBalance(tx, accountID, entry.BalanceAfter)
+	return account.save(tx, entry.BalanceAfter)
 }

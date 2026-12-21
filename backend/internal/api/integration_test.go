@@ -218,6 +218,12 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 	}
 	credits := read("resource=recharges&action=create&result=success")
 	if !slices.ContainsFunc(credits.Rows, func(event audit.Entry) bool {
+		return event.TargetLabel == "00123 · 上家甲" && strings.Contains(event.Detail, "运营商结算账户 #") &&
+			strings.Contains(event.Detail, "单号 CARRIER-01，金额 0.000001 元")
+	}) {
+		t.Fatalf("运营商充值日志未保留付款时的结算账户：%+v", credits)
+	}
+	if !slices.ContainsFunc(credits.Rows, func(event audit.Entry) bool {
 		return event.TargetID != 0 && event.TargetLabel == "A01 · 测试账户" &&
 			strings.HasPrefix(event.Detail, "单号 ORDER-0001，金额 12.000001 元") && strings.Contains(event.Detail, "未再次入账")
 	}) {
@@ -245,7 +251,7 @@ func checkAuditLogs(t *testing.T, get func(string) *http.Response) {
 			t.Fatalf("查询分页丢失模块筛选：%+v", event)
 		}
 	}
-	response := get("recharges?page=2&size=10")
+	response := get("recharges?accountId=all&page=2&size=10")
 	defer response.Body.Close()
 	var recharges historyResult[json.RawMessage]
 	if err := json.NewDecoder(response.Body).Decode(&recharges); err != nil {

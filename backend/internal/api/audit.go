@@ -67,7 +67,7 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "update", "修改管理员密码"
 	case "/api/preview", "/api/quote":
 		entry.Action = ""
-	case "/api/accounts/:id/credit-limit":
+	case "/api/accounts/:id/credit-limit", "/api/carrierAccounts/:id/credit-limit":
 		entry.Detail = "调整欠费额度"
 	case "/api/trunks/:id/carrier-account":
 		entry.Detail = "绑定或解除结算账户"
@@ -225,7 +225,8 @@ func resolveAuditAccounts(db *gorm.DB, rows []audit.Entry) error {
 	}
 	if len(rechargeIDs) != 0 {
 		var found []label
-		if err := db.Table("recharges AS r").Select("r.id, r.account_code AS code, COALESCE(a.name, '') AS name").
+		if err := db.Table("recharges AS r").Select(`r.id, r.account_code AS code,
+			CASE WHEN r.carrier_account_id<>0 THEN r.carrier_name ELSE COALESCE(a.name, '') END AS name`).
 			Joins("LEFT JOIN accounts AS a ON a.id = r.account_id").Where("r.id IN ?", rechargeIDs).Scan(&found).Error; err != nil {
 			return err
 		}

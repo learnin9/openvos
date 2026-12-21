@@ -43,6 +43,8 @@ type CallRecord struct {
 	RatedAt              *time.Time         `json:"ratedAt,omitempty"`
 	Charges              *CallCharges       `json:"charges,omitempty" gorm:"embedded;embeddedPrefix:charge_"`
 	Debit                *billing.CallDebit `json:"debit,omitempty" gorm:"foreignKey:CallRecordID;references:ID;-:migration"`
+	// 客户对账视图不加载运营商流水。
+	CarrierDebit *billing.CarrierDebit `json:"carrierDebit,omitempty" gorm:"foreignKey:CallRecordID;references:ID;-:migration"`
 }
 
 type CallCharges struct {
@@ -124,10 +126,12 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reaso
 			ratedAt := time.Now().UTC()
 			charges := call.rateCall(fields)
 			if charges != nil {
-				if charges.Sale > 0 && call.AccountID != nil {
-					if err := billing.DebitCall(tx, call.ID, *call.AccountID, charges.Sale, ratedAt); err != nil {
-						return err
-					}
+				var cost billing.Money
+				if call.RateSnapshot != nil && call.RateSnapshot.DebitCarrier {
+					cost = charges.Cost
+				}
+				if err := billing.DebitCall(tx, call.ID, call.AccountID, call.CarrierAccountID, charges.Sale, cost, ratedAt); err != nil {
+					return err
 				}
 				fields["rated_at"] = ratedAt
 			}
@@ -146,6 +150,10 @@ func (r CallRecord) rateCall(fields map[string]any) *CallCharges {
 			if r.PricingIssue == "" {
 				fields["pricing_issue"] = "这通呼叫缺少发起时的费率"
 			}
+			return nil
+		}
+		if !r.RateSnapshot.ValidSnapshot() {
+			fields["pricing_issue"] = "通话费率快照无效，需核对计费段和金额"
 			return nil
 		}
 		ms := r.EndedAt.Sub(*r.AnsweredAt).Milliseconds()

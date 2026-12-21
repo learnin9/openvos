@@ -27,7 +27,7 @@ const descriptions = {
   outbound: "按账户、最长被叫前缀与优先级选择出口",
   mappings: "将客户中继的主叫关联到平台话机，并配置运营商中继送出的被叫。请在中继编辑页开启对应变换。",
   rates: "配置客户销售价和运营商成本价，可试算呼出应收、成本和毛利。",
-  carrierAccounts: "维护上家账单账号与默认成本价。在中继管理绑定落地，在呼叫记录按账期对账。",
+  carrierAccounts: "管理上家预存款、欠费额度与成本费率。负余额表示待付款，停用后关联中继不再承接新呼出。",
   calls: "",
   recharges: "核对每笔人工充值的金额、入账前后余额和操作员。",
   callMonitor: "",
@@ -62,7 +62,7 @@ function Dashboard({ logout }: { logout: () => void }) {
   }, [menu, closeMenu]);
   const [editor, setEditor] = useState<OpenEditor>();
   const [rateEditor, setRateEditor] = useState<RateMode>();
-  const [rechargeId, setRechargeId] = useState<string>();
+  const [recharge, setRecharge] = useState<{ id: string; carrier: boolean }>();
   const [groupId, setGroupId] = useState("");
   const [data, setData] = useState<Access>(initial);
   const [trunkOptions, setTrunkOptions] = useState<TrunkOptionsStatus | null>();
@@ -72,8 +72,8 @@ function Dashboard({ logout }: { logout: () => void }) {
   const loaded = Boolean(time);
   const savedButton = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (editor || rateEditor || rechargeId !== undefined) setNotice("");
-  }, [editor, rateEditor, rechargeId]);
+    if (editor || rateEditor || recharge) setNotice("");
+  }, [editor, rateEditor, recharge]);
   useEffect(() => {
     // 刷新期间按钮会被暂时禁用。恢复焦点时尊重用户已经选择的新位置。
     if (busy || !savedButton.current) return;
@@ -109,8 +109,8 @@ function Dashboard({ logout }: { logout: () => void }) {
       setNotice("");
       setEditor(undefined);
       setRateEditor(undefined);
-      setRechargeId(undefined);
-      if (event && next === "accounts") void refresh();
+      setRecharge(undefined);
+      if (event && (next === "accounts" || next === "carrierAccounts")) void refresh();
     }
     navigate();
     window.addEventListener("hashchange", navigate);
@@ -188,8 +188,10 @@ function Dashboard({ logout }: { logout: () => void }) {
               <Button variant="tertiary" isDisabled={disabled || !group} onPress={() => setRateEditor({ mode: "binding" })}><Link2 size={17} />绑定费率</Button>
               <Button variant={group ? "tertiary" : "primary"} isDisabled={disabled} onPress={() => setRateEditor({ mode: "group" })}><Plus size={17} />新增费率组</Button>
               {group && <Button isDisabled={disabled} onPress={() => setRateEditor({ mode: "rate" })}><Plus size={17} />新增费率</Button>}
-            </> : section === "recharges" ?
-              <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRechargeId("")}><Plus size={18} />人工充值</Button> :
+            </> : section === "recharges" ? <>
+              <Button variant="tertiary" isDisabled={disabled || !data.carrierAccounts.length} onPress={() => setRecharge({ id: "", carrier: true })}><Plus size={18} />运营商充值</Button>
+              <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRecharge({ id: "", carrier: false })}><Plus size={18} />客户充值</Button>
+            </> :
               !history && !operations &&
               <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
           </div>
@@ -211,16 +213,16 @@ function Dashboard({ logout }: { logout: () => void }) {
         {section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
          section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs /> :
          history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
-          recharge={setRechargeId}
+          recharge={id => setRecharge({ id, carrier: section === "carrierAccounts" })}
           section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
           editRate={rate => setRateEditor({mode: "rate", rate})}
           bind={target => setRateEditor({mode: "binding", target})}
           edit={setEditor} />}
       </div>
-      {notice && !editor && !rateEditor && rechargeId === undefined && <div role="status" className="saved-notice">{notice}</div>}
+      {notice && !editor && !rateEditor && !recharge && <div role="status" className="saved-notice">{notice}</div>}
     </main>
-    {rechargeId !== undefined && <RechargeDialog accounts={data.accounts} initialId={rechargeId}
-      close={() => setRechargeId(undefined)} saved={() => void refresh()} />}
+    {recharge && <RechargeDialog access={data} initialId={recharge.id} carrier={recharge.carrier}
+      close={() => setRecharge(undefined)} saved={() => void refresh()} />}
     {rateEditor && <RateEditor editor={rateEditor} data={data} active={group} close={() => setRateEditor(undefined)} saved={saved} />}
     {editor && <Editor {...(typeof editor === "string" ? { mode: editor } : editor)}
       data={data} close={() => setEditor(undefined)} saved={saved} />}

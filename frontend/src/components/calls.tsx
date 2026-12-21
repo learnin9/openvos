@@ -62,15 +62,20 @@ function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) 
         <div><dt>毛利</dt><dd>{row.charges.profit} 元</dd></div>
       </>}
     </>}
-    {row.debit && <>
-      <div><dt>扣费时间</dt><dd>{date(row.debit.createdAt, callTimeZone)}</dd></div>
-      <div><dt>实际扣费</dt><dd>{row.debit.amount} 元</dd></div>
-      <div><dt>扣费前余额</dt><dd>{row.debit.balanceBefore} 元</dd></div>
-      <div><dt>扣费后余额</dt><dd>{row.debit.balanceAfter} 元</dd></div>
-    </>}
+    {row.debit && <DebitDetails label="客户" debit={row.debit} />}
+    {!customer && row.carrierDebit && <DebitDetails label="运营商" debit={row.carrierDebit} />}
     {row.pricingIssue && <div><dt>待核对原因</dt><dd>{row.pricingIssue}</dd></div>}
     <div><dt>Call-ID</dt><dd>{row.callId}</dd></div>
   </dl>;
+}
+
+function DebitDetails({ label, debit }: { label: string; debit: NonNullable<CallRecord["debit"]> }) {
+  return <>
+    <div><dt>{label}扣费时间</dt><dd>{date(debit.createdAt, callTimeZone)}</dd></div>
+    <div><dt>{label}实际扣费</dt><dd>{debit.amount} 元</dd></div>
+    <div><dt>{label}扣费前余额</dt><dd>{debit.balanceBefore} 元</dd></div>
+    <div><dt>{label}扣费后余额</dt><dd>{debit.balanceAfter} 元</dd></div>
+  </>;
 }
 
 function settlementLabel(row: CallRecord) {
@@ -82,7 +87,8 @@ const internalColumns = [4, 5, 6, 8, 9];
 
 function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
   if ("amount" in row) {
-    return [date(row.createdAt), row.accountCode, <strong key="amount" className="credit">+{row.amount}</strong>,
+    const account = row.carrierAccountId ? `运营商 · ${row.carrierName} · ${row.accountCode}` : "客户 · " + row.accountCode;
+    return [date(row.createdAt, callTimeZone), account, <strong key="amount" className="credit">+{row.amount}</strong>,
       row.balanceBefore, row.balanceAfter, row.operator, row.reference, row.note || "—"];
   }
   const incoming = row.direction === "inbound";
@@ -159,7 +165,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       try {
         const result = section === "calls"
           ? await request(`calls?${callQuery}&page=${page}&size=${pageSize}${totalsRequested ? "&summary=1" : ""}`, "GET", undefined, controller.signal)
-          : await request(`recharges?accountId=${filter}&reference=${encodeURIComponent(reference)}&page=${page}&size=${pageSize}`, "GET", undefined, controller.signal);
+          : await request(`recharges?${filter}&reference=${encodeURIComponent(reference)}&page=${page}&size=${pageSize}`, "GET", undefined, controller.signal);
         if (!controller.signal.aborted) {
           setData(result);
           setError("");
@@ -194,7 +200,14 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           <option value="">全部方向</option><option value="inbound">呼入</option><option value="outbound">呼出</option>
         </> : <>
           <option value="">全部账户</option>
-          {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          <optgroup label="客户账户">
+            <option value="accountId=all">全部客户账户</option>
+            {access.accounts.map(a => <option key={a.id} value={"accountId=" + a.id}>{a.code} · {a.name}</option>)}
+          </optgroup>
+          <optgroup label="运营商结算账户">
+            <option value="carrierAccountId=all">全部运营商结算账户</option>
+            {access.carrierAccounts.map(a => <option key={a.id} value={"carrierAccountId=" + a.id}>{a.name} · {a.number}</option>)}
+          </optgroup>
         </>}
       </select>
       {section === "calls" && <>

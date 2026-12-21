@@ -85,7 +85,11 @@ python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT CONCAT(balance, '/', credit_limit) FROM accounts WHERE code='A01'") == "-1471999/2000000" ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM number_mappings WHERE enabled=1 AND caller='88001' AND username='1001'") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM trunks WHERE code='PBX2' AND JSON_VALUE(plan,'$.billExtension')=1") == 1 ]]
-[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges") == 6 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges WHERE account_id<>0") == 6 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM recharges WHERE carrier_account_id<>0") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM carrier_debits") == 4 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM carrier_accounts WHERE number='00789' AND balance=-49999 AND credit_limit=49999 AND billing_mode='prepaid' AND enabled=1 AND check_balance=1 AND alert_threshold=1") == 1 ]]
+[[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM debt_notices WHERE carrier_balance=-49999 AND carrier_threshold=1") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_debits") == 4 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM debt_notices WHERE account_code='A01' AND balance=-2459999") == 1 ]]
 [[ $(mariadb -BN openvos -e "SELECT LENGTH(smtp_password)>0 AND smtp_password<>'local-only-secret' AND LENGTH(wecom_key)>0 AND wecom_key<>'local-test-only-0001' FROM settings WHERE id=1") == 1 ]]
@@ -97,5 +101,6 @@ python3 -B /devtools/management.py --restart
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id LIKE 'limit-%' AND sip_code=480 AND failure_reason='over_limit' AND ended_by='failed' AND answered_at IS NULL") == 8 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE direction='outbound' AND answered_at IS NOT NULL AND ended_at IS NOT NULL") == 4 ]]
 [[ $(mariadb -BN openvos -e "SELECT COUNT(*) FROM call_records WHERE call_id='outbound-phone' AND charge_sale=3000000 AND charge_cost=50000 AND charge_profit=2950000") == 1 ]]
-echo "业务库启动迁移、首登改密、封禁重启保留与管理联调通过"
+management.test -test.run '^TestCarrierSettlement$' -test.v -integration
+echo "业务库启动迁移、首登改密、封禁重启保留、运营商结算与管理联调通过"
 TEST

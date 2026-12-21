@@ -166,6 +166,7 @@ func (s server) callEvent(c *gin.Context) {
 		}
 	}
 	if err := telephony.RecordEvent(s.db.WithContext(c.Request.Context()), id, string(raw), code, endedBy, c.Query("reason"), at); err != nil {
+		s.log.Error("话单事件入账失败，需核对通话与流水", zap.Uint64("record_id", id), zap.String("event", event), zap.Time("received_at", at))
 		s.failure(c, err)
 		return
 	}

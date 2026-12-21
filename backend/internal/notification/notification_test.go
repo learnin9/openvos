@@ -89,7 +89,8 @@ func TestWeComDebtMessage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if payload.MsgType != "text" || !strings.Contains(payload.Text.Content, "A01") ||
-			!strings.Contains(payload.Text.Content, "-0.010000") {
+			!strings.Contains(payload.Text.Content, "-0.010000") || !strings.Contains(payload.Text.Content, "上家 · 01") ||
+			!strings.Contains(payload.Text.Content, "余额 0.000001 元，低于告警阈值 0.000002 元") {
 			t.Fatal("欠费通知缺少账户或余额")
 		}
 		reply := `{"errcode":40013}`
@@ -98,7 +99,7 @@ func TestWeComDebtMessage(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(reply))}, nil
 	})}
-	job := DebtNotice{CallRecordID: 1, AccountCode: "A01", Balance: -10000}
+	job := DebtNotice{CallRecordID: 1, AccountCode: "A01", Balance: -10000, CarrierAccount: "上家 · 01", CarrierBalance: 1, CarrierThreshold: 2}
 	if err := sendDebtNotice(context.Background(), client, "local-robot-key", job); err != nil {
 		t.Fatal(err)
 	}

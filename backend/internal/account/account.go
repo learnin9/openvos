@@ -73,7 +73,7 @@ func (a *Account) Create(db *gorm.DB) error {
 	if a.Balance != 0 {
 		return validation.Error("新账户余额为零，请通过人工充值入账")
 	}
-	if !validCreditLimit(a.CreditLimit) {
+	if !billing.ValidCreditLimit(a.CreditLimit) {
 		return validation.Error("欠费额度须为非负金额且小于 100 万元")
 	}
 	if !code.MatchString(a.Code) {
@@ -86,21 +86,8 @@ func (a *Account) Create(db *gorm.DB) error {
 	return db.Create(a).Error
 }
 
-type CreditLimitInput struct {
-	Limit *billing.Money `json:"creditLimit"`
-}
+type CreditLimitInput billing.CreditLimitInput
 
 func (p *CreditLimitInput) Update(db *gorm.DB, id uint64) error {
-	if p.Limit == nil || !validCreditLimit(*p.Limit) {
-		return validation.Error("请填写非负的欠费额度，须小于 100 万元")
-	}
-	result := db.Model(&Account{}).Where("id=?", id).Update("credit_limit", *p.Limit)
-	if result.Error == nil && result.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return result.Error
-}
-
-func validCreditLimit(limit billing.Money) bool {
-	return limit >= 0 && limit < 1_000_000_000_000
+	return (*billing.CreditLimitInput)(p).SetLimit(db.Model(&Account{}), id)
 }

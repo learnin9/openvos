@@ -16,19 +16,25 @@ import (
 )
 
 type DebtNotice struct {
-	CallRecordID uint64     `gorm:"primaryKey;autoIncrement:false"`
-	AccountCode  string     `gorm:"size:64;not null"`
-	Balance      int64      `gorm:"not null"`
-	CreatedAt    time.Time  `gorm:"not null"`
-	NextAttempt  time.Time  `gorm:"not null;index"`
-	Attempts     uint8      `gorm:"not null"`
-	DeliveredAt  *time.Time `gorm:"index"`
+	CallRecordID     uint64     `gorm:"primaryKey;autoIncrement:false"`
+	AccountCode      string     `gorm:"size:64;not null"`
+	Balance          int64      `gorm:"not null"`
+	CarrierAccount   string     `gorm:"size:132;not null;default:''"`
+	CarrierBalance   int64      `gorm:"not null;default:0"`
+	CarrierThreshold int64      `gorm:"not null;default:0"`
+	CreatedAt        time.Time  `gorm:"not null"`
+	NextAttempt      time.Time  `gorm:"not null;index"`
+	Attempts         uint8      `gorm:"not null"`
+	DeliveredAt      *time.Time `gorm:"index"`
 }
 
-// QueueDebt 与扣费同事务，只在余额由非负转为负数且已启用机器人时入队。
-func QueueDebt(tx *gorm.DB, id uint64, code string, balance int64, at time.Time) error {
-	return tx.Exec(`INSERT INTO debt_notices (call_record_id, account_code, balance, created_at, next_attempt, attempts)
-		SELECT ?, ?, ?, ?, ?, 0 FROM settings WHERE id=1 AND wecom_enabled=1`, id, code, balance, at, at).Error
+// 同一话单同时触发两侧告警时合并入队，事务提交后再异步发送。
+func QueueDebt(tx *gorm.DB, job DebtNotice) error {
+	return tx.Exec(`INSERT INTO debt_notices (call_record_id, account_code, balance, carrier_account, carrier_balance,
+		carrier_threshold, created_at, next_attempt, attempts)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, 0 FROM settings WHERE id=1 AND wecom_enabled=1`,
+		job.CallRecordID, job.AccountCode, job.Balance, job.CarrierAccount, job.CarrierBalance, job.CarrierThreshold,
+		job.CreatedAt, job.NextAttempt).Error
 }
 
 const maxAttempts = 5
@@ -82,11 +88,23 @@ func (s Store) deliverNext(ctx context.Context, db *gorm.DB, client *http.Client
 	return db.Model(&job).Update("delivered_at", time.Now().UTC()).Error
 }
 
+func noticeAmount(micro int64) string {
+	if micro < 0 {
+		return fmt.Sprintf("-%d.%06d", -(micro / 1_000_000), -(micro % 1_000_000))
+	}
+	return fmt.Sprintf("%d.%06d", micro/1_000_000, micro%1_000_000)
+}
+
 func sendDebtNotice(ctx context.Context, client *http.Client, key string, job DebtNotice) error {
-	// 余额为负。先分别计算整数和小数部分，避免最小负数取反溢出。
-	amount := fmt.Sprintf("-%d.%06d", -(job.Balance / 1_000_000), -(job.Balance % 1_000_000))
-	message := fmt.Sprintf("OpenVOS 欠费通知\n客户账户 %s\n入账后余额 %s 元\n话单编号 %d",
-		job.AccountCode, amount, job.CallRecordID)
+	message := "OpenVOS 余额告警"
+	if job.AccountCode != "" {
+		message = fmt.Sprintf("OpenVOS 欠费通知\n客户账户 %s\n入账后余额 %s 元", job.AccountCode, noticeAmount(job.Balance))
+	}
+	if job.CarrierAccount != "" {
+		message += fmt.Sprintf("\n运营商结算账户 %s\n扣费后余额 %s 元，低于告警阈值 %s 元",
+			job.CarrierAccount, noticeAmount(job.CarrierBalance), noticeAmount(job.CarrierThreshold))
+	}
+	message += fmt.Sprintf("\n话单编号 %d", job.CallRecordID)
 	body, err := json.Marshal(map[string]any{"msgtype": "text", "text": map[string]string{"content": message}})
 	if err != nil {
 		return err

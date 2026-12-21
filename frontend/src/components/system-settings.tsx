@@ -169,9 +169,9 @@ function WeComPanel({ settings, refresh }: { settings: NotificationSettings["wec
     }}>
       <label>机器人 Webhook 地址<input name="webhook" type="password" autoComplete="new-password" maxLength={512}
         placeholder={settings.configured ? "已配置，留空沿用" : "粘贴企业微信群机器人的 Webhook 地址"} /></label>
-      <label className="check"><input name="enabled" type="checkbox" defaultChecked={settings.enabled} />启用欠费通知</label>
+      <label className="check"><input name="enabled" type="checkbox" defaultChecked={settings.enabled} />启用余额告警</label>
       {settings.configured && <label className="check"><input name="clear" type="checkbox" />清除已配置的地址</label>}
-      <p>账户余额首次转为负数时，向机器人所在群发送通知。</p>
+      <p>通话扣费使客户余额转为负数，或使运营商余额降至设定阈值以下时，向机器人所在群发送通知。</p>
       <Feedback {...save} />
       <div className="actions"><Button type="submit" isDisabled={save.busy}>保存机器人配置</Button></div>
     </form>

@@ -88,7 +88,7 @@ func (s callSource) pageRows(tx *gorm.DB, page int64, size int) ([]telephony.Cal
 	}
 	rows := make([]telephony.CallRecord, 0, limit)
 	if len(tables) == 1 {
-		q := s.query(tx, tables[0]).Omit("RateSnapshot").Preload("Debit")
+		q := s.withDebits(s.query(tx, tables[0]))
 		if err := q.Order(order).Offset(int(offset)).Limit(limit).Find(&rows).Error; err != nil {
 			return nil, nil, err
 		}
@@ -118,7 +118,7 @@ func (s callSource) pageRows(tx *gorm.DB, page int64, size int) ([]telephony.Cal
 				continue
 			}
 			var part []telephony.CallRecord
-			if err := tx.Table(table).Omit("RateSnapshot").Preload("Debit").Find(&part, ids[i]).Error; err != nil {
+			if err := s.withDebits(tx.Table(table)).Find(&part, ids[i]).Error; err != nil {
 				return nil, nil, err
 			}
 			rows = append(rows, part...)

@@ -9,6 +9,7 @@ type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
 export type EditItem =
   | { mode: "mappings"; mapping: Mapping }
   | { mode: "accounts"; creditAccount: Account }
+  | { mode: "carrierAccounts"; creditAccount: CarrierAccount }
   | { mode: "accounts"; accountProfile: Account }
   | { mode: "extensions"; extension: Extension }
   | { mode: "trunks"; trunk: Trunk }
@@ -16,7 +17,7 @@ export type EditItem =
   | { mode: "outbound"; outbound: Outbound }
   | { mode: "carrierAccounts"; carrierAccount: CarrierAccount }
   | { mode: "carrierBinding"; trunk: Trunk };
-type FieldsProps = { mapping?: Mapping; mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account; accountProfile?: Account; carrierAccount?: CarrierAccount };
+type FieldsProps = { mapping?: Mapping; mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account | CarrierAccount; accountProfile?: Account; carrierAccount?: CarrierAccount };
 
 function randomSIPPassword() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -113,6 +114,19 @@ function CallLimit({ value }: { value?: number }) {
     defaultValue={value ?? 0} aria-describedby="max-calls-help" /></label>;
 }
 
+function CreditLimit({ value = "0" }: { value?: string }) {
+  return <>
+    <label>欠费额度<span className="amount-field"><input name="creditLimit" inputMode="decimal" required
+      aria-describedby="credit-help" pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={value} /><span>元</span></span></label>
+    <p id="credit-help">可用金额为余额加额度。填 0 仅使用余额。</p>
+  </>;
+}
+
+function BillingMode({ value }: { value: Account["billingMode"] }) {
+  return <label>付费模式<select name="billingMode" defaultValue={value}>
+    <option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>;
+}
+
 function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount }: FieldsProps) {
   const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
   const [customer, setCustomer] = useState(trunk?.kind === "customer");
@@ -122,9 +136,19 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
   if (mode === "mappings") return <MappingFields data={data} mapping={mapping} />;
+  if (creditAccount) return <>
+    <p>{"number" in creditAccount ? "运营商 " + creditAccount.number : "客户 " + creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p>
+    <CreditLimit value={creditAccount.creditLimit} />
+    {"checkBalance" in creditAccount && !creditAccount.checkBalance && <p>该运营商已关闭余额校验，额度暂不限制新呼出。</p>}
+  </>;
   if (mode === "carrierAccounts") return <>
-    <label>运营商名称<input name="name" defaultValue={carrierAccount?.name} required maxLength={64} /></label>
-    <label>运营商结算账号<input name="number" defaultValue={carrierAccount?.number} required maxLength={64} /></label>
+    <div className="field-pair">
+      <label>运营商名称<input name="name" defaultValue={carrierAccount?.name} required maxLength={64} /></label>
+      <label>运营商结算账号<input name="number" defaultValue={carrierAccount?.number} required maxLength={64} /></label>
+    </div>
+    {carrierAccount && <p>当前余额 {carrierAccount.balance} 元 · 欠费额度 {carrierAccount.creditLimit} 元。修改账号不会转移或清空余额。</p>}
+    <BillingMode value={carrierAccount?.billingMode ?? "postpaid"} />
+    {!carrierAccount && <CreditLimit />}
     <label>默认成本费率组
       <select name="rateGroupId" defaultValue={carrierAccount?.rateGroupId ?? ""}>
         <option value="">未设置</option>
@@ -132,33 +156,34 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       </select>
     </label>
     <p>绑定的落地中继可以单独指定成本费率。未指定时沿用结算账户的默认组。</p>
+    <label>余额告警阈值（元）<input name="alertThreshold" inputMode="decimal" placeholder="留空不告警"
+      pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={carrierAccount?.alertThreshold ?? ""} /></label>
+    <p>扣费后余额降至阈值以下时通知企业微信。填 0 表示转为欠费时通知。</p>
+    <label className="check"><input type="checkbox" name="checkBalance" defaultChecked={carrierAccount?.checkBalance} />新呼出校验运营商余额和欠费额度</label>
+    <p>两种付费模式均按成本扣款。关闭校验后，余额不足也可送话。开启后只检查新呼叫，不限制在途通话时长。</p>
+    {!carrierAccount && <label className="check"><input type="checkbox" name="enabled" defaultChecked />保存后启用</label>}
   </>;
   if (mode === "carrierBinding") return <>
     <p>运营商中继 {trunk?.code}</p>
     <label>运营商结算账户
       <select name="carrierAccountId" defaultValue={trunk?.carrierAccountId ?? ""}>
         <option value="">未绑定</option>
-        {data.carrierAccounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.number}</option>)}
+        {data.carrierAccounts.map(a => <option key={a.id} value={a.id}>{a.name} · {a.number}{a.enabled ? "" : "（已停用）"}</option>)}
       </select>
     </label>
     <p>{data.carrierAccounts.length ? "绑定变更会应用于下一通呼出。" : "可以先在「运营商结算账户」创建上家账单账号。"}</p>
   </>;
   return <>
     {mode === "accounts" && <>
-      {creditAccount ? <p>{creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p> : <>
-        <label>账户编码<input name="code" placeholder="汉字、字母、数字、点、横线或下划线" required
-          pattern="[\p{Script=Han}a-zA-Z0-9_.\-]{1,64}" title="请输入 1 至 64 个汉字、英文字母、数字、点、横线或下划线"
-          defaultValue={accountProfile?.code} disabled={!!accountProfile} /></label>
-        <label>账户名称<input name="name" required maxLength={128} defaultValue={accountProfile?.name} /></label>
-        <label>付费模式<select name="billingMode" defaultValue={accountProfile?.billingMode}>
-          <option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>
-        <label>公司名称<input name="company" maxLength={128} defaultValue={accountProfile?.company} /></label>
-        <label>电子邮箱<input type="email" name="email" maxLength={254} defaultValue={accountProfile?.email} /></label>
-        <label>手机号码<input type="tel" name="mobile" maxLength={21} defaultValue={accountProfile?.mobile} /></label>
-      </>}
-      {!accountProfile && <><label>欠费额度<span className="amount-field"><input name="creditLimit" inputMode="decimal" required
-        aria-describedby="credit-help" pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={creditAccount?.creditLimit ?? "0"} /><span>元</span></span></label>
-      <p id="credit-help">可用金额为余额加额度。填 0 仅使用余额。</p></>}
+      <label>账户编码<input name="code" placeholder="汉字、字母、数字、点、横线或下划线" required
+        pattern="[\p{Script=Han}a-zA-Z0-9_.\-]{1,64}" title="请输入 1 至 64 个汉字、英文字母、数字、点、横线或下划线"
+        defaultValue={accountProfile?.code} disabled={!!accountProfile} /></label>
+      <label>账户名称<input name="name" required maxLength={128} defaultValue={accountProfile?.name} /></label>
+      <BillingMode value={accountProfile?.billingMode ?? "prepaid"} />
+      <label>公司名称<input name="company" maxLength={128} defaultValue={accountProfile?.company} /></label>
+      <label>电子邮箱<input type="email" name="email" maxLength={254} defaultValue={accountProfile?.email} /></label>
+      <label>手机号码<input type="tel" name="mobile" maxLength={21} defaultValue={accountProfile?.mobile} /></label>
+      {!accountProfile && <CreditLimit />}
     </>}
     {mode === "trunks" && <>
       <label>中继编码<input name="code" required defaultValue={trunk?.code} placeholder="例如 上海电信-GW1"
@@ -225,7 +250,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       <CallSource key={account} account={account} data={data} />
       <label>被叫号码<input name="number" {...digits} /></label>
     </>}
-    {!creditAccount && !accountProfile && mode !== "trunks" && mode !== "preview" &&
+    {!accountProfile && mode !== "trunks" && mode !== "preview" &&
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled ?? inbound?.enabled ?? outbound?.enabled} />保存后启用</label>}
   </>;
 }
@@ -268,11 +293,13 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
         if (mode === "carrierBinding" && trunk) {
           const carrierAccountId = body.carrierAccountId;
           await request("trunks/" + trunk.id + "/carrier-account", "PUT", carrierAccountId ? { carrierAccountId } : { clear: true });
+        } else if (creditAccount) {
+          await request(mode + "/" + creditAccount.id + "/credit-limit", "PUT", { creditLimit: body.creditLimit });
         } else if (mode === "carrierAccounts") {
+          if (!carrierAccount) body.enabled = body.enabled === true;
           await request(carrierAccount ? mode + "/" + carrierAccount.id : mode, carrierAccount ? "PUT" : "POST",
-            { ...body, rateGroupId: body.rateGroupId || null });
-        } else if (creditAccount) await request("accounts/" + creditAccount.id + "/credit-limit", "PUT", { creditLimit: body.creditLimit });
-        else if (accountProfile) await request("accounts/" + accountProfile.id, "PUT", body);
+            { ...body, rateGroupId: body.rateGroupId || null, checkBalance: !!body.checkBalance, alertThreshold: body.alertThreshold || null });
+        } else if (accountProfile) await request("accounts/" + accountProfile.id, "PUT", body);
         else if (editing) await request(mode + "/" + editing.id, "PUT", { ...body, enabled: body.enabled === true });
         else if (trunk) await request("trunks/" + trunk.id, "PUT", {
           ...body, allowReceive: body.allowReceive === true, allowSend: body.allowSend === true,

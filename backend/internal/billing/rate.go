@@ -100,6 +100,10 @@ func (r *Rate) validate() error {
 	if r.GroupID == 0 || (r.CalledPrefix != "" && !digits.MatchString(r.CalledPrefix)) || (r.CallerPrefix != "" && !digits.MatchString(r.CallerPrefix)) {
 		return validation.Error("请选择费率组，号码前缀限 64 位数字，可留空")
 	}
+	return r.validateSegments()
+}
+
+func (r Rate) validateSegments() error {
 	if r.FirstSeconds == 0 || r.NextSeconds == 0 || r.FirstPrice == nil || r.NextPrice == nil {
 		return validation.Error("首段和续段秒数必须大于零，免费请明确填写 0 元")
 	}
