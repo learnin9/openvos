@@ -2,9 +2,17 @@ export type Account = {
   closed?: boolean;
   balance: string;
   creditLimit: string;
+  monthlyMinimum: string;
+  monthlyMinimumActive: string;
+  monthlyMinimumDue: string | null;
+  monthlyMinimumHold: boolean;
   rateGroupId: string | null;
   id: string; code: string; name: string; billingMode: "prepaid" | "postpaid"; enabled: boolean;
   email?: string; mobile?: string; company?: string;
+};
+export type MonthlyMinimumSettlement = {
+  month: string; minimum: string; consumption: string; amount: string;
+  balanceBefore: string; balanceAfter: string;
 };
 export type DialPlan = {
   inCaller?: string; inCalled?: string; outCaller?: string; outCalled?: string;
@@ -157,6 +165,7 @@ export function request(path: `reports/calls/records?${string}`, method: "GET", 
 export function request(path: "calls/exports", method: "GET", body: undefined, signal: AbortSignal): Promise<CallExport[]>;
 export function request(path: `calls/exports?${string}`, method: "POST", body: object): Promise<CallExport>;
 export function request(path: `recharges?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<Recharge>>;
+export function request(path: `accounts/${string}/monthly-minimum`, method: "GET", body: undefined, signal: AbortSignal): Promise<MonthlyMinimumSettlement[]>;
 export function request(path: `system/logs?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<AuditEntry>>;
 export function request(path: "recharges", method: "POST", body: object): Promise<{ entry: Recharge; replayed: boolean }>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;

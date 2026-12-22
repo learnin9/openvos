@@ -265,30 +265,38 @@ tbody tr:hover { background: #f6fbfa; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
 .probe-failed { background: #fff1ee; color: #9d3028; }
-.access-list:is(.accounts, .trunks) { table-layout: fixed; }
-.access-list:is(.accounts, .trunks) :is(th, td) { padding-inline: 6px; }
 .access-list:is(.accounts, .trunks) td { height: 48px; }
 .access-list:is(.accounts, .trunks) td:not(:last-child) { overflow: hidden; text-overflow: ellipsis; }
 .access-list:is(.accounts, .trunks) .directions { flex-wrap: nowrap; gap: 4px; }
 .access-list:is(.accounts, .trunks) .directions button { flex: none; white-space: nowrap; }
 .access-list:is(.accounts, .trunks) .directions .toggle { gap: 4px; margin-right: 0; }
 .access-list:is(.accounts, .trunks) .directions .row-edit { padding-inline: 6px; }
-.access-list.accounts { min-width: 67rem; }
+.record-scroll:has(> .accounts) { container-type: inline-size; }
+.access-list.accounts :is(th, td) { padding-inline: 8px; }
 .access-list.accounts [data-label$="（元）"] { text-align: right; }
-.accounts th[data-label="账户编码"] { width: 4.75rem; }
-.accounts th[data-label="余额（元）"] { width: 6.25rem; }
-.accounts th[data-label="欠费额度（元）"] { width: 6.75rem; }
-.accounts th[data-label="付费模式"] { width: 4.25rem; }
-.accounts th[data-label="话机数"] { width: 3.375rem; }
-.accounts th:is([data-label="客户中继数"], [data-label="销售费率组"]) { width: 5.25rem; }
-.accounts th:last-child { width: 23rem; }
-@media (min-width: 1440px) {
-  .accounts th[data-label="账户名称"] { width: 9rem; }
+.access-list.accounts [data-label$="数"] { text-align: center; }
+.accounts .balance-hold { display: block; color: #ad3625; font-size: 12px; line-height: 16px; }
+/* 金额和操作按内容占宽，长文本列分享剩余空间，避免长账号或邮箱撑开表格。 */
+.accounts th { width: 1%; }
+.accounts th[data-label="账户编码"] { width: 8%; min-width: 4.5rem; }
+.accounts th[data-label="账户名称"] { width: 11.5%; min-width: 5.5rem; }
+.accounts th[data-label="销售费率组"] { width: 9%; min-width: 5rem; }
+.accounts th[data-label="联系信息"] { width: 14%; min-width: 4.5rem; }
+.accounts td:is([data-label="账户编码"], [data-label="账户名称"], [data-label="销售费率组"], [data-label="联系信息"]) { max-width: 0; }
+.access-list.accounts .directions { gap: 3px; }
+.access-list.accounts .directions .row-edit { padding-inline: 4px; }
+@container (width < 87rem) {
+  .access-list.accounts :is(th, td) { padding-inline: 5px; }
+  .accounts th[data-label$="（元）"] { white-space: normal; word-break: keep-all; line-height: 1.3; }
+  .accounts th[data-label="余额（元）"] { min-width: 4.5rem; }
+  .access-list.accounts .directions { flex-wrap: wrap; width: 13.25rem; gap: 0 2px; }
+  .access-list.accounts .directions button { font-size: 13px; }
+  @media (min-width: 851px) {
+    .access-list.accounts .directions button { min-height: 32px; height: auto; }
+  }
 }
-@media (width > 1920px), (width: 1920px) and (min-resolution: 2dppx) {
-  .accounts th[data-label="账户编码"] { width: 9rem; }
-}
-.access-list.trunks { min-width: 70rem; }
+.access-list.trunks { table-layout: fixed; min-width: 70rem; }
+.access-list.trunks :is(th, td) { padding-inline: 6px; }
 .trunks th[data-label="中继编码"] { width: 6.375rem; }
 .trunks th[data-label="角色"] { width: 3.375rem; }
 .trunks th[data-label="对端地址"] { width: 16%; }

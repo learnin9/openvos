@@ -1276,6 +1276,34 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1].startswith("--re
     sys.exit(0)
 
 
+if __name__ == "__main__" and sys.argv[1:] == ["--monthly-minimum"]:
+    with (service("openvos", "-config", "/tmp/openvos.toml"),
+          media_service(),
+          service("opensips", "-F", "-u", "opensips", "-f", "/tmp/openvos-sip/opensips.cfg"),
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as phone,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as customer):
+        wait_ready(lambda: api("access", status=401))
+        phone.bind(("127.0.0.2", 5064))
+        phone.settimeout(0.4)
+        wait_ready(lambda: register(phone, 1, 403, domain="new.sip.test", password=NEW_PASSWORD))
+        carrier.bind(("127.0.0.3", 5075))
+        carrier.settimeout(2)
+        uri = "sip:8010124@127.0.0.1"
+        send(carrier, [f"INVITE {uri} SIP/2.0", f"Via: SIP/2.0/UDP 127.0.0.3:5075;branch=z9hG4bK{uuid4().hex}",
+                       "From: <sip:88001@127.0.0.3:5075>;tag=carrier", f"To: <{uri}>", "Max-Forwards: 70",
+                       "Call-ID: monthly-minimum-in", "CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.3:5075>"])
+        receive(carrier, "SIP/2.0 404 No Inbound Route")
+        customer.bind(("127.0.0.7", 5070))
+        customer.settimeout(2)
+        uri = "sip:991001@127.0.0.1"
+        send(customer, [f"INVITE {uri} SIP/2.0", f"Via: SIP/2.0/UDP 127.0.0.7:5070;branch=z9hG4bK{uuid4().hex}",
+                        "From: <sip:88001@127.0.0.7:5070>;tag=customer", f"To: <{uri}>", "Max-Forwards: 70",
+                        "Call-ID: monthly-minimum-out", "CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.7:5070>"])
+        receive(customer, "SIP/2.0 402 Insufficient Balance")
+    sys.exit(0)
+
+
 if __name__ == "__main__" and len(sys.argv) > 1:
     with service("openvos", "-config", "/tmp/openvos.toml"):
         wait_ready(lambda: api("access", status=401))

@@ -4,6 +4,8 @@ import (
 	"net/netip"
 
 	"gorm.io/gorm"
+
+	"openvos/internal/billing"
 )
 
 type InboundCall struct {
@@ -64,10 +66,11 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 		Select(`r.id AS route_id, a.id AS account_id, a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
 			t.gateway_ip, t.gateway_port, t.gateway_proto,
 			e.id AS extension_id, t.id AS customer_id, COALESCE(e.max_calls, t.max_calls) AS endpoint_limit`).
-		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1").
+		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1 AND a.closed=0").
 		Joins("LEFT JOIN extensions AS e ON e.id=r.extension_id AND e.account_id=r.account_id AND e.enabled=1").
 		Joins("LEFT JOIN trunks AS t ON t.id=r.target_trunk_id AND t.account_id=r.account_id AND t.kind='customer' AND t.allow_send=1").
 		Where("r.source_trunk_id=? AND r.did=? AND r.enabled=1", src.ID, n.Called).
+		Where(billing.MonthlyMinimumAllowsService("a")).
 		Where("e.id IS NOT NULL OR t.id IS NOT NULL").
 		Take(&target).Error
 	if err == nil {

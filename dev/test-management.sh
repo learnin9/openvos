@@ -117,5 +117,6 @@ python3 -B /devtools/management.py --restart
 management.test -test.run '^TestCarrierSettlement$' -test.v -integration
 management.test -test.run '^TestCallStatistics$' -test.v -integration
 management.test -test.run '^TestRemovalIntegrity$' -test.v -integration
+management.test -test.run '^TestMonthlyMinimum$' -test.v -integration
 echo "业务库启动迁移、首登改密、封禁重启保留、运营商结算与管理联调通过"
 TEST

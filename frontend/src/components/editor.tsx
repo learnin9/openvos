@@ -1,9 +1,9 @@
 import { Button } from "@heroui/react";
 import { CallSource, DialFields, MappingFields, PreviewResult, sourceFields } from "./number-fields";
 import { X } from "lucide-react";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useDialog } from "./use-dialog";
-import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Mapping, Match, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
+import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Mapping, Match, MonthlyMinimumSettlement, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
 
 type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
 export type EditItem =
@@ -11,13 +11,14 @@ export type EditItem =
   | { mode: "accounts"; creditAccount: Account }
   | { mode: "carrierAccounts"; creditAccount: CarrierAccount }
   | { mode: "accounts"; accountProfile: Account }
+  | { mode: "accounts"; minimumAccount: Account }
   | { mode: "extensions"; extension: Extension }
   | { mode: "trunks"; trunk: Trunk }
   | { mode: "inbound"; inbound: Inbound }
   | { mode: "outbound"; outbound: Outbound }
   | { mode: "carrierAccounts"; carrierAccount: CarrierAccount }
   | { mode: "carrierBinding"; trunk: Trunk };
-type FieldsProps = { mapping?: Mapping; mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account | CarrierAccount; accountProfile?: Account; carrierAccount?: CarrierAccount };
+type FieldsProps = { mapping?: Mapping; mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account | CarrierAccount; accountProfile?: Account; carrierAccount?: CarrierAccount; minimumAccount?: Account };
 
 function randomSIPPassword() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -127,7 +128,32 @@ function BillingMode({ value }: { value: Account["billingMode"] }) {
     <option value="prepaid">预付费</option><option value="postpaid">后付费</option></select></label>;
 }
 
-function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount }: FieldsProps) {
+function MonthlyMinimumFields({ account }: { account: Account }) {
+  const [entries, setEntries] = useState<MonthlyMinimumSettlement[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    request(`accounts/${account.id}/monthly-minimum`, "GET", undefined, controller.signal)
+      .then(setEntries).catch(err => { if (!controller.signal.aborted) setError(err.message); });
+    return () => controller.abort();
+  }, [account.id]);
+
+  return <>
+    <p>{account.code} · {account.name} · 当前余额 {account.balance} 元</p>
+    {account.monthlyMinimumDue && <p>本期最低消费 {account.monthlyMinimumActive} 元，下次月结 {new Date(account.monthlyMinimumDue).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间）。</p>}
+    {!account.closed && <>
+      <label>月最低消费<span className="amount-field"><input name="monthlyMinimum" inputMode="decimal" required
+        aria-describedby="minimum-help" pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={account.monthlyMinimum ?? "0"} /><span>元</span></span></label>
+      <p id="minimum-help">首次设置当月生效。修改金额或填 0 停止套餐，从下月起生效。本期仅补扣通话消费的差额。</p>
+    </>}
+    <h3>最近 12 期月结流水</h3>
+    {error ? <p role="alert">{error}</p> : !entries ? <p role="status">正在读取流水…</p> : entries.length === 0 ? <p>暂无月结流水</p> :
+      <ul>{entries.map(entry => <li key={entry.month}><strong>{entry.month}</strong> · 最低消费 {entry.minimum} 元 · 已消费 {entry.consumption} 元
+        <br />补扣 {entry.amount} 元 · 余额 {entry.balanceBefore} → {entry.balanceAfter} 元</li>)}</ul>}
+  </>;
+}
+
+function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount, minimumAccount }: FieldsProps) {
   const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
   const [customer, setCustomer] = useState(trunk?.kind === "customer");
   const trunkChanged = trunk && ((trunk.kind === "customer") !== customer || (customer && trunk.accountId !== account));
@@ -136,6 +162,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
   if (mode === "mappings") return <MappingFields data={data} mapping={mapping} />;
+  if (minimumAccount) return <MonthlyMinimumFields account={minimumAccount} />;
   if (creditAccount) return <>
     <p>{"number" in creditAccount ? "运营商 " + creditAccount.number : "客户 " + creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p>
     <CreditLimit value={creditAccount.creditLimit} />
@@ -257,7 +284,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
 
 type Props = FieldsProps & { close: () => void; saved: (button: HTMLElement | null) => void };
 export function Editor({ close: onClose, saved, ...fields }: Props) {
-  const { mode, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount } = fields;
+  const { mode, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount, minimumAccount } = fields;
   const editing = fields.mapping ?? extension ?? inbound ?? outbound;
   const { dialog, close, finish } = useDialog(onClose);
   const [error, setError] = useState("");
@@ -265,7 +292,7 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
   const [match, setMatch] = useState<Match>();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || dialog.current?.inert) return;
+    if (busy || dialog.current?.inert || minimumAccount?.closed) return;
     const body: Record<string, unknown> = Object.fromEntries(Array.from(new FormData(e.currentTarget), ([k, v]) =>
       [k, ["sourcePort", "gatewayPort", "priority", "maxCalls"].includes(k) ? Number(v) :
         ["enabled", "allowReceive", "allowSend"].includes(k) ? true : v]));
@@ -295,6 +322,8 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
           await request("trunks/" + trunk.id + "/carrier-account", "PUT", carrierAccountId ? { carrierAccountId } : { clear: true });
         } else if (creditAccount) {
           await request(mode + "/" + creditAccount.id + "/credit-limit", "PUT", { creditLimit: body.creditLimit });
+        } else if (minimumAccount) {
+          await request("accounts/" + minimumAccount.id + "/monthly-minimum", "PUT", { monthlyMinimum: body.monthlyMinimum });
         } else if (mode === "carrierAccounts") {
           if (!carrierAccount) body.enabled = body.enabled === true;
           await request(carrierAccount ? mode + "/" + carrierAccount.id : mode, carrierAccount ? "PUT" : "POST",
@@ -313,15 +342,15 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
   return <dialog ref={dialog} className={creditAccount || mode === "carrierBinding" ? "compact-dialog" : undefined}
     aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
     <form onSubmit={submit} onChange={() => { setMatch(undefined); setError(""); }}>
-      <header><h2 id="editor-title">{mode === "carrierBinding" ? "绑定运营商结算账户" : creditAccount ? "调整欠费额度" :
+      <header><h2 id="editor-title">{minimumAccount ? "月最低消费" : mode === "carrierBinding" ? "绑定运营商结算账户" : creditAccount ? "调整欠费额度" :
         mode === "preview" ? "呼出匹配预览" : (editing || trunk || carrierAccount || accountProfile ? "编辑" : "新增") + titles[mode]}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
       <div className="dialog-body"><Fields {...fields} /></div>
       {match && <PreviewResult match={match} />}
       {error && <div role="alert">{error}</div>}
-      <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>取消</Button>
-        <Button type="submit" isDisabled={busy}>{busy ? "处理中…" : mode === "preview" ? "查询匹配" : "保存"}</Button></footer>
+      <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>{minimumAccount?.closed ? "关闭" : "取消"}</Button>
+        {!minimumAccount?.closed && <Button type="submit" isDisabled={busy}>{busy ? "处理中…" : mode === "preview" ? "查询匹配" : "保存"}</Button>}</footer>
     </form>
   </dialog>;
 }

@@ -84,7 +84,7 @@ func (s server) outboundCall(c *gin.Context) {
 	}
 	var invalid validation.Error
 	switch {
-	case errors.Is(err, errInsufficientBalance):
+	case errors.Is(err, errInsufficientBalance), errors.Is(err, telephony.ErrMonthlyMinimum):
 		c.Status(http.StatusPaymentRequired)
 	case errors.Is(err, errOutboundRate):
 		c.Status(http.StatusForbidden)

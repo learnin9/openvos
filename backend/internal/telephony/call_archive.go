@@ -11,9 +11,11 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"openvos/internal/billing"
 )
 
-var CallTimeZone = time.FixedZone("UTC+08:00", 8*60*60)
+var CallTimeZone = billing.BusinessTimeZone
 
 type CallArchiveMonth struct {
 	Month string `gorm:"type:char(6);primaryKey"`

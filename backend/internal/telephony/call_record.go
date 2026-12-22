@@ -57,6 +57,8 @@ type CallCharges struct {
 	Profit      billing.Money `json:"profit"`
 }
 
+var ErrMonthlyMinimum = errors.New("月最低消费账户当前不可用")
+
 // 结束选路快照后另开短事务，避免 MariaDB 在旧快照上加锁时报 1020。
 // 复核最新归属，持有共享锁直到话单提交，防止并发删除或注销。
 func (r *CallRecord) CreateAuthorized(db *gorm.DB, limits CallLimits) error {
@@ -69,8 +71,9 @@ func (r *CallRecord) CreateAuthorized(db *gorm.DB, limits CallLimits) error {
 }
 
 func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
-	query := `SELECT a.id FROM accounts a
+	query := ` FROM accounts a
  JOIN trunks c ON c.id=? AND c.code=? AND c.kind='carrier'`
+	allowsService := billing.MonthlyMinimumAllowsService("a")
 	args := []any{r.CarrierID, r.Carrier, limits.RouteID}
 	inbound := r.Direction == "inbound"
 	if inbound {
@@ -91,7 +94,8 @@ func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
 		if inbound {
 			query += " AND r.target_trunk_id=t.id AND t.allow_send=1 AND t.account_id=a.id"
 		} else {
-			query += " AND t.allow_receive=1 JOIN accounts owner ON owner.id=t.account_id AND owner.id=? AND owner.enabled=1"
+			query += " AND t.allow_receive=1 JOIN accounts owner ON owner.id=t.account_id AND owner.id=? AND owner.enabled=1 AND owner.closed=0"
+			allowsService += " AND " + billing.MonthlyMinimumAllowsService("owner")
 			args = append(args, limits.customerAccountID)
 		}
 	}
@@ -107,13 +111,19 @@ func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
 		args = append(args, m.MappingID, m.ID)
 	}
 	query += " WHERE a.id=? AND a.enabled=1 AND a.closed=0 AND r.enabled=1 AND r.account_id=a.id"
-	var id uint64
-	result := tx.Raw(query+" LOCK IN SHARE MODE", append(args, r.AccountID)...).Scan(&id)
+	var state struct {
+		ID      uint64
+		Allowed bool
+	}
+	result := tx.Raw("SELECT a.id, ("+allowsService+") AS allowed"+query+" LOCK IN SHARE MODE", append(args, r.AccountID)...).Scan(&state)
 	if result.Error != nil {
 		return result.Error
 	}
-	if id == 0 {
+	if state.ID == 0 || inbound && !state.Allowed {
 		return gorm.ErrRecordNotFound
+	}
+	if !state.Allowed {
+		return ErrMonthlyMinimum
 	}
 	return nil
 }

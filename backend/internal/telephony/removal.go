@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"openvos/internal/account"
+	"openvos/internal/billing"
 	"openvos/internal/opensips"
 )
 
@@ -89,9 +90,13 @@ func (p *RemovalCheck) inspectBilling(tx *gorm.DB, a *account.Account) error {
 	if a.Balance != 0 {
 		p.block("账户余额为 " + p.Balance + " 元")
 	}
+	if a.MonthlyMinimumDue != nil {
+		p.block("存在待结算的月最低消费")
+	}
 	if err := p.references(tx,
 		reference{"", "充值流水", "recharges", "account_id=?", []any{id}},
 		reference{"", "通话扣费流水", "call_debits", "account_id=?", []any{id}},
+		reference{"", "月最低消费流水", "monthly_minimum_settlements", "account_id=?", []any{id}},
 	); err != nil {
 		return err
 	}
@@ -239,6 +244,11 @@ func CheckRemoval(db *gorm.DB, resource string, id uint64, database string, moni
 				return nil
 			}
 			check.Blockers = nil
+			if action == "close" {
+				if err := billing.StopMonthlyMinimum(tx, id); err != nil {
+					return err
+				}
+			}
 			return tx.Table("accounts").Where("id=?", id).Updates(map[string]any{"closed": action == "close", "enabled": false}).Error
 		case "delete":
 			if len(check.Blockers) != 0 {

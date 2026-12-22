@@ -45,7 +45,7 @@ func Ensure(db *gorm.DB) error {
 		if err := audit.Register(conn); err != nil {
 			return fmt.Errorf("操作日志表迁移失败，%w", err)
 		}
-		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &billing.CarrierAccount{}, &telephony.CallRecord{}, &billing.Recharge{}, &billing.CallDebit{}, &billing.CarrierDebit{}); err != nil {
+		if err := conn.AutoMigrate(&billing.RateGroup{}, &billing.Rate{}, &billing.CarrierAccount{}, &telephony.CallRecord{}, &billing.Recharge{}, &billing.CallDebit{}, &billing.CarrierDebit{}, &billing.MonthlyMinimumSettlement{}); err != nil {
 			return fmt.Errorf("费率、呼叫记录与账务流水表迁移失败，%w", err)
 		}
 		if err := conn.AutoMigrate(&telephony.CallArchiveMonth{}, &telephony.CallArchiveLocation{}); err != nil {

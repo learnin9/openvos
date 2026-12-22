@@ -162,6 +162,8 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))
 	g.PUT("/accounts/:id", s.update(func() updater { return &account.Profile{} }))
 	g.PUT("/accounts/:id/credit-limit", s.update(func() updater { return &account.CreditLimitInput{} }))
+	g.GET("/accounts/:id/monthly-minimum", s.monthlyMinimum)
+	g.PUT("/accounts/:id/monthly-minimum", s.update(func() updater { return &billing.MonthlyMinimumInput{} }))
 	g.PUT("/accounts/:id/closed", s.accountClosure)
 	g.GET("/:resource/:id/delete-check", s.removal("check"))
 	g.DELETE("/:resource/:id", s.removal("delete"))

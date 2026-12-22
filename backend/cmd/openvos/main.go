@@ -15,6 +15,7 @@ import (
 
 	"openvos/internal/api"
 	"openvos/internal/audit"
+	"openvos/internal/billing"
 	"openvos/internal/config"
 	"openvos/internal/report"
 	"openvos/internal/schema"
@@ -85,12 +86,18 @@ func run(path string, reset bool) error {
 		defer close(retentionDone)
 		audit.RunRetention(ctx, db, log)
 	}()
+	monthlyDone := make(chan struct{})
+	go func() {
+		defer close(monthlyDone)
+		billing.RunMonthlyMinimums(ctx, db, log)
+	}()
 	defer func() {
 		stop()
 		closeHandler()
 		<-archiveDone
 		<-reportDone
 		<-retentionDone
+		<-monthlyDone
 	}()
 	srv := &http.Server{
 		Addr:              cfg.AdminAddress(),

@@ -19,10 +19,10 @@ type Props = {
   related: string | null;
   trunkOptions?: TrunkOptionsStatus | null;
 };
-type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
+type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode; balanceHold?: boolean };
 const headings = {
   mappings: ["客户中继", "呼入主叫", "平台话机", "所属账户", "呼出被叫", "备注"],
-  accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息"],
+  accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息", "本期月最低消费（元）"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
   trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态", "并发上限", "费率组", "结算账户"],
   carrierAccounts: ["运营商名称", "结算账号", "余额（元）", "欠费额度（元）", "付费模式", "余额校验", "告警阈值（元）", "默认成本费率组", "落地中继数"],
@@ -93,17 +93,22 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
       return data.accounts.map(a => {
         const record = row(a, a.code, a.name, a.balance, a.creditLimit, a.billingMode === "prepaid" ? "预付费" : "后付费",
           String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0), defaults.get(a.id) ?? "未绑定",
-          [a.company, a.email, a.mobile].filter(Boolean).join(" · ") || "—");
+          [a.company, a.email, a.mobile].filter(Boolean).join(" · ") || "—", a.monthlyMinimumDue ? a.monthlyMinimumActive : "—");
+        const minimum = <button type="button" className="row-edit" disabled={pending} aria-label={"月最低消费 " + a.code}
+          onClick={() => edit({ mode: "accounts", minimumAccount: a })}>月最低消费</button>;
         if (a.closed) return { ...record, controls: <div className="directions">
           <span className="offline">已注销</span>
+          {minimum}
           <button type="button" className="row-edit" disabled={pending} aria-label={"恢复账户 " + a.code}
             onClick={() => remove({ section, id: a.id, action: "restore" })}>恢复</button>
         </div> };
-        return { ...record, controls: <div className="directions">{record.controls}
+        const balanceHold = Boolean(a.monthlyMinimumDue || a.monthlyMinimumHold) && Number(a.balance) <= 0;
+        return { ...record, balanceHold, controls: <div className="directions">{record.controls}
           <button type="button" className="row-edit" disabled={pending} aria-label={"编辑账户 " + a.code}
             onClick={() => edit({ mode: "accounts", accountProfile: a })}>编辑</button>
           <button type="button" className="row-edit" disabled={pending} aria-label={"调整欠费额度 " + a.code}
             onClick={() => edit({ mode: "accounts", creditAccount: a })}>额度</button>
+          {minimum}
           <button type="button" className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
           {binding({ ...a, kind: "account" })}
           {!a.enabled && <button type="button" className="row-edit" disabled={pending} aria-label={"注销账户 " + a.code}
@@ -330,6 +335,7 @@ export function Records(props: Props) {
           <tr key={row.id}>
             {columns.map((title, i) => <td key={title} data-label={title} title={singleLine ? row.values[i] : undefined}>
               {cell(title, row.values[i])}
+              {row.balanceHold && title === "余额（元）" && <small className="balance-hold">余额停服</small>}
             </td>)}
             <td data-label={controlsHeading}>{row.controls}</td>
           </tr>)}</tbody>

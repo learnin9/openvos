@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"openvos/internal/billing"
 	"openvos/internal/validation"
 )
 
@@ -87,6 +88,7 @@ func subscriberDigests(user, domain, password string) (string, string, string) {
 func RegistrationAllowed(db *gorm.DB, user, domain string) (bool, error) {
 	var allowed bool
 	err := db.Raw(`SELECT EXISTS(SELECT 1 FROM extensions e JOIN accounts a ON a.id=e.account_id
- WHERE e.username=? AND e.domain=? AND e.enabled=1 AND a.enabled=1)`, user, domain).Scan(&allowed).Error
+ WHERE e.username=? AND e.domain=? AND e.enabled=1 AND a.enabled=1 AND a.closed=0 AND `+
+		billing.MonthlyMinimumAllowsService("a")+")", user, domain).Scan(&allowed).Error
 	return allowed, err
 }

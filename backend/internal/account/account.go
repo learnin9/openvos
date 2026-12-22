@@ -16,6 +16,7 @@ type Account struct {
 	ID   uint64 `json:"id,string"`
 	Code string `json:"code"`
 	Profile
+	billing.MonthlyMinimumPlan
 	RateGroupID *uint64       `json:"rateGroupId,string" gorm:"->"`
 	Balance     billing.Money `json:"balance" gorm:"->;not null;default:0"`
 	CreditLimit billing.Money `json:"creditLimit" gorm:"not null;default:0"`

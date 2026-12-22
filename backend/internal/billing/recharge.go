@@ -81,15 +81,25 @@ func (p RechargeInput) Credit(db *gorm.DB, operator string) (Recharge, bool, err
 		if p.CarrierNumber != "" && (p.CarrierNumber != account.Code || p.CarrierName != account.CarrierName) {
 			return validation.Error("运营商名称或结算账号已变更，请刷新后重新核实付款对象")
 		}
+		postedAt := time.Now().UTC().Truncate(time.Millisecond)
+		if p.AccountID != 0 {
+			if err := account.settleMinimum(tx, postedAt); err != nil {
+				return err
+			}
+		}
 		if account.Balance > math.MaxInt64-p.Amount {
 			return validation.Error("充值后余额超出范围")
 		}
 		// 与 MariaDB DATETIME(3) 对齐，首次回执和重试读取的流水时间完全一致。
-		entry = Recharge{CreatedAt: time.Now().UTC().Truncate(time.Millisecond), AccountID: p.AccountID, CarrierAccountID: p.CarrierAccountID,
+		entry = Recharge{CreatedAt: postedAt, AccountID: p.AccountID, CarrierAccountID: p.CarrierAccountID,
 			CarrierName: account.CarrierName, AccountCode: account.Code, Reference: p.Reference,
 			Amount: p.Amount, BalanceBefore: account.Balance, BalanceAfter: account.Balance + p.Amount, Operator: operator, Note: p.Note}
 		if err := tx.Create(&entry).Error; err != nil {
 			return err
+		}
+		if account.MonthlyMinimumHold && entry.BalanceAfter > 0 {
+			return tx.Table("accounts").Where("id=?", p.AccountID).
+				Updates(map[string]any{"balance": entry.BalanceAfter, "monthly_minimum_hold": false}).Error
 		}
 		return account.save(tx, entry.BalanceAfter)
 	})

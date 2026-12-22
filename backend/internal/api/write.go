@@ -112,6 +112,11 @@ func (s server) update(newItem func() updater) gin.HandlerFunc {
 		}
 		if entry := auditEntry(c); entry != nil {
 			switch input := item.(type) {
+			case *billing.MonthlyMinimumInput:
+				if input.Amount != nil {
+					amount, _ := input.Amount.MarshalText()
+					entry.Detail = "调整月最低消费至 " + string(amount) + " 元"
+				}
 			case *billing.CreditLimitInput:
 				if input.Limit != nil {
 					limit, _ := input.Limit.MarshalText()

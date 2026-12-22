@@ -73,6 +73,8 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "rebuild", "申请重建呼叫报表"
 	case "/api/accounts/:id/credit-limit", "/api/carrierAccounts/:id/credit-limit":
 		entry.Detail = "调整欠费额度"
+	case "/api/accounts/:id/monthly-minimum":
+		entry.Detail = "调整月最低消费"
 	case "/api/trunks/:id/carrier-account":
 		entry.Detail = "绑定或解除结算账户"
 	case "/api/:resource/:id":

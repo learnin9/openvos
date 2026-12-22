@@ -14,8 +14,8 @@ import (
 // CallDebit 以话单主键为唯一键，记录一次余额变动。
 type CallDebit struct {
 	CallRecordID  uint64    `json:"callRecordId,string" gorm:"primaryKey;autoIncrement:false"`
-	AccountID     uint64    `json:"accountId,string" gorm:"not null;index"`
-	CreatedAt     time.Time `json:"createdAt" gorm:"not null"`
+	AccountID     uint64    `json:"accountId,string" gorm:"not null;index;index:,composite:account_posted,priority:1"`
+	CreatedAt     time.Time `json:"createdAt" gorm:"not null;index:,composite:account_posted,priority:2"`
 	Amount        Money     `json:"amount" gorm:"not null"`
 	BalanceBefore Money     `json:"balanceBefore" gorm:"not null"`
 	BalanceAfter  Money     `json:"balanceAfter" gorm:"not null"`
@@ -32,6 +32,7 @@ type accountBalance struct {
 	Balance        Money
 	Closed         bool
 	AlertThreshold *Money
+	MonthlyMinimumPlan
 }
 
 func lockBalance(tx *gorm.DB, customerID, carrierID uint64) (accountBalance, error) {
@@ -39,7 +40,7 @@ func lockBalance(tx *gorm.DB, customerID, carrierID uint64) (accountBalance, err
 		return accountBalance{}, errors.New("余额变动须指定唯一的账户")
 	}
 	account := accountBalance{table: "accounts", id: customerID}
-	columns := "code,balance,closed"
+	columns := "code,balance,closed,monthly_minimum,monthly_minimum_active,monthly_minimum_due,monthly_minimum_hold"
 	if carrierID != 0 {
 		account.table, account.id = "carrier_accounts", carrierID
 		columns = "number AS code,name AS carrier_name,balance,alert_threshold"
@@ -80,11 +81,18 @@ func debit(tx *gorm.DB, notice *notification.DebtNotice, customerID, carrierID u
 	if err != nil {
 		return err
 	}
+	// 在账户行锁内确定入账时间，避免跨月等待行锁时回写已结算的账期。
+	postedAt := time.Now().UTC().Truncate(time.Millisecond)
+	if customerID != 0 {
+		if err := account.settleMinimum(tx, postedAt); err != nil {
+			return err
+		}
+	}
 	if account.Balance < math.MinInt64+amount {
 		return errors.New("扣费后账户余额超出范围")
 	}
 
-	entry := CallDebit{CallRecordID: notice.CallRecordID, AccountID: account.id, CreatedAt: notice.CreatedAt,
+	entry := CallDebit{CallRecordID: notice.CallRecordID, AccountID: account.id, CreatedAt: postedAt,
 		Amount: amount, BalanceBefore: account.Balance, BalanceAfter: account.Balance - amount}
 	var ledger any = &entry
 	if carrierID != 0 {
