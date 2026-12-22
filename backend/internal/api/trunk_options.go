@@ -70,7 +70,7 @@ func (s server) carrierSource(c *gin.Context) {
 }
 
 func (s server) carrierProbes(c *gin.Context) {
-	targets, err := telephony.CarrierProbeTargets(s.db.WithContext(c.Request.Context()))
+	targets, err := telephony.CarrierProbeTargets(s.db.WithContext(c.Request.Context()), c.Query("source") == "1")
 	if err != nil {
 		c.Status(http.StatusServiceUnavailable)
 		return

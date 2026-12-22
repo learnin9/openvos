@@ -293,10 +293,18 @@ def check_rates(account, customer, carrier):
 def check_carrier_options(client):
     api("trunks", dict(code="GW-TCP", kind="carrier", sourceIp="127.0.0.3", sourcePort=5073, sourceProto="tcp",
                        gatewayIp="127.0.0.4", gatewayPort=5083, gatewayProto="tcp", allowSend=True), 201)
-    api("trunks", dict(code="GW-TIMEOUT", kind="carrier", sourceIp="127.0.0.3", sourcePort=5074, sourceProto="udp",
-                       gatewayIp="127.0.0.4", gatewayPort=5084, gatewayProto="udp", allowSend=True), 201)
+    for code, source, target in [("GW-TIMEOUT", 5074, 5084), ("GW-202", 5076, 5085), ("GW-503", 5077, 5086)]:
+        api("trunks", dict(code=code, kind="carrier", sourceIp="127.0.0.3", sourcePort=source, sourceProto="udp",
+                           gatewayIp="127.0.0.4", gatewayPort=target, gatewayProto="udp", allowSend=True), 201)
     ids = {t["code"]: t["id"] for t in api("access")["trunks"]}
     assert all(sample == {} for sample in api("trunks/options").values())
+    # 先升级管理端时，旧版 OpenSIPS 仍须拿到原始 SIP URI 列表。
+    with closing(http.client.HTTPConnection("127.0.0.1", 8080, timeout=4)) as conn:
+        conn.request("GET", "/internal/trunks/probes")
+        targets = conn.getresponse().read().decode().split("|")
+        conn.request("GET", "/internal/trunks/probes?source=1")
+        sources = conn.getresponse().read().decode().split("|")
+        assert sorted(sources) == sorted(uri + "~127.0.0.1" for uri in targets), sources
     with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as carrier,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_ip,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other_port,
@@ -304,6 +312,8 @@ def check_carrier_options(client):
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gateway,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as disabled_gateway,
           socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent_gateway,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as accepted_gateway,
+          socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as unavailable_gateway,
           socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_carrier,
           socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp_gateway):
         carrier.bind(("127.0.0.3", 5075))
@@ -313,11 +323,12 @@ def check_carrier_options(client):
         gateway.bind(("127.0.0.4", 5082))
         disabled_gateway.bind(("127.0.0.4", 5081))
         silent_gateway.bind(("127.0.0.4", 5084))
+        accepted_gateway.bind(("127.0.0.4", 5085))
+        unavailable_gateway.bind(("127.0.0.4", 5086))
         tcp_gateway.bind(("127.0.0.4", 5083))
         tcp_gateway.listen(1)
         tcp_gateway.settimeout(5)
         carrier.settimeout(2)
-        gateway.settimeout(5)
         uri = "sip:127.0.0.1"
         # 有意复用会生成不同 Via 地址的请求构造，授权以实际来源为准。
         request(carrier, "OPTIONS", 1, uri=uri)
@@ -342,10 +353,34 @@ def check_carrier_options(client):
             b"Call-ID: carrier-options-tcp\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n")
         receive(tcp_carrier, "SIP/2.0 200")
 
-        probe, peer = gateway.recvfrom(16384)
-        assert peer[1] == 5060, peer
-        assert probe.startswith(b"OPTIONS sip:127.0.0.4:5082;transport=udp SIP/2.0"), probe
-        respond(gateway, probe.decode())
+        def udp_probe(sock):
+            sock.settimeout(5)
+            packet, peer = sock.recvfrom(16384)
+            assert peer[1] == 5060, peer
+            probe = packet.decode()
+            target = f"sip:127.0.0.4:{sock.getsockname()[1]};transport=udp"
+            assert probe.startswith(f"OPTIONS {target} SIP/2.0\r\n"), probe
+            assert "Via: SIP/2.0/UDP 127.0.0.1:5060;branch=" in probe, probe
+            assert f"To: <{target}>\r\n" in probe and "From: <sip:openvos@127.0.0.1>;tag=" in probe, probe
+            assert re.search(r"\r\nCSeq: \d+ OPTIONS\r\n", probe) and probe.endswith("\r\n\r\n"), probe
+            return probe
+
+        def probe_result(code):
+            status = api("trunks/options")
+            if not status[ids[code]].get("outbound"):
+                raise TimeoutError(f"未记录 {code} 的 OPTIONS 探测结果")
+            return status
+
+        probe = udp_probe(gateway)
+        for reply in ("100 Trying", "200 OK", "200 OK"):
+            respond(gateway, probe, reply)
+        respond(accepted_gateway, udp_probe(accepted_gateway), "202 Accepted")
+        rejected = udp_probe(unavailable_gateway)
+        respond(unavailable_gateway, rejected, "503 Service Unavailable")
+        # 失败已上报后，同一事务的迟到 200 不能将中继改为正常。
+        assert wait_ready(lambda: probe_result("GW-503"))[ids["GW-503"]] == dict(outbound="failed")
+        respond(unavailable_gateway, rejected, "200 OK")
+
         connection, _ = tcp_gateway.accept()
         with connection:
             connection.settimeout(3)
@@ -358,18 +393,21 @@ def check_carrier_options(client):
                         line = line.rstrip() + b";tag=carrier\r\n"
                     if line.startswith((b"Via:", b"From:", b"To:", b"Call-ID:", b"CSeq:")):
                         headers.append(line)
+                assert any(line.startswith(b"Via: SIP/2.0/TCP 127.0.0.1:5060;branch=") for line in headers), headers
+                assert any(line.startswith(b"From: <sip:openvos@127.0.0.1>;tag=") for line in headers), headers
                 connection.sendall(b"SIP/2.0 200 OK\r\n" + b"".join(headers) + b"Content-Length: 0\r\n\r\n")
         assert not select.select([disabled_gateway], [], [], 0.2)[0], "收到已关闭送话中继的探测"
 
-        def probe_result():
-            status = api("trunks/options")
-            if not status[ids["GW-TIMEOUT"]].get("outbound"):
-                raise TimeoutError("未记录运营商的 OPTIONS 超时")
-            assert status[ids["GW1-EDIT"]] == dict(inbound="ok", outbound="ok"), status
-            assert status[ids["GW-TCP"]] == dict(inbound="ok", outbound="ok"), status
-            assert status[ids["GW-TIMEOUT"]] == dict(outbound="failed"), status
-            assert status[ids["GW2"]] == {} and ids["PBX1"] not in status, status
-        wait_ready(probe_result)
+        status = wait_ready(lambda: probe_result("GW-TIMEOUT"))
+        assert status[ids["GW1-EDIT"]] == dict(inbound="ok", outbound="ok"), status
+        assert status[ids["GW-TCP"]] == dict(inbound="ok", outbound="ok"), status
+        for code in ("GW-TIMEOUT", "GW-202", "GW-503"):
+            assert status[ids[code]] == dict(outbound="failed"), status
+        assert status[ids["GW2"]] == {} and ids["PBX1"] not in status, status
+        # 临时应答、重复 200 和同时触发两个回调的 503 都只应留下一个最终结果。
+        with open("/tmp/opensips.log", encoding="utf-8") as log:
+            results = re.findall(r"运营商 OPTIONS sip:127\.0\.0\.4:(\d+);transport=udp code=(\d+)", log.read())
+        assert sorted(results) == [("5082", "200"), ("5084", "408"), ("5085", "202"), ("5086", "503")], results
 
 
 def check_inbound_calls(phone, account_id, seq):

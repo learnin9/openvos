@@ -104,7 +104,7 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 ```sh
 systemctl show -p ExecStart opensips
 ss -ltn 'sport = :8080'
-curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:8080/internal/trunks/probes
+curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' 'http://127.0.0.1:8080/internal/trunks/probes?source=1'
 ```
 
 隔离联调的 [回环入口](../opensips/lab/opensips.cfg) 不包含中继探测定时器。新版安装脚本新装时部署业务入口，OpenVOS 管理端启动前可能出现上述连接错误。安装脚本重跑时会保留已有 OpenSIPS 配置。业务节点启用反向代理后，仍需保留 OpenSIPS 能直接访问的本机管理端监听地址。
@@ -113,9 +113,19 @@ curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:808
 
 - 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
 - OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。
-- OpenSIPS 每 30 秒向允许送话的运营商对端地址发送 OPTIONS。节点日志记录探测结果。探测只检查 SIP 可达性。
-- 「中继管理」显示最近两分钟的 OPTIONS 应答和探测状态。部署状态展示时须同时更新 OpenVOS 程序以及 `routes/main.cfg` 和 `routes/trunk-options.cfg`。
-- 对接公网运营商时，保留节点已有的 SIP 公告地址配置。通过 NAT 部署的节点应将监听套接字的公告地址和端口设为运营商可回包的映射地址。
+- OpenSIPS 每 30 秒调用 TM 模块的 [`t_new_request()`](https://docs.opensips.org/manual/4-0/modules/tm/#func_t_new_request)，向允许送话的固定 IP 运营商发送 OPTIONS。TM 负责构造请求、重传和超时处理。探测只检查 SIP 可达性。
+- 「中继管理」显示最近两分钟的 OPTIONS 应答和探测状态。仅 `200 OK` 表示主动探测成功。节点日志中的 `code=408` 可能是本地事务超时，`code=0` 表示本地未能发起请求。
+- 固定 IP 运营商探测的 `Via` 和 `From` 优先使用发送套接字的 `as` 公告地址，其次使用具体绑定地址。通配监听且没有公告地址时，管理端通过本机内核查询到该对端的出口 IP，OpenSIPS 用它生成 `Via` 并加上 `rport`。`From` 保留用户名 `openvos`，省略默认端口 5060。TM 生成的 `Call-ID` 可能仍以 `@0.0.0.0` 结尾，该标识不参与回包选址。
+
+出口 IP 是 NAT 转换前的地址。部署在 NAT 后时，在 `node.cfg` 对应的监听行用 `as` 填写**本节点**对外映射的 SIP 地址和端口。下例中的 `203.0.113.10:6060` 是示例值，请替换为实际映射。套接字公告地址也影响正常通话的 SIP 头。若 TCP 和 UDP 的映射不同，分别设置。
+
+```cfg
+socket=udp:0.0.0.0:5060 as 203.0.113.10:6060
+```
+
+升级时先更新并启动 `openvos`。新版 `/internal/trunks/probes?source=1` 按目标返回 `目标URI~本机出口IP`，不带参数时保留旧格式。缺少出口 IP 的目标本轮记为失败，检查到该对端的本机路由和管理端版本。TCP 和 UDP 均通过 UDP 套接字查询本机路由，查询不发送报文。若按协议或进程分别选路，请显式设置公告地址。
+
+备份并同步更新 `modules.cfg` 和 `routes/trunk-options.cfg`，保留本机管理端口、媒体地址和 MI 套接字。新版加载 `textops` 并启用 TM 全局参数 `onreply_avp_mode=1`。先用 `opensips -V` 核对 4.x 版本，再执行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在存量通话结束时重启 OpenSIPS。仅重载路由无法应用模块参数。回退时成对恢复这两个配置文件，若修改过 `node.cfg` 也一并恢复，重新检查并重启。
 
 ### 通话并发控制
 

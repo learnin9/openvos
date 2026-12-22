@@ -1,6 +1,7 @@
 package telephony
 
 import (
+	"net"
 	"net/netip"
 
 	"gorm.io/gorm"
@@ -17,7 +18,7 @@ func (t Trunk) AllowsOutbound() bool {
 	return t.Kind == "customer" && t.AccountID != nil && t.AllowReceive && t.Plan != nil && t.Plan.CustomerOutbound
 }
 
-func CarrierProbeTargets(db *gorm.DB) ([]string, error) {
+func CarrierProbeTargets(db *gorm.DB, withSource bool) ([]string, error) {
 	var rows []struct {
 		IP    string
 		Port  uint16
@@ -34,9 +35,31 @@ func CarrierProbeTargets(db *gorm.DB) ([]string, error) {
 			continue
 		}
 		addr, _ := netip.ParseAddr(row.IP)
-		targets = append(targets, TrunkOptionsURI(netip.AddrPortFrom(addr, row.Port), row.Proto))
+		peer := netip.AddrPortFrom(addr.Unmap(), row.Port)
+		target := TrunkOptionsURI(peer, row.Proto)
+		if withSource {
+			target += "~" + probeSourceHost(peer)
+		}
+		targets = append(targets, target)
 	}
 	return targets, nil
+}
+
+// 仅向内核查询到该对端的出口地址。UDP connect 不发送数据，TCP 探测也不额外建连。
+func probeSourceHost(peer netip.AddrPort) string {
+	conn, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(peer))
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	addr := conn.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
+	if !addr.IsValid() || addr.IsUnspecified() || addr.Zone() != "" {
+		return ""
+	}
+	if addr.Is6() {
+		return "[" + addr.String() + "]"
+	}
+	return addr.String()
 }
 
 func TrunkOptionsURI(peer netip.AddrPort, proto string) string {

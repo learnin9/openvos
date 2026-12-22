@@ -50,7 +50,8 @@ SQL
 mariadb -e "INSERT INTO opensips.subscriber (username, domain) VALUES ('1002', 'sip.test')"
 mkdir -p /tmp/openvos-sip/routes
 cp /templates/opensips.cfg /tmp/openvos-sip/
-sed -E 's/^(socket=[^ ]+).*$/\1 as 127.0.0.1:5060/;
+# UDP 使用公告地址以验证通话 Record-Route，TCP 保留通配监听以验证 OPTIONS 出口地址。
+sed -E 's/^(socket=udp:[^ ]+).*$/\1 as 127.0.0.1:5060/;
         s/^udp_workers=.*/udp_workers=4/;
         s/^syslog_enabled=.*/syslog_enabled=no/;
         s/^stderror_enabled=.*/stderror_enabled=yes/' \
