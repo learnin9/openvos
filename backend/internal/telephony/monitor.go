@@ -60,6 +60,25 @@ const LivePageSize = 20
 
 var ErrMIIncomplete = errors.New("OpenSIPS 返回了不完整的管理响应")
 
+// DeviceCalls 查询 reserve_call 占用的名额，包含振铃、已接通和映射话机。
+func (m Monitor) DeviceCalls(ctx context.Context, key string) (int, error) {
+	var result struct {
+		Profile struct {
+			Name, Value string
+			Count       *int
+		}
+	}
+	params := map[string]string{"profile": "callLimit", "value": key}
+	if err := m.openSIPSMI(ctx, "dialog:profile_get_size", params, &result); err != nil {
+		return 0, err
+	}
+	p := result.Profile
+	if p.Name != "callLimit" || p.Value != key || p.Count == nil || *p.Count < 0 {
+		return 0, ErrMIIncomplete
+	}
+	return *p.Count, nil
+}
+
 type MICommandError struct {
 	Method string
 	Code   int

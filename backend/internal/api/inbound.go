@@ -77,10 +77,16 @@ func (s server) inboundCall(c *gin.Context) {
 				destination = target.Username + "@" + target.Domain
 			}
 			trunkIP := source.Addr().String()
+			record.AccountID, record.CarrierID = &target.AccountID, &target.CarrierID
 			record.Direction, record.Account, record.TrunkIP = "inbound", target.Account, &trunkIP
 			record.Carrier, record.Target, record.CallID = target.Carrier, destination, callID
-			if err := s.recordCall(c, &record); err != nil {
-				s.log.Warn("呼入记录写入失败", zap.Bool("timeout", errors.Is(err, context.DeadlineExceeded)))
+			if err := s.recordCall(c, &record, target.CallLimits); errors.Is(err, gorm.ErrRecordNotFound) {
+				c.Status(http.StatusNotFound)
+				return
+			} else if err != nil {
+				s.log.Warn("呼入路由复核或记录写入失败", zap.Bool("timeout", errors.Is(err, context.DeadlineExceeded)))
+				c.Status(http.StatusServiceUnavailable)
+				return
 			} else {
 				recordID = record.ID
 			}
@@ -133,11 +139,11 @@ func writeLimitedRoute(c *gin.Context, kind, uri string, recordID uint64, limits
 		limits.CarrierID, limits.CarrierLimit, prefix, id, limits.EndpointLimit)
 }
 
-func (s server) recordCall(c *gin.Context, record *telephony.CallRecord) error {
+func (s server) recordCall(c *gin.Context, record *telephony.CallRecord, limits telephony.CallLimits) error {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 150*time.Millisecond)
 	defer cancel()
 	record.CreatedAt = time.Now().UTC()
-	return s.db.WithContext(ctx).Create(record).Error
+	return record.CreateAuthorized(s.db.WithContext(ctx), limits)
 }
 
 func (s server) callEvent(c *gin.Context) {

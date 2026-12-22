@@ -11,6 +11,7 @@ import { Records } from "../components/records";
 import { AuthGate } from "../components/auth-gate";
 import { HistoryRecords } from "../components/calls";
 import { RechargeDialog } from "../components/recharge";
+import { RemovalDialog, RemovalTarget } from "../components/removal-dialog";
 import { RateEditor, RateMode } from "../components/rate-editor";
 import { SystemSettings } from "../components/system-settings";
 import { CallMonitor } from "../components/call-monitor";
@@ -72,8 +73,10 @@ function Dashboard({ logout }: { logout: () => void }) {
   const [editor, setEditor] = useState<OpenEditor>();
   const [rateEditor, setRateEditor] = useState<RateMode>();
   const [recharge, setRecharge] = useState<{ id: string; carrier: boolean }>();
+  const [removal, setRemoval] = useState<RemovalTarget>();
   const [groupId, setGroupId] = useState("");
   const [data, setData] = useState<Access>(initial);
+  const available = { ...data, accounts: data.accounts.filter(a => !a.closed) };
   const [trunkOptions, setTrunkOptions] = useState<TrunkOptionsStatus | null>();
   const [time, setTime] = useState("");
   const [busy, setBusy] = useState(true);
@@ -81,8 +84,8 @@ function Dashboard({ logout }: { logout: () => void }) {
   const loaded = Boolean(time);
   const savedButton = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (editor || rateEditor || recharge) setNotice("");
-  }, [editor, rateEditor, recharge]);
+    if (editor || rateEditor || recharge || removal) setNotice("");
+  }, [editor, rateEditor, recharge, removal]);
   useEffect(() => {
     // 刷新期间按钮会被暂时禁用。恢复焦点时尊重用户已经选择的新位置。
     if (busy || !savedButton.current) return;
@@ -121,7 +124,8 @@ function Dashboard({ logout }: { logout: () => void }) {
       setEditor(undefined);
       setRateEditor(undefined);
       setRecharge(undefined);
-      if (next !== "dashboard" && (!event || previous === "dashboard" || next === "accounts" || next === "carrierAccounts")) void refresh();
+      setRemoval(undefined);
+      if (next !== "dashboard" && (!event || previous === "dashboard" || next === "accounts" || next === "carrierAccounts" || page.query.startsWith("related="))) void refresh();
       previous = next;
     }
     navigate();
@@ -207,7 +211,7 @@ function Dashboard({ logout }: { logout: () => void }) {
               {group && <Button isDisabled={disabled} onPress={() => setRateEditor({ mode: "rate" })}><Plus size={17} />新增费率</Button>}
             </> : section === "recharges" ? <>
               <Button variant="tertiary" isDisabled={disabled || !data.carrierAccounts.length} onPress={() => setRecharge({ id: "", carrier: true })}><Plus size={18} />运营商充值</Button>
-              <Button isDisabled={disabled || !data.accounts.length} onPress={() => setRecharge({ id: "", carrier: false })}><Plus size={18} />客户充值</Button>
+              <Button isDisabled={disabled || !available.accounts.length} onPress={() => setRecharge({ id: "", carrier: false })}><Plus size={18} />客户充值</Button>
             </> :
               !history && !operations && !report &&
               <Button isDisabled={disabled} onPress={() => setEditor(section)}><Plus size={18} />新增{titles[section]}</Button>}
@@ -222,15 +226,16 @@ function Dashboard({ logout }: { logout: () => void }) {
                 {data.rateGroups.map(g => <option key={g.id} value={g.id}>{g.kind === "sale" ? "客户销售" : "运营商成本"} · {groupLabel(g)}</option>)}
               </select>
               <button className="row-edit" disabled={busy} onClick={() => setRateEditor({ mode: "group", group })}>编辑费率组</button>
-              <span>已直接绑定 {[...data.accounts, ...data.trunks, ...data.carrierAccounts].filter(t => t.rateGroupId === group.id).length} 个账户或中继</span>
+              <span>已直接绑定 {[...available.accounts, ...data.trunks, ...data.carrierAccounts].filter(t => t.rateGroupId === group.id).length} 个账户或中继</span>
             </div>
             <p>{!group.enabled && "当前组已停用，不能参与试算。"}先匹配最长被叫前缀，再匹配最长主叫前缀。留空表示不限。</p>
           </> : <div className="empty">{loaded ? "请先新增客户销售费率组和运营商成本费率组，再分别设置费率。" : "正在加载费率组…"}</div>}
-        </section> : !history && !operations && !report && section !== "carrierAccounts" && <Summary data={data} loaded={loaded} section={section} />}
+        </section> : !history && !operations && !report && section !== "carrierAccounts" && <Summary data={available} loaded={loaded} section={section} />}
         {report ? loaded && <CallReports key={query} section={section} access={data} initialQuery={query} /> :
          section === "sngrep" ? <SignalConsole access={data} refresh={refresh} busy={busy} /> :
          section === "settings" ? <SystemSettings /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs key={String(taskLogs)} tasks={taskLogs} /> :
-         history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section}
+         history ? <HistoryRecords key={section} section={section} access={data} /> : time && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section + query}
+          related={new URLSearchParams(query).get("related")} remove={setRemoval}
           recharge={id => setRecharge({ id, carrier: section === "carrierAccounts" })}
           section={section} data={data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
           editRate={rate => setRateEditor({mode: "rate", rate})}
@@ -239,10 +244,13 @@ function Dashboard({ logout }: { logout: () => void }) {
       </div>
       {notice && !editor && !rateEditor && !recharge && <div role="status" className="saved-notice">{notice}</div>}
     </main>
-    {recharge && <RechargeDialog access={data} initialId={recharge.id} carrier={recharge.carrier}
+    {removal && <RemovalDialog target={removal} onClose={() => setRemoval(undefined)} saved={message => {
+      setRemoval(undefined); setNotice(message); void refresh();
+    }} />}
+    {recharge && <RechargeDialog access={available} initialId={recharge.id} carrier={recharge.carrier}
       close={() => setRecharge(undefined)} saved={() => void refresh()} />}
-    {rateEditor && <RateEditor editor={rateEditor} data={data} active={group} close={() => setRateEditor(undefined)} saved={saved} />}
+    {rateEditor && <RateEditor editor={rateEditor} data={available} active={group} close={() => setRateEditor(undefined)} saved={saved} />}
     {editor && <Editor {...(typeof editor === "string" ? { mode: editor } : editor)}
-      data={data} close={() => setEditor(undefined)} saved={saved} />}
+      data={available} close={() => setEditor(undefined)} saved={saved} />}
   </>;
 }

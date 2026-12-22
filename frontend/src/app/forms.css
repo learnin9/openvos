@@ -1,6 +1,9 @@
 body:has(dialog[open], aside.open) { overflow: hidden; }
 dialog { --pad: 20px; margin: auto; border: none; padding: 0; color: var(--ink); width: min(480px, 94vw); max-height: 92dvh; border-radius: 16px; box-shadow: 0 16px 46px #10283b26, 0 3px 10px #10283b0c; }
 .compact-dialog { width: min(384px, 94vw); }
+.removal-blockers { padding: 0; margin: 0; }
+.removal-blockers li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 6px; min-height: 42px; border-top: 1px solid var(--line); }
+.removal-blockers a { display: inline-flex; align-items: center; flex: none; }
 .dial-plan { border-top: 1px solid var(--line); padding-top: 12px; }
 .dial-plan summary { color: var(--accent); font-weight: 600; cursor: pointer; }
 .dial-plan :is(p, label:not(.check)) { margin: 10px 0; }

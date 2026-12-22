@@ -1,6 +1,7 @@
 package telephony
 
 import (
+	"database/sql"
 	"errors"
 	"net/netip"
 	"regexp"
@@ -8,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"openvos/internal/account"
 	"openvos/internal/validation"
 )
 
@@ -64,7 +66,30 @@ func (t *Trunk) Create(db *gorm.DB) error {
 		return err
 	}
 	t.ID = 0
-	return db.Create(t).Error
+	return db.Transaction(func(tx *gorm.DB) error {
+		if t.AccountID != nil {
+			if err := account.LockAssignable(tx, *t.AccountID); err != nil {
+				return err
+			}
+		}
+		if err := tx.Create(t).Error; err != nil {
+			return err
+		}
+		return checkTrunkCode(tx, t.Code, t.ID)
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+}
+
+var ErrHistoricalCode = errors.New("此编码已有其他中继的历史话单，请使用新的中继编码")
+
+func checkTrunkCode(tx *gorm.DB, code string, id uint64) error {
+	used, err := HasCallHistory(tx, "carrier=? AND (carrier_id IS NULL OR carrier_id<>?)", code, id)
+	if err != nil {
+		return err
+	}
+	if used {
+		return ErrHistoricalCode
+	}
+	return nil
 }
 
 func (t *Trunk) Update(db *gorm.DB, id uint64) error {
@@ -72,6 +97,11 @@ func (t *Trunk) Update(db *gorm.DB, id uint64) error {
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		if t.AccountID != nil {
+			if err := account.LockAssignable(tx, *t.AccountID); err != nil {
+				return err
+			}
+		}
 		var current Trunk
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
 			return err
@@ -101,9 +131,16 @@ func (t *Trunk) Update(db *gorm.DB, id uint64) error {
 			t.Plan = current.Plan
 		}
 
-		return tx.Model(&current).Select("Plan", "Code", "Kind", "AccountID", "SourceIP", "SourcePort", "SourceProto",
-			"GatewayIP", "GatewayPort", "GatewayProto", "MaxCalls", "AllowReceive", "AllowSend").Updates(t).Error
-	})
+		changedCode := current.Code != t.Code
+		if err := tx.Model(&current).Select("Plan", "Code", "Kind", "AccountID", "SourceIP", "SourcePort", "SourceProto",
+			"GatewayIP", "GatewayPort", "GatewayProto", "MaxCalls", "AllowReceive", "AllowSend").Updates(t).Error; err != nil {
+			return err
+		}
+		if changedCode {
+			return checkTrunkCode(tx, t.Code, id)
+		}
+		return nil
+	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 }
 
 func accountID(id *uint64) uint64 {

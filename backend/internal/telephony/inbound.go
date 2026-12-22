@@ -21,6 +21,11 @@ type CallLimits struct {
 	ExtensionID   uint64
 	CustomerID    uint64
 	EndpointLimit uint16
+	// 选路时记录的关联只用于写话单前复核，不发给信令节点。
+	RouteID           uint64
+	customerAccountID uint64
+	callerMapping     *mappedNumber
+	calledMapping     *mappedNumber
 }
 
 type InboundTarget struct {
@@ -28,6 +33,7 @@ type InboundTarget struct {
 	Route Numbers   `gorm:"-"`
 	Sent  Numbers   `gorm:"-"`
 	CallLimits
+	AccountID    uint64
 	Account      string
 	Carrier      string
 	Customer     string
@@ -55,7 +61,7 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 		return target, err
 	}
 	err = db.Table("inbound_routes AS r").
-		Select(`a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
+		Select(`r.id AS route_id, a.id AS account_id, a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
 			t.gateway_ip, t.gateway_port, t.gateway_proto,
 			e.id AS extension_id, t.id AS customer_id, COALESCE(e.max_calls, t.max_calls) AS endpoint_limit`).
 		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1").

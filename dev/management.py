@@ -555,6 +555,88 @@ def check_inbound_transform(carrier_code):
         "88001", "8010124", "66001", "010124", "66001", "021124"], row
 
 
+def check_removal(account_id):
+    # 只操作隔离库的新配置。用真实管理接口覆盖预检、并发改绑后复检和原生订户回收。
+    def create(section, data):
+        api(section, data, 201)
+        return api("access")[section][0]["id"]
+
+    def blocked(path, *resources):
+        view = api(path + "/delete-check")
+        assert view["blockers"] and not view.get("unavailable"), view
+        assert set(resources) <= {b.get("resource") for b in view["blockers"]}, view
+        result = api(path, status=409, method="DELETE")
+        assert result["blockers"] == view["blockers"], result
+        return result["error"]
+
+    def remove(path):
+        check = api(path + "/delete-check")
+        assert check["blockers"] == [], check
+        api(path + "?revision=" + check["revision"], status=204, method="DELETE")
+        api(path, status=404, method="DELETE")
+
+    profile = dict(code="remove-test", name="临时客户", billingMode="prepaid", enabled=False)
+    aid = create("accounts", profile)
+    owner = "accounts/" + aid
+    first = api(owner + "/delete-check")
+    assert not first["blockers"] and first["canClose"]
+    api(owner + "/closed", dict(closed=True), 204, "PUT")
+    assert api("access")["accounts"][0]["closed"]
+    api(owner, dict(enabled=True), 404, "PATCH")
+    phone = dict(accountId=aid, domain="delete.test", username="01999", password=PASSWORD, enabled=False)
+    api("extensions", phone, 400)
+    api("recharges", dict(accountId=aid, amount="1", reference="CLOSED-TEST"), 400)
+    api(owner + "/closed", dict(closed=False), 204, "PUT")
+    assert not api("access")["accounts"][0]["enabled"]
+    eid = create("extensions", phone)
+    extension = "extensions/" + eid
+    api(owner + "?revision=" + first["revision"], status=409, method="DELETE")
+    api(owner + "/closed", dict(closed=True), 409, "PUT")
+    trunk = dict(code="remove-gw", kind="carrier", sourceIp="127.0.0.8", sourcePort=5089,
+                 sourceProto="udp", gatewayIp="127.0.0.8", gatewayPort=5089, gatewayProto="udp")
+    assert "历史话单" in api("trunks", dict(trunk, code="上海电信-GW1"), 409)["error"]
+    carrier = create("trunks", trunk)
+    assert "历史话单" in api("trunks/" + carrier, dict(trunk, code="上海电信-GW1"), 409, "PUT")["error"]
+    pbx = create("trunks", dict(trunk, kind="customer", code="remove-pbx", sourcePort=5090, accountId=account_id))
+    mapping = dict(customerId=pbx, extensionId=eid, caller="08801", called="0123", enabled=True)
+    mid = create("mappings", mapping)
+    mpath = "mappings/" + mid
+    blocked(mpath)
+    api(mpath, dict(enabled=False), 204, "PATCH")
+    api(extension, dict(phone, username="01998"), 204, "PUT")
+    assert api("access")["mappings"][0]["needsReview"]
+    incoming = create("inbound", dict(sourceTrunkId=carrier, accountId=aid, extensionId=eid, did="001", enabled=True))
+    blocked("inbound/" + incoming)
+    api("inbound/" + incoming, dict(enabled=False), 204, "PATCH")
+    forward = create("inbound", dict(sourceTrunkId=carrier, accountId=account_id, targetTrunkId=pbx, did="002", enabled=False))
+    route = dict(accountId=aid, targetTrunkId=carrier, prefix="001", priority=1, enabled=True)
+    outbound = "outbound/" + create("outbound", route)
+    blocked(outbound)
+    api(outbound, dict(enabled=False), 204, "PATCH")
+    stale = api(outbound + "/delete-check")
+    api(outbound, dict(route, prefix="002", enabled=False), 204, "PUT")
+    api(outbound + "?revision=" + stale["revision"], status=409, method="DELETE")
+    blocked(owner, "extensions", "inbound", "outbound", "mappings")
+    blocked(extension, "inbound", "mappings")
+    blocked("trunks/" + pbx, "inbound", "mappings")
+    blocked("trunks/" + carrier, "inbound", "outbound")
+    assert "充值流水" in blocked("accounts/" + account_id, "mappings")
+    remove("inbound/" + incoming)
+    remove("inbound/" + forward)
+    remove(outbound)
+    blocked(extension, "mappings")
+    remove(mpath)
+    remove(extension)
+    # 原生订户有残留时，同号同域无法再次开户。
+    remove("extensions/" + create("extensions", dict(phone, username="01998")))
+    remove("trunks/" + pbx)
+    remove("trunks/" + carrier)
+    remove(owner)
+    entries = api("system/logs?action=delete&resource=accounts&result=success")["rows"]
+    assert any(row["targetId"] == aid and "remove-test" in row["detail"] for row in entries)
+    print("删除复检、停用路由、跨账户待核对映射、注销恢复、订户回收及日志通过")
+
+
 def check_number_transforms(account_id, extension_id):
     snapshot = api("access")
     gw = next(t for t in snapshot["trunks"] if t["code"] == "GW1-EDIT")
@@ -849,6 +931,10 @@ def check_outbound_call(phone, account_id, extension_id):
         accounts = {a["name"]: a for a in access["carrierAccounts"]}
         original, replacement = accounts["上家甲"], accounts["上家乙"]
         gateway = next(t for t in access["trunks"] if t["code"] == "GW1-EDIT")
+        for device in ["extensions/" + extension_id, "trunks/" + gateway["id"]]:
+            check = api(device + "/delete-check")
+            assert any("1 路" in b["message"] for b in check["blockers"]), check
+            api(device, status=409, method="DELETE")
         api(f"trunks/{gateway['id']}/carrier-account", dict(carrierAccountId=replacement["id"]), 204, "PUT")
         api(path, dict(name="上家甲改名", number="00789", rateGroupId=original["rateGroupId"]), 204, "PUT")
         api(path, dict(enabled=False), 204, "PATCH")
@@ -1242,6 +1328,7 @@ if __name__ == "__main__":
         check_inbound_calls(client, account_id, seq)
         check_outbound_call(client, account_id, extension_id)
         check_number_transforms(account_id, extension_id)
+        check_removal(account_id)
         api("system/wecom", dict(enabled=False), 204, "PUT")
         seq += 4
         assert api("access")["extensions"][0]["online"]
@@ -1289,4 +1376,5 @@ if __name__ == "__main__":
         api("accounts/" + account_id, {"enabled": True}, 204, "PATCH")
         api("extensions/" + extension_id, {"enabled": False}, 204, "PATCH")
         register(client, seq + 3, 403, domain="new.sip.test", password=NEW_PASSWORD)
+        assert "有效注册" in api(edit, status=409, method="DELETE")["error"]
 print("OpenVOS 管理端与 Digest 注册验证通过")

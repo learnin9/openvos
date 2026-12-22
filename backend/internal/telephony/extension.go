@@ -7,6 +7,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"openvos/internal/account"
 	"openvos/internal/opensips"
 	"openvos/internal/validation"
 )
@@ -54,7 +55,13 @@ func (e *ExtensionInput) Create(db *gorm.DB) error {
 	}
 	e.ID = 0
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := account.LockAssignable(tx, e.AccountID); err != nil {
+			return err
+		}
 		if err := tx.Create(&e.Extension).Error; err != nil {
+			return err
+		}
+		if err := opensips.CheckUnregistered(tx, e.OpenSIPSDatabase, e.Username, e.Domain); err != nil {
 			return err
 		}
 		return opensips.AddSubscriber(tx, e.OpenSIPSDatabase, e.Username, e.Domain, e.Password)

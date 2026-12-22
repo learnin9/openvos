@@ -259,6 +259,8 @@ tbody tr:hover { background: #f6fbfa; }
 .row-edit { min-height: 36px; padding: 0 8px; border-radius: 7px; color: var(--accent); font-weight: 600; }
 .row-edit:enabled:hover, a.row-edit:hover { background: #e4f4ef; color: #055d50; }
 .row-edit:enabled:active, .row-edit[aria-expanded=true] { background: #ccebe2; color: #064f44; }
+.row-delete { color: #ad3625; }
+.row-delete:enabled:hover { color: #922a1d; background: #fff1ee; }
 .debt { color: #a03928; font-weight: 600; }
 .online, .offline { border-radius: 16px; padding: 4px 10px; font-size: 13px; background: #eff3f7; color: var(--muted); }
 .online { background: #def6ed; color: #07604e; }
@@ -271,7 +273,7 @@ tbody tr:hover { background: #f6fbfa; }
 .access-list:is(.accounts, .trunks) .directions button { flex: none; white-space: nowrap; }
 .access-list:is(.accounts, .trunks) .directions .toggle { gap: 4px; margin-right: 0; }
 .access-list:is(.accounts, .trunks) .directions .row-edit { padding-inline: 6px; }
-.access-list.accounts { min-width: 61.5rem; }
+.access-list.accounts { min-width: 67rem; }
 .access-list.accounts [data-label$="（元）"] { text-align: right; }
 .accounts th[data-label="账户编码"] { width: 4.75rem; }
 .accounts th[data-label="余额（元）"] { width: 6.25rem; }
@@ -279,20 +281,20 @@ tbody tr:hover { background: #f6fbfa; }
 .accounts th[data-label="付费模式"] { width: 4.25rem; }
 .accounts th[data-label="话机数"] { width: 3.375rem; }
 .accounts th:is([data-label="客户中继数"], [data-label="销售费率组"]) { width: 5.25rem; }
-.accounts th:last-child { width: 17.5rem; }
+.accounts th:last-child { width: 23rem; }
 @media (min-width: 1440px) {
   .accounts th[data-label="账户名称"] { width: 9rem; }
 }
 @media (width > 1920px), (width: 1920px) and (min-resolution: 2dppx) {
   .accounts th[data-label="账户编码"] { width: 9rem; }
 }
-.access-list.trunks { min-width: 67rem; }
+.access-list.trunks { min-width: 70rem; }
 .trunks th[data-label="中继编码"] { width: 6.375rem; }
 .trunks th[data-label="角色"] { width: 3.375rem; }
 .trunks th[data-label="对端地址"] { width: 16%; }
 .trunks th[data-label="OPTIONS 状态"] { width: 7.25rem; }
 .trunks th[data-label="并发上限"] { width: 4.25rem; }
-.trunks th:last-child { width: 22.5rem; }
+.trunks th:last-child { width: 25.5rem; }
 .trunks td :is(.online, .offline) { padding-inline: 6px; }
 @media (min-width: 651px) {
   :is(.access-list, .recharge-list, .call-list) :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }

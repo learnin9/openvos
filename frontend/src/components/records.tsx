@@ -3,6 +3,7 @@ import { ReactNode, useId, useRef, useState } from "react";
 import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
 import { AmountComparison, amountInMicros, matchesAmount, normalizeIP } from "../lib/record-filters";
 import type { EditItem } from "./editor";
+import type { RemovalTarget } from "./removal-dialog";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 import { RecordScroll } from "./record-scroll";
 
@@ -14,6 +15,8 @@ type Props = {
   bind: (target: Binding) => void;
   change: (id: string, body: object) => void;
   edit: (item: EditItem) => void;
+  remove: (target: RemovalTarget) => void;
+  related: string | null;
   trunkOptions?: TrunkOptionsStatus | null;
 };
 type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode };
@@ -42,7 +45,7 @@ function optionsLabel(trunk: Trunk, statuses: Props["trunkOptions"]) {
   return status?.inbound === "ok" ? "仅应答正常" : "待探测";
 }
 
-function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, editRate, bind, recharge }: Props): Row[] {
+function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, editRate, bind, recharge, remove }: Props): Row[] {
   const groups = new Map(data.rateGroups.map(g => [g.id, groupLabel(g)]));
   const defaults = new Map(data.accounts.map(a => [a.id, groups.get(a.rateGroupId ?? "")]));
   const carrierAccounts = new Map(data.carrierAccounts.map(a => [a.id, a]));
@@ -62,10 +65,16 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
   function row(item: { id: string; enabled: boolean }, ...values: string[]): Row {
     return { ...item, values, controls: toggle(item.id, "enabled", item.enabled, item.enabled ? "启用" : "停用") };
   }
+  function deletion(id: string, name: string) {
+    if (section === "rates" || section === "carrierAccounts") return null;
+    return <button type="button" className="row-edit row-delete" disabled={pending}
+      aria-label={"删除" + name} onClick={() => remove({ section, id, action: "delete" })}>删除</button>;
+  }
   function editable(record: Row, label: string, onClick: () => void): Row {
     return { ...record, controls: <div className="directions">
       {record.controls}
-      <button type="button" className="row-edit" disabled={pending} aria-label={label} onClick={onClick}>编辑</button>
+      <button type="button" className="row-edit" disabled={pending} aria-label={"编辑" + label} onClick={onClick}>编辑</button>
+      {deletion(record.id, label)}
     </div> };
   }
   switch (section) {
@@ -75,7 +84,7 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
           m.needsReview ? m.username : extensions.get(m.extensionId) ?? m.username,
           accounts.get(m.accountId) ?? "—", m.called, m.note || "—");
         if (m.needsReview) record.controls = <span className="offline">待核对</span>;
-        return editable(record, "编辑号码变换 " + m.caller, () => edit({ mode: "mappings", mapping: m }));
+        return editable(record, "号码变换 " + m.caller, () => edit({ mode: "mappings", mapping: m }));
       });
     case "accounts": {
       const phones = new Map<string, number>(), gateways = new Map<string, number>();
@@ -85,6 +94,11 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
         const record = row(a, a.code, a.name, a.balance, a.creditLimit, a.billingMode === "prepaid" ? "预付费" : "后付费",
           String(phones.get(a.id) || 0), String(gateways.get(a.id) || 0), defaults.get(a.id) ?? "未绑定",
           [a.company, a.email, a.mobile].filter(Boolean).join(" · ") || "—");
+        if (a.closed) return { ...record, controls: <div className="directions">
+          <span className="offline">已注销</span>
+          <button type="button" className="row-edit" disabled={pending} aria-label={"恢复账户 " + a.code}
+            onClick={() => remove({ section, id: a.id, action: "restore" })}>恢复</button>
+        </div> };
         return { ...record, controls: <div className="directions">{record.controls}
           <button type="button" className="row-edit" disabled={pending} aria-label={"编辑账户 " + a.code}
             onClick={() => edit({ mode: "accounts", accountProfile: a })}>编辑</button>
@@ -92,13 +106,16 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
             onClick={() => edit({ mode: "accounts", creditAccount: a })}>额度</button>
           <button type="button" className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
           {binding({ ...a, kind: "account" })}
+          {!a.enabled && <button type="button" className="row-edit" disabled={pending} aria-label={"注销账户 " + a.code}
+            onClick={() => remove({ section, id: a.id, action: "close" })}>注销</button>}
+          {deletion(a.id, "账户 " + a.code)}
         </div> };
       });
     }
     case "extensions":
       return data.extensions.map(e => {
         const record = row(e, e.username, e.domain, accounts.get(e.accountId)!, e.online ? "在线" : "离线", callLimit(e.maxCalls));
-        return editable(record, `编辑话机 ${e.username}@${e.domain}`, () => edit({ mode: "extensions", extension: e }));
+        return editable(record, `话机 ${e.username}@${e.domain}`, () => edit({ mode: "extensions", extension: e }));
       });
     case "trunks":
       return data.trunks.map(t => {
@@ -120,6 +137,7 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
             {binding(t)}
             {t.kind === "carrier" && <button type="button" className="row-edit" disabled={pending}
               aria-label={`绑定结算账户 ${t.code}`} onClick={() => edit({ mode: "carrierBinding", trunk: t })}>绑定结算账户</button>}
+            {deletion(t.id, "中继 " + t.code)}
           </div>,
         };
       });
@@ -147,18 +165,18 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
         const source = trunks.get(r.sourceTrunkId)!;
         const record = row(r, r.did, source, accounts.get(r.accountId)!,
           r.extensionId ? extensions.get(r.extensionId)! : trunks.get(r.targetTrunkId!)!);
-        return editable(record, `编辑呼入路由 ${r.did} · ${source}`, () => edit({ mode: "inbound", inbound: r }));
+        return editable(record, `呼入路由 ${r.did} · ${source}`, () => edit({ mode: "inbound", inbound: r }));
       });
     case "outbound":
       return data.outbound.map(r => {
         const account = accounts.get(r.accountId)!;
         const record = row(r, r.prefix, String(r.priority), account, trunks.get(r.targetTrunkId)!);
-        return editable(record, `编辑呼出路由 ${r.prefix} · ${account} · 优先级 ${r.priority}`, () => edit({ mode: "outbound", outbound: r }));
+        return editable(record, `呼出路由 ${r.prefix} · ${account} · 优先级 ${r.priority}`, () => edit({ mode: "outbound", outbound: r }));
       });
     case "rates":
       return data.rates.filter(r => r.groupId === groupId).map(r => {
         const record = row(r, r.calledPrefix || "不限", r.callerPrefix || "不限", String(r.firstSeconds), r.firstPrice, String(r.nextSeconds), r.nextPrice);
-        return editable(record, "编辑费率", () => editRate(r));
+        return editable(record, "费率", () => editRate(r));
       });
   }
 }
@@ -170,6 +188,32 @@ function cell(title: string, text: string) {
     return <span className={text === "双向正常" ? "online" : text === "主动探测失败" ? "offline probe-failed" : "offline"}>{text}</span>;
   }
   return text;
+}
+
+function relatedRecords(data: Access, section: AccessSection, relation: string): Access {
+  const [from, id] = relation.split("/");
+  const account = from === "accounts" ? id : "";
+  const trunk = from === "trunks" ? id : "";
+  const phone = from === "extensions" ? id : "";
+  switch (section) {
+    case "extensions":
+      return { ...data, extensions: data.extensions.filter(e => e.accountId === account) };
+    case "trunks":
+      return { ...data, trunks: data.trunks.filter(t => t.accountId === account) };
+    case "inbound":
+      return { ...data, inbound: data.inbound.filter(r => r.accountId === account || r.extensionId === phone ||
+        r.sourceTrunkId === trunk || r.targetTrunkId === trunk) };
+    case "outbound":
+      return { ...data, outbound: data.outbound.filter(r => r.accountId === account || r.targetTrunkId === trunk) };
+    case "mappings": {
+      const phones = new Set(data.extensions.filter(e => e.accountId === account).map(e => e.id));
+      const trunks = new Set(data.trunks.filter(t => t.accountId === account).map(t => t.id));
+      return { ...data, mappings: data.mappings.filter(m => m.accountId === account || m.customerId === trunk ||
+        m.extensionId === phone || phones.has(m.extensionId) || trunks.has(m.customerId)) };
+    }
+    default:
+      return data;
+  }
 }
 
 type AmountFilter = { comparison: AmountComparison; value: string };
@@ -196,7 +240,7 @@ function AmountFilterInput({ label, filter, invalid, onChange }: {
 }
 
 export function Records(props: Props) {
-  const { section } = props;
+  const { section, related } = props;
   const singleLine = section === "accounts" || section === "trunks";
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
@@ -220,6 +264,11 @@ export function Records(props: Props) {
   const keyword = search.trim().toLowerCase();
   const isFiltered = Boolean(keyword || filter || billingMode) || balance !== null || credit !== null || ip !== null;
   let { data } = props;
+  if (section === "accounts") {
+    data = { ...data, accounts: data.accounts.filter(a => Boolean(a.closed) === (filter === "closed")) };
+  }
+  const relation = related && /^(accounts|extensions|trunks)\/[1-9]\d*$/.test(related) ? related : "";
+  if (relation) data = relatedRecords(data, section, relation);
   const accountList = section === "accounts" || section === "carrierAccounts";
   const filterCount = [filter, billingMode, balanceFilter.value, creditFilter.value, pageSize !== defaultPageSize].filter(Boolean).length;
   if (accountList && (billingMode || balance !== null || credit !== null)) {
@@ -232,7 +281,7 @@ export function Records(props: Props) {
     data = { ...data, trunks: data.trunks.filter(trunk => trunk.sourceIp === ip || trunk.gatewayIp === ip) };
   }
   const rows = rowsFor({ ...props, data }).filter(row =>
-    (!filter || String(row.enabled) === filter) &&
+    (!filter || filter === "closed" || String(row.enabled) === filter) &&
     row.values.join(" ").toLowerCase().includes(keyword));
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const current = Math.min(pages, page);
@@ -240,6 +289,7 @@ export function Records(props: Props) {
   const columns = headings[section];
   return <section className={"records record-list" + (section === "carrierAccounts" ? " carrier-list" : "")}>
     <div className={"tools record-filters" + (filtersOpen ? " filters-open" : "")}>
+      {relation && <a className="row-edit" href={"#" + section}>仅看关联 · 清除筛选</a>}
       <label className="search"><Search size={17} />
         <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
           value={search} onChange={e => { setSearch(e.target.value); goToPage(1); }} />
@@ -247,9 +297,10 @@ export function Records(props: Props) {
       {section === "carrierAccounts" && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
         onClick={() => setFiltersOpen(!filtersOpen)}>{filtersOpen ? "收起" : "筛选"}{filterCount ? " · " + filterCount : ""}</button>}
       <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); goToPage(1); }}>
-        <option value="">全部状态</option>
+        <option value="">{section === "accounts" ? "未注销" : "全部状态"}</option>
         <option value="true">{section === "trunks" ? "有方向开启" : "已启用"}</option>
         <option value="false">{section === "trunks" ? "双向关闭" : "已停用"}</option>
+        {section === "accounts" && <option value="closed">已注销</option>}
       </select>
       {accountList && <>
         <select aria-label="筛选付费模式" value={billingMode} onChange={e => { setBillingMode(e.target.value as typeof billingMode); goToPage(1); }}>

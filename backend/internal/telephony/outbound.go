@@ -129,6 +129,7 @@ func fromCustomer(db *gorm.DB, c Trunk, n Numbers, carrierID uint64) (OutboundTa
 // 话机计费只能由管理员显式建立的映射触发，不能按客户提供的主叫直接切换账户。
 func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
 	t.CustomerID, t.EndpointLimit = c.ID, c.MaxCalls
+	t.customerAccountID = *c.AccountID
 	t.SaleGroupID = c.RateGroupID
 	n, err := t.Original.receive(c.Plan)
 	if err != nil {
@@ -143,6 +144,7 @@ func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
 		return err
 	}
 	t.Route.Caller = e.Username
+	t.callerMapping = e
 	if c.Plan.BillExtension {
 		t.AccountID, t.SaleGroupID = e.AccountID, nil
 	}
@@ -161,6 +163,7 @@ func (t *OutboundTarget) send(db *gorm.DB) error {
 			return err
 		}
 		if m != nil {
+			t.calledMapping = m
 			n.Called = m.Called
 		}
 	}
@@ -199,7 +202,7 @@ func (p Preview) resolve(db *gorm.DB, carrierID uint64) (OutboundTarget, error) 
 // 试算可指定运营商，实呼和路由预览必须按规整后的被叫选择启用的出口。
 func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTarget, error) {
 	query := outboundRoutes(db, t.Route.Called).Where("r.account_id=?", t.AccountID)
-	routeColumns := "r.prefix,r.priority,"
+	routeColumns := "r.id AS route_id,r.prefix,r.priority,"
 	if carrierID != 0 {
 		query = db.Table("accounts AS a").Joins("JOIN trunks t ON t.id=? AND t.kind='carrier'", carrierID).Where("a.id=?", t.AccountID)
 		routeColumns = ""

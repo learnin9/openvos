@@ -74,6 +74,9 @@ func (p RechargeInput) Credit(db *gorm.DB, operator string) (Recharge, bool, err
 		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
+		if account.Closed {
+			return validation.Error("账户已注销，请恢复账户后再充值")
+		}
 		// 在行锁内核对确认页展示的上家。重试已成功的单号仍返回原回执。
 		if p.CarrierNumber != "" && (p.CarrierNumber != account.Code || p.CarrierName != account.CarrierName) {
 			return validation.Error("运营商名称或结算账号已变更，请刷新后重新核实付款对象")

@@ -36,6 +36,30 @@ func CallDay(now time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, CallTimeZone)
 }
 
+// 在同一可重复读事务里检查当前表和归档月表，归档搬迁时也不会漏查。
+func HasCallHistory(tx *gorm.DB, condition string, args ...any) (bool, error) {
+	var months []string
+	if err := tx.Model(&CallArchiveMonth{}).Order("month DESC").Pluck("month", &months).Error; err != nil {
+		return false, err
+	}
+	tables := []string{"call_records"}
+	for _, month := range months {
+		table, err := CallMonthTable(month)
+		if err != nil {
+			return false, err
+		}
+		tables = append(tables, table)
+	}
+	for _, table := range tables {
+		var found int
+		result := tx.Table(table).Select("1").Where(condition, args...).Limit(1).Scan(&found)
+		if result.Error != nil || found == 1 {
+			return found == 1, result.Error
+		}
+	}
+	return false, nil
+}
+
 // ArchiveCalls 将截止日之前的记录逐批迁移，原主键继续关联扣费流水与迟到信令。
 func ArchiveCalls(db *gorm.DB, cutoff time.Time) (int64, error) {
 	var moved int64

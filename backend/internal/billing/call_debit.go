@@ -30,6 +30,7 @@ type accountBalance struct {
 	Code           string
 	CarrierName    string
 	Balance        Money
+	Closed         bool
 	AlertThreshold *Money
 }
 
@@ -38,7 +39,7 @@ func lockBalance(tx *gorm.DB, customerID, carrierID uint64) (accountBalance, err
 		return accountBalance{}, errors.New("余额变动须指定唯一的账户")
 	}
 	account := accountBalance{table: "accounts", id: customerID}
-	columns := "code,balance"
+	columns := "code,balance,closed"
 	if carrierID != 0 {
 		account.table, account.id = "carrier_accounts", carrierID
 		columns = "number AS code,name AS carrier_name,balance,alert_threshold"

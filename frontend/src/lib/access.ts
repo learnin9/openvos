@@ -1,4 +1,5 @@
 export type Account = {
+  closed?: boolean;
   balance: string;
   creditLimit: string;
   rateGroupId: string | null;
@@ -84,6 +85,11 @@ export type Access = {
 };
 export const initial: Access = { accounts: [], extensions: [], trunks: [], inbound: [], outbound: [], mappings: [], rateGroups: [], rates: [], carrierAccounts: [] };
 export type AccessSection = Exclude<keyof Access, "rateGroups">;
+export type Removable = Exclude<AccessSection, "rates" | "carrierAccounts">;
+export type RemovalCheck = {
+  label: string; revision: string; canClose?: boolean; closed?: boolean; balance?: string; unavailable?: boolean;
+  blockers: { message: string; resource?: Removable; count?: number; deleteOnly?: boolean }[];
+};
 export type ReportStatus = {
   initialized: boolean; checkedAt: string | null; succeededAt: string | null;
   pending: number; backfill: number; rebuild: number; delayed: boolean; lastError?: string;
@@ -125,6 +131,8 @@ export function request(path: "auth/session"): Promise<Session>;
 export function request(path: "auth/captcha"): Promise<Captcha>;
 export function request(path: "auth/login" | "auth/password", method: "POST", body: object): Promise<Session>;
 export function request(path: "access", method?: "GET"): Promise<Access>;
+export function request(path: `${Removable}/${string}/delete-check`, method: "GET", body: undefined, signal: AbortSignal): Promise<RemovalCheck>;
+export function request(path: `${Removable}/${string}`, method: "DELETE"): Promise<void>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
 export function request(path: "trunks/options", method: "GET", body: undefined, signal: AbortSignal): Promise<TrunkOptionsStatus>;
 export function request(path: "system/status"): Promise<ServiceStatus>;

@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"openvos/internal/account"
 	"openvos/internal/validation"
 )
 
@@ -55,7 +56,7 @@ func (r *InboundRoute) write(db *gorm.DB, id uint64) error {
 	}
 	// 组合外键保证目标归属，运营商中继没有 account_id。
 	r.ID = id
-	return writeRoute(db, r.SourceTrunkID, id, r)
+	return writeRoute(db, r.AccountID, r.SourceTrunkID, id, r)
 }
 
 func (r *OutboundRoute) Create(db *gorm.DB) error {
@@ -74,11 +75,14 @@ func (r *OutboundRoute) write(db *gorm.DB, id uint64) error {
 		return validation.Error("请选择账户并填写数字前缀")
 	}
 	r.ID = id
-	return writeRoute(db, r.TargetTrunkID, id, r)
+	return writeRoute(db, r.AccountID, r.TargetTrunkID, id, r)
 }
 
-func writeRoute(db *gorm.DB, carrierID, id uint64, route any) error {
+func writeRoute(db *gorm.DB, accountID, carrierID, id uint64, route any) error {
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := account.LockAssignable(tx, accountID); err != nil {
+			return err
+		}
 		if err := checkCarrier(tx, carrierID); err != nil {
 			return err
 		}

@@ -44,7 +44,8 @@ func (s server) failure(c *gin.Context, err error) {
 		c.JSON(404, gin.H{"error": "未找到记录或没有可用路由"})
 		return
 	}
-	if errors.Is(err, telephony.ErrTrunkInUse) || errors.Is(err, telephony.ErrMappingNeedsReview) || errors.Is(err, billing.ErrReferenceConflict) {
+	if errors.Is(err, telephony.ErrTrunkInUse) || errors.Is(err, telephony.ErrMappingNeedsReview) ||
+		errors.Is(err, telephony.ErrHistoricalCode) || errors.Is(err, billing.ErrReferenceConflict) {
 		c.JSON(409, gin.H{"error": err.Error()})
 		return
 	}
@@ -239,7 +240,11 @@ func (s server) switchState(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 		return
 	}
-	result := db.Table(table).Where("id=?", id).Updates(fields)
+	query := db.Table(table).Where("id=?", id)
+	if table == "accounts" {
+		query = query.Where("closed=0")
+	}
+	result := query.Updates(fields)
 	if result.Error != nil {
 		s.failure(c, result.Error)
 		return

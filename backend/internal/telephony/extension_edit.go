@@ -4,6 +4,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"openvos/internal/account"
 	"openvos/internal/opensips"
 	"openvos/internal/validation"
 )
@@ -13,6 +14,9 @@ func (e *ExtensionInput) Update(db *gorm.DB, id uint64) error {
 		return err
 	}
 	return db.Transaction(func(tx *gorm.DB) error {
+		if err := account.LockAssignable(tx, e.AccountID); err != nil {
+			return err
+		}
 		var current Extension
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Take(&current, id).Error; err != nil {
 			return err

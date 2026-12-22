@@ -97,7 +97,7 @@ function ReportPanel({ section, access, filters, apply, losses }: Props & { filt
         <select aria-label="客户账户" value={draft.customer} onChange={e => setDraft({ ...draft, customer: e.target.value })}>
           <option value="">全部客户账户</option>
           {draft.customer && !access.accounts.some(a => a.code === draft.customer) && <option value={draft.customer}>{draft.customer} · 历史编码</option>}
-          {access.accounts.map(a => <option key={a.id} value={a.code}>{a.code} · {a.name}</option>)}
+          {access.accounts.map(a => <option key={a.id} value={a.code}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
         </select>
         <select aria-label="运营商结算账户" value={draft.carrierAccount} onChange={e => setDraft({ ...draft, carrierAccount: e.target.value })}>
           <option value="">全部结算账户</option><option value="unassigned">未归属结算账户</option>

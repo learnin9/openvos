@@ -20,6 +20,7 @@ type Account struct {
 	Balance     billing.Money `json:"balance" gorm:"->;not null;default:0"`
 	CreditLimit billing.Money `json:"creditLimit" gorm:"not null;default:0"`
 	Enabled     bool          `json:"enabled"`
+	Closed      bool          `json:"closed,omitempty" gorm:"->;not null;default:false"`
 }
 
 type Profile struct {
@@ -60,7 +61,7 @@ func (p *Profile) Update(db *gorm.DB, id uint64) error {
 	if err := p.validate(); err != nil {
 		return err
 	}
-	result := db.Model(&Account{}).Where("id=?", id).Updates(map[string]any{
+	result := db.Model(&Account{}).Where("id=? AND closed=0", id).Updates(map[string]any{
 		"name": p.Name, "billing_mode": p.BillingMode, "email": p.Email, "mobile": p.Mobile, "company": p.Company,
 	})
 	if result.Error == nil && result.RowsAffected == 0 {
@@ -89,5 +90,18 @@ func (a *Account) Create(db *gorm.DB) error {
 type CreditLimitInput billing.CreditLimitInput
 
 func (p *CreditLimitInput) Update(db *gorm.DB, id uint64) error {
-	return (*billing.CreditLimitInput)(p).SetLimit(db.Model(&Account{}), id)
+	return (*billing.CreditLimitInput)(p).SetLimit(db.Model(&Account{}).Where("closed=0"), id)
+}
+
+// LockAssignable 与注销、删除互斥。停用中的账户仍可预配置设备和路由。
+func LockAssignable(tx *gorm.DB, id uint64) error {
+	var owner struct{ Closed bool }
+	result := tx.Raw("SELECT closed FROM accounts WHERE id=? LOCK IN SHARE MODE", id).Scan(&owner)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 || owner.Closed {
+		return validation.Error("所属账户不存在或已注销，请重新选择")
+	}
+	return nil
 }

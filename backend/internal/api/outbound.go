@@ -1,7 +1,6 @@
 package api
 
 import (
-	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -37,7 +36,8 @@ func (s server) outboundCall(c *gin.Context) {
 	var uri string
 	var limits telephony.CallLimits
 	var record telephony.CallRecord
-	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+	db := s.db.WithContext(c.Request.Context())
+	err = db.Transaction(func(tx *gorm.DB) error {
 		var target telephony.OutboundTarget
 		var err error
 		if customer {
@@ -54,7 +54,7 @@ func (s server) outboundCall(c *gin.Context) {
 			return errors.New("无效运营商目标地址")
 		}
 		record = telephony.CallRecord{CreatedAt: time.Now().UTC(), Direction: "outbound",
-			Account: target.Account, AccountID: &target.AccountID, Carrier: target.Code, TrunkIP: &target.GatewayIP,
+			Account: target.Account, AccountID: &target.AccountID, Carrier: target.Code, CarrierID: &target.CarrierID, TrunkIP: &target.GatewayIP,
 			Caller: original.Caller, Called: original.Called, Target: target.Code, CallID: callID,
 			RouteCaller: target.Route.Caller, RouteCalled: target.Route.Called,
 			SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called,
@@ -77,8 +77,11 @@ func (s server) outboundCall(c *gin.Context) {
 		}
 		rates.DebitCarrier = target.CarrierAccountID != nil
 		record.RateSnapshot = &rates
-		return tx.Create(&record).Error
-	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+		return nil
+	}, &callReadOnly)
+	if err == nil {
+		err = record.CreateAuthorized(db, limits)
+	}
 	var invalid validation.Error
 	switch {
 	case errors.Is(err, errInsufficientBalance):

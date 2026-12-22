@@ -79,6 +79,14 @@ func TestManagementBoundary(t *testing.T) {
 		want               int
 	}{
 		{"GET", "/api/access", "", false, false, 401},
+		{"GET", "/api/accounts/1/delete-check", "", false, false, 401},
+		{"DELETE", "/api/extensions/1", "", false, false, 401},
+		{"DELETE", "/api/trunks/1", "", true, true, 403},
+		{"DELETE", "/api/accounts/0", "", true, false, 404},
+		{"DELETE", "/api/carrierAccounts/1", "", true, false, 404},
+		{"DELETE", "/api/rates/1", "", true, false, 404},
+		{"DELETE", "/api/recharges/1", "", true, false, 404},
+		{"PUT", "/api/accounts/1/closed", "{}", true, false, 400},
 		{"GET", "/api/system/status", "", false, false, 401},
 		{"GET", "/api/system/notifications", "", false, false, 401},
 		{"GET", "/api/system/sngrep", "", false, false, 401},

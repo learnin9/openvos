@@ -8,7 +8,45 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"openvos/internal/validation"
 )
+
+const ErrRegistered = validation.Error("话机仍有有效注册，请等待原注册过期后重试")
+const ErrSubscriberMismatch = validation.Error("话机与 OpenSIPS 订户不一致，请核对号码和域名")
+
+func SubscriberExists(tx *gorm.DB, database, user, domain string) (bool, error) {
+	table := clause.Table{Name: database + ".subscriber"}
+	var exists bool
+	err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ? WHERE username=? AND domain=?)", table, user, domain).Scan(&exists).Error
+	return exists, err
+}
+
+func CheckUnregistered(tx *gorm.DB, database, user, domain string) error {
+	table := clause.Table{Name: database + ".location"}
+	var online bool
+	err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ? WHERE username=? AND domain=? AND expires>UNIX_TIMESTAMP())",
+		table, user, domain).Scan(&online).Error
+	if err != nil {
+		return err
+	}
+	if online {
+		return ErrRegistered
+	}
+	return nil
+}
+
+func RemoveSubscriber(tx *gorm.DB, database, user, domain string) error {
+	table := clause.Table{Name: database + ".subscriber"}
+	result := tx.Exec("DELETE FROM ? WHERE username=? AND domain=?", table, user, domain)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrSubscriberMismatch
+	}
+	return nil
+}
 
 // 写入 OpenSIPS 使用的 HA1，MD5 用于兼容旧话机。
 func AddSubscriber(tx *gorm.DB, database, user, domain, password string) error {
@@ -28,8 +66,7 @@ func UpdateSubscriber(tx *gorm.DB, database, oldUser, oldDomain, user, domain, p
 	}
 	// 原值相同的更新也可能影响零行，只检查订户是否存在。
 	if result.RowsAffected == 0 {
-		var exists bool
-		err := tx.Raw("SELECT EXISTS(SELECT 1 FROM ? WHERE username=? AND domain=?)", table, oldUser, oldDomain).Scan(&exists).Error
+		exists, err := SubscriberExists(tx, database, oldUser, oldDomain)
 		if err != nil {
 			return err
 		}

@@ -72,7 +72,8 @@ func Ensure(db *gorm.DB) error {
 				return err
 			}
 			m := target.Migrator()
-			for _, index := range []string{"call_caller_period", "call_called_period", "call_trunk_ip_period", "call_connected_period"} {
+			for _, index := range []string{"call_caller_period", "call_called_period", "call_trunk_ip_period", "call_connected_period",
+				"call_account_code", "call_carrier_code"} {
 				if m.HasIndex(model, index) {
 					continue
 				}

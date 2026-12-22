@@ -27,14 +27,15 @@ type NumberMapping struct {
 
 type mappedNumber struct {
 	Extension
-	Called string
+	MappingID uint64
+	Called    string
 }
 
 // 未命中时原号透传。用左连接区分已命中但话机停用或归属不符的情况，此时拒绝呼叫。
 func lookupMapping(query *gorm.DB) (*mappedNumber, error) {
 	var m mappedNumber
 	err := query.Table("number_mappings AS m").
-		Select("m.called, e.id, e.account_id, e.username, e.max_calls, e.plan").
+		Select("m.id AS mapping_id, m.called, e.id, e.account_id, e.username, e.max_calls, e.plan").
 		Joins("LEFT JOIN extensions e ON e.id=m.extension_id AND e.account_id=m.account_id AND e.username=m.username AND e.enabled=1").
 		Where("m.enabled=1").Take(&m).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

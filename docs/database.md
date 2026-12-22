@@ -12,6 +12,8 @@
 
 费率组、费率条目和呼叫请求分别保存在 `rate_groups`、`rates`、`call_records`，由 GORM 自动维护。账户与中继新增可空的 `rate_group_id`，旧数据默认不绑定，客户中继未绑定时继承账户设置。不修改 OpenSIPS 原生话单表。
 
+启动时为 `accounts` 补齐 `closed`，已有账户默认未注销。当前和已登记的归档话单表新增可空的运营商中继 ID `carrier_id` 及账户编码和运营商编码索引 `call_account_code`、`call_carrier_code`。旧话单不根据当前中继关系回填。首次升级大表时请预留创建索引的时间和磁盘空间。删除检查在同一可重复读快照中查询当前和归档话单，避免归档搬迁时漏查。
+
 `accounts.balance`、`carrier_accounts.balance` 和 `recharges` 流水金额使用整数微元。充值时锁定对应账户，流水与余额在同一事务提交。客户和运营商共用唯一充值单号，`account_id` 与 `carrier_account_id` 仅有一个非零。旧流水的 `carrier_account_id` 默认为 0，重复启动保留余额和流水。旧版 `call_records` 自动补齐应答、结束、挂断方和 SIP 响应字段，保留历史请求。
 
 两类账户的 `credit_limit` 同样使用整数微元，缺少该字段时自动补为 0。客户扣款表 `call_debits` 和运营商扣款表 `carrier_debits` 各以业务话单 ID 为主键，保留本侧账户 ID、金额、扣费时间和变动前后余额。结算时先锁话单，需要扣款时依次锁客户和运营商账户行。双方余额、扣费流水、告警任务和话单金额在同一事务提交。

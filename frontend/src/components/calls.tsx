@@ -202,7 +202,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           <option value="">全部账户</option>
           <optgroup label="客户账户">
             <option value="accountId=all">全部客户账户</option>
-            {access.accounts.map(a => <option key={a.id} value={"accountId=" + a.id}>{a.code} · {a.name}</option>)}
+            {access.accounts.map(a => <option key={a.id} value={"accountId=" + a.id}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
           </optgroup>
           <optgroup label="运营商结算账户">
             <option value="carrierAccountId=all">全部运营商结算账户</option>
@@ -226,7 +226,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           resetPage();
         }}>
           <option value="">全部客户账户</option>
-          {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
+          {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
         </select>
         <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />
         {reconcile && <button type="button" className="row-edit" disabled={totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}

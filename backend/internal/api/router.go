@@ -162,6 +162,9 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/accounts", s.create(func() creator { return &account.Account{} }))
 	g.PUT("/accounts/:id", s.update(func() updater { return &account.Profile{} }))
 	g.PUT("/accounts/:id/credit-limit", s.update(func() updater { return &account.CreditLimitInput{} }))
+	g.PUT("/accounts/:id/closed", s.accountClosure)
+	g.GET("/:resource/:id/delete-check", s.removal("check"))
+	g.DELETE("/:resource/:id", s.removal("delete"))
 	g.POST("/extensions", s.create(func() creator {
 		return &telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
 	}))

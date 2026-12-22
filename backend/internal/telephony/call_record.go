@@ -1,6 +1,7 @@
 package telephony
 
 import (
+	"database/sql"
 	"errors"
 	"math"
 	"net/netip"
@@ -17,9 +18,10 @@ type CallRecord struct {
 	ID                   uint64             `json:"id,string"`
 	CreatedAt            time.Time          `json:"createdAt" gorm:"not null;index;index:call_carrier_period,priority:2;index:call_customer_period,priority:2;index:call_caller_period,priority:2;index:call_called_period,priority:2;index:call_trunk_ip_period,priority:2;index:call_connected_period,priority:2"`
 	Direction            string             `json:"direction" gorm:"size:8;not null;index"`
-	Account              string             `json:"account" gorm:"size:64;not null"`
+	Account              string             `json:"account" gorm:"size:64;not null;index:call_account_code"`
 	AccountID            *uint64            `json:"accountId,string" gorm:"index:call_customer_period,priority:1"`
-	Carrier              string             `json:"carrier" gorm:"size:32;not null"`
+	Carrier              string             `json:"carrier" gorm:"size:32;not null;index:call_carrier_code"`
+	CarrierID            *uint64            `json:"-"`
 	TrunkIP              *string            `json:"trunkIp,omitempty" gorm:"type:inet6;index:call_trunk_ip_period,priority:1"`
 	CarrierAccountID     *uint64            `json:"carrierAccountId,string" gorm:"index:call_carrier_period,priority:1"`
 	CarrierAccountName   string             `json:"carrierAccountName,omitempty" gorm:"size:64;not null;default:''"`
@@ -53,6 +55,67 @@ type CallCharges struct {
 	Sale        billing.Money `json:"sale"`
 	Cost        billing.Money `json:"cost"`
 	Profit      billing.Money `json:"profit"`
+}
+
+// 结束选路快照后另开短事务，避免 MariaDB 在旧快照上加锁时报 1020。
+// 复核最新归属，持有共享锁直到话单提交，防止并发删除或注销。
+func (r *CallRecord) CreateAuthorized(db *gorm.DB, limits CallLimits) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if err := r.lockRoute(tx, limits); err != nil {
+			return err
+		}
+		return tx.Create(r).Error
+	}, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
+	query := `SELECT a.id FROM accounts a
+ JOIN trunks c ON c.id=? AND c.code=? AND c.kind='carrier'`
+	args := []any{r.CarrierID, r.Carrier, limits.RouteID}
+	inbound := r.Direction == "inbound"
+	if inbound {
+		query += " JOIN inbound_routes r ON r.id=? AND r.source_trunk_id=c.id AND c.allow_receive=1"
+	} else {
+		query += " JOIN outbound_routes r ON r.id=? AND r.target_trunk_id=c.id AND c.allow_send=1"
+	}
+	if limits.ExtensionID != 0 {
+		query += " JOIN extensions e ON e.id=? AND e.enabled=1 AND e.account_id=a.id"
+		args = append(args, limits.ExtensionID)
+		if inbound {
+			query += " AND r.extension_id=e.id"
+		}
+	}
+	if limits.CustomerID != 0 {
+		query += " JOIN trunks t ON t.id=? AND t.kind='customer'"
+		args = append(args, limits.CustomerID)
+		if inbound {
+			query += " AND r.target_trunk_id=t.id AND t.allow_send=1 AND t.account_id=a.id"
+		} else {
+			query += " AND t.allow_receive=1 JOIN accounts owner ON owner.id=t.account_id AND owner.id=? AND owner.enabled=1"
+			args = append(args, limits.customerAccountID)
+		}
+	}
+	// 话机参与计费时未必占用并发，不能仅按 MappedID 判断是否命中了映射。
+	if m := limits.callerMapping; m != nil {
+		query += ` JOIN number_mappings src ON src.id=? AND src.customer_id=t.id AND src.enabled=1
+ JOIN extensions se ON se.id=src.extension_id AND se.id=? AND se.account_id=? AND se.enabled=1`
+		args = append(args, m.MappingID, m.ID, m.AccountID)
+	}
+	if m := limits.calledMapping; m != nil {
+		query += ` JOIN number_mappings dst ON dst.id=? AND dst.account_id=a.id AND dst.enabled=1
+ JOIN extensions de ON de.id=dst.extension_id AND de.id=? AND de.account_id=a.id AND de.enabled=1`
+		args = append(args, m.MappingID, m.ID)
+	}
+	query += " WHERE a.id=? AND a.enabled=1 AND a.closed=0 AND r.enabled=1 AND r.account_id=a.id"
+	var id uint64
+	result := tx.Raw(query+" LOCK IN SHARE MODE", append(args, r.AccountID)...).Scan(&id)
+	if result.Error != nil {
+		return result.Error
+	}
+	if id == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *CallRecord) AfterFind(*gorm.DB) error {

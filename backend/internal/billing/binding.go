@@ -37,6 +37,8 @@ func (b *Binding) Update(db *gorm.DB, id uint64) error {
 	query := db.Table(table).Where("id=?", id)
 	if table == "trunks" {
 		query = query.Where("kind=?", b.Target)
+	} else {
+		query = query.Where("closed=0")
 	}
 	return updated(query.Update("rate_group_id", groupID))
 }
