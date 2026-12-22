@@ -123,7 +123,9 @@ def provision():
     trunk = dict(code="GW1", kind="carrier", sourceIp="127.0.0.3", sourcePort=5070, sourceProto="udp",
                  gatewayIp="127.0.0.4", gatewayPort=5080, gatewayProto="udp", allowSend=True, allowReceive=True)
     api("trunks", dict(trunk, maxCalls=65536), 400)
-    api("trunks", trunk, 201)
+    legacy, = api("access")["trunks"]
+    assert legacy["accessMode"] == "fixed" and all(legacy[k] == v for k, v in trunk.items()), legacy
+    api("trunks", dict(trunk, code="重复静态来源"), 409)
     for code in ("", "上海 电信", "上海/电信", "沪" * 33):
         api("trunks", dict(trunk, code=code, sourcePort=5071), 400)
     backup_code = "备用落地-" + "𠮷" * 27
@@ -510,15 +512,15 @@ def check_inbound_calls(phone, account_id, seq):
         register(phone, seq + 2, 200)
 
 
-def digest_header(header, method, uri, domain, password, algorithm, challenge):
+def digest_header(header, method, uri, domain, password, algorithm, challenge, user="1001"):
     def digest(value):
         return hashlib.new(DIGEST_ALGORITHMS[algorithm], value.encode()).hexdigest()
 
     nonce = re.search(r'nonce="([^"]+)"', challenge)[1]
     cnonce = uuid4().hex
-    ha1 = digest(f"1001:{domain}:{password}")
+    ha1 = digest(f"{user}:{domain}:{password}")
     response = digest(f'{ha1}:{nonce}:00000001:{cnonce}:auth:{digest(method + ":" + uri)}')
-    return (f'{header}: Digest username="1001", realm="{domain}", algorithm={algorithm}, '
+    return (f'{header}: Digest username="{user}", realm="{domain}", algorithm={algorithm}, '
             f'nonce="{nonce}", uri="{uri}", qop=auth, nc=00000001, cnonce="{cnonce}", response="{response}"')
 
 
@@ -1204,10 +1206,10 @@ def check_credit_limit(account_id, rate, invite):
     assert not failed.get("carrierDebit")
 
 
-def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None):
+def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWORD, algorithm=None, user="1001", contact=None):
     uri = "sip:127.0.0.1"
     address, port = sock.getsockname()
-    aor = f"sip:1001@{domain}"
+    aor = f"sip:{user}@{domain}"
     auth = ""
     for step in range(2):
         headers = [
@@ -1217,7 +1219,8 @@ def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWOR
             f"Call-ID: lab-phone-{port}", f"CSeq: {seq + step} REGISTER", "Max-Forwards: 10",
         ]
         if expires is not None:
-            headers.append(f"Contact: <sip:1001@{address}:{port}>;expires={expires}")
+            peer = contact or f"{address}:{port}"
+            headers.append(f"Contact: <sip:{user}@{peer}>;expires={expires}")
         if auth:
             send(sock, headers + [auth])
             reply = receive(sock, "SIP/2.0 " + str(status))
@@ -1230,7 +1233,7 @@ def register(sock, seq, status, expires=180, domain="sip.test", password=PASSWOR
         algorithm = algorithm or next(iter(offered))
         selected = offered[algorithm]
         assert f'realm="{domain}"' in selected
-        auth = digest_header("Authorization", "REGISTER", uri, domain, password, algorithm, selected)
+        auth = digest_header("Authorization", "REGISTER", uri, domain, password, algorithm, selected, user)
 
 
 def reset_admin(password, confirmation, success):
@@ -1357,6 +1360,8 @@ if __name__ == "__main__":
         check_outbound_call(client, account_id, extension_id)
         check_number_transforms(account_id, extension_id)
         check_removal(account_id)
+        from dynamic_trunks import check_dynamic_trunks
+        check_dynamic_trunks(api, account_id, register, digest_header, PASSWORD, NEW_PASSWORD)
         api("system/wecom", dict(enabled=False), 204, "PUT")
         seq += 4
         assert api("access")["extensions"][0]["online"]

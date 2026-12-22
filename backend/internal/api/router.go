@@ -108,6 +108,7 @@ func (s server) router(cfg config.Config) http.Handler {
 		}
 	})
 	trunks.GET("/source/:proto/:ip/:port", s.carrierSource)
+	trunks.GET("/register/:proto/:ip/:port/:domain/:number", s.registerEndpoint)
 	trunks.GET("/probes", s.carrierProbes)
 	trunks.GET("/inbound/:proto/:ip/:port/:did", s.inboundCall)
 	trunks.POST("/inbound/:proto/:ip/:port/:did", s.inboundCall)
@@ -173,8 +174,8 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.PUT("/extensions/:id", s.update(func() updater {
 		return &telephony.ExtensionInput{OpenSIPSDatabase: s.opensipsDatabase}
 	}))
-	g.POST("/trunks", s.create(func() creator { return &telephony.Trunk{} }))
-	g.PUT("/trunks/:id", s.update(func() updater { return &telephony.Trunk{} }))
+	g.POST("/trunks", s.create(func() creator { return &telephony.TrunkInput{OpenSIPSDatabase: s.opensipsDatabase} }))
+	g.PUT("/trunks/:id", s.update(func() updater { return &telephony.TrunkInput{OpenSIPSDatabase: s.opensipsDatabase} }))
 	g.PUT("/trunks/:id/carrier-account", s.update(func() updater { return &telephony.CarrierBinding{} }))
 	g.POST("/carrierAccounts", s.create(func() creator { return &billing.CarrierAccount{} }))
 	g.PUT("/carrierAccounts/:id", s.update(func() updater { return &billing.CarrierUpdate{} }))

@@ -59,9 +59,9 @@ bash install.sh --install
 | `node.cfg` | 监听所有 IPv4 网卡的 UDP 和 TCP 5060，通过 syslog 输出节点日志 |
 | `database.local.cfg` | 本机私有数据库连接参数，由 `database.example.cfg` 创建 |
 | `modules.cfg` | 集中加载模块，设置数据库鉴权和位置表持久化 |
-| `routes/main.cfg` | 分发 REGISTER、运营商 OPTIONS、呼入和分机呼出 |
-| `routes/registration.cfg` | Digest 鉴权、管理端授权、保存或注销注册 |
-| `routes/trunk-options.cfg` | 从管理端读取来源授权和运营商 OPTIONS 探测目标 |
+| `routes/main.cfg` | 分发 REGISTER、OPTIONS、运营商呼入、话机和客户中继呼出 |
+| `routes/registration.cfg` | 话机和动态中继的 Digest 鉴权、管理端授权、保存或注销注册 |
+| `routes/trunk-options.cfg` | 读取固定来源和运营商 OPTIONS 探测目标，对动态中继按实际注册来源逐通鉴权 |
 | `routes/inbound.cfg` | 查询运营商呼入规则，共用呼入呼出的 SIP 转发、媒体和记录处理 |
 | `routes/outbound.cfg` | 对已注册分机的 INVITE 做代理鉴权，按账户选择落地中继 |
 
@@ -83,6 +83,8 @@ opensips -C -f "/etc/opensips/opensips.cfg"
 ```
 
 话机的注册服务器填写 OpenSIPS 可达地址，端口为 5060。SIP 域名和号码使用后台的值，账户及话机都要启用。REGISTER 根据 Digest 和账户状态授权，话机可从任意来源 IP 注册。同一域下每个号码只保留一个 Contact。新客户端成功注册后替换原有 Contact，旧客户端继续自动注册时也可以再次接管。
+
+对端使用动态地址时，按[动态注册中继](./management.md#动态注册中继)配置。网关须主动向本节点注册，初始 INVITE 使用独立的中继账号响应 407。双向联调时核对实际来源 IP、端口、协议和接收权限，检查每 20 秒的 OPTIONS 保活与双向 RTP。
 
 当前路由发出 MD5 挑战。管理端可同时保存 SHA-512-256、SHA-256 和 MD5 摘要，实际可用算法取决于 `www_challenge` 的设置。对于旧版仅保存 SHA-256 的话机，可在路由中启用 SHA-256，或者在后台重新填写注册密码，补齐其他摘要。
 
@@ -106,6 +108,8 @@ curl --max-time 3 -sS -o /dev/null -w 'HTTP %{http_code}\n' http://127.0.0.1:808
 ```
 
 隔离联调的 [回环入口](../opensips/lab/opensips.cfg) 不包含中继探测定时器。新版安装脚本新装时部署业务入口，OpenVOS 管理端启动前可能出现上述连接错误。安装脚本重跑时会保留已有 OpenSIPS 配置。业务节点启用反向代理后，仍需保留 OpenSIPS 能直接访问的本机管理端监听地址。
+
+以下探测步骤适用于固定 IP 运营商。
 
 - 在中继管理中设置运营商的对端地址。来话从另一组 IP、端口或协议发出时，在高级设置中单独指定来话来源。
 - OpenSIPS 按数据包的实际来源 IP、源端口和传输协议匹配开启任一方向的运营商中继。匹配的 OPTIONS 返回 `200 OK`，未知来源的非 REGISTER 请求静默丢弃。已匹配中继的其他未支持方法返回 `405`。

@@ -10,6 +10,8 @@
 
 **日常升级直接启动新版 `openvos`。** 在监听 HTTP 之前，[启动检查](../backend/internal/schema/schema.go)获取 MariaDB 命名锁，使用 GORM 检查业务库。认证表由 `AutoMigrate` 维护，五张初始接入表由 `Migrator` 补齐模型中缺失的列，保留现有 INET6、组合外键和 CHECK 约束。缺少管理员时写入初始密码的加盐哈希。重复启动不会覆盖已有密码。迁移失败会停止启动，MariaDB 已执行的 DDL 可能已生效，升级前请备份。
 
+首次升级[动态注册中继](./management.md#动态注册中继)时，GORM 为 `trunks` 补齐 `access_mode`、`register_user`、`register_domain` 和 `registration_key`，旧中继默认使用 `fixed`。原有来话和送话的六个端点列改为允许 NULL，动态记录不占用固定地址唯一键。管理端只在配置变更时同步原生订户摘要。OpenSIPS 在注册时写入原生 `location` 的 `received` 和 `attr`，管理端只读有效位置，以注册标记排除旧凭据留下的记录。原生表结构不变。
+
 费率组、费率条目和呼叫请求分别保存在 `rate_groups`、`rates`、`call_records`，由 GORM 自动维护。账户与中继新增可空的 `rate_group_id`，旧数据默认不绑定，客户中继未绑定时继承账户设置。不修改 OpenSIPS 原生话单表。
 
 启动时为 `accounts` 补齐 `closed`，已有账户默认未注销。当前和已登记的归档话单表新增可空的运营商中继 ID `carrier_id` 及账户编码和运营商编码索引 `call_account_code`、`call_carrier_code`。旧话单不根据当前中继关系回填。首次升级大表时请预留创建索引的时间和磁盘空间。删除检查在同一可重复读快照中查询当前和归档话单，避免归档搬迁时漏查。

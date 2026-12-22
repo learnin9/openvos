@@ -131,7 +131,7 @@ func (s server) dashboardAlerts(c *gin.Context) {
 			return err
 		}
 		return tx.Select("id", "code", "allow_send", "source_ip", "gateway_ip", "gateway_port", "gateway_proto").
-			Where("kind='carrier' AND allow_send=1").Order("id").Find(&trunks).Error
+			Where("kind='carrier' AND allow_send=1 AND access_mode='fixed'").Order("id").Find(&trunks).Error
 	}, &callReadOnly)
 	if err != nil {
 		s.failure(c, err)

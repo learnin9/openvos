@@ -271,7 +271,7 @@ tbody tr:hover { background: #f6fbfa; }
 .access-list:is(.accounts, .trunks) .directions button { flex: none; white-space: nowrap; }
 .access-list:is(.accounts, .trunks) .directions .toggle { gap: 4px; margin-right: 0; }
 .access-list:is(.accounts, .trunks) .directions .row-edit { padding-inline: 6px; }
-.record-scroll:has(> .accounts) { container-type: inline-size; }
+.record-scroll:has(> :is(.accounts, .trunks)) { container-type: inline-size; }
 .access-list.accounts :is(th, td) { padding-inline: 8px; }
 .access-list.accounts [data-label$="（元）"] { text-align: right; }
 .access-list.accounts [data-label$="数"] { text-align: center; }
@@ -295,15 +295,29 @@ tbody tr:hover { background: #f6fbfa; }
     .access-list.accounts .directions button { min-height: 32px; height: auto; }
   }
 }
-.access-list.trunks { table-layout: fixed; min-width: 70rem; }
+.access-list.trunks { table-layout: fixed; min-width: 65rem; }
 .access-list.trunks :is(th, td) { padding-inline: 6px; }
 .trunks th[data-label="中继编码"] { width: 6.375rem; }
-.trunks th[data-label="角色"] { width: 3.375rem; }
+.trunks th[data-label="角色 / 接入"] { width: 5.25rem; }
 .trunks th[data-label="对端地址"] { width: 16%; }
-.trunks th[data-label="OPTIONS 状态"] { width: 7.25rem; }
+.trunks th[data-label="中继状态"] { width: 7.25rem; }
+.trunks th[data-label="最近注册 / 到期"] { width: 8.5rem; }
+.trunks .trunk-line { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }
+.trunks small.trunk-line { color: var(--muted); font-size: 12px; }
+.trunks td[data-label="最近注册 / 到期"] { font-size: 13px; font-variant-numeric: tabular-nums; }
 .trunks th[data-label="并发上限"] { width: 4.25rem; }
 .trunks th:last-child { width: 25.5rem; }
 .trunks td :is(.online, .offline) { padding-inline: 6px; }
+@container (width < 86rem) {
+  .trunks th:last-child { width: 13.5rem; }
+  .trunks th[data-label="中继编码"] { width: 5.5rem; }
+  .trunks th[data-label="最近注册 / 到期"] { width: 7rem; }
+  .trunks th[data-label="对端地址"] { width: 11.5rem; }
+  .access-list.trunks .directions { flex-wrap: wrap; gap: 0 2px; }
+  .access-list.trunks .directions button { font-size: 13px; min-height: 30px; height: auto; }
+  .access-list.trunks .directions .row-edit { padding-inline: 4px; }
+  .access-list.trunks :is(th, td) { padding-inline: 4px; }
+}
 @media (min-width: 651px) {
   :is(.access-list, .recharge-list, .call-list) :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
   .access-list .directions { gap: 4px; }

@@ -52,6 +52,10 @@ func (s server) failure(c *gin.Context, err error) {
 	if errors.As(err, &sql) {
 		switch sql.Number {
 		case 1062:
+			if strings.HasPrefix(c.FullPath(), "/api/trunks") {
+				c.JSON(409, gin.H{"error": "中继编码、固定来源或 SIP 注册账号与现有记录冲突"})
+				return
+			}
 			if strings.HasPrefix(c.FullPath(), "/api/mappings") {
 				c.JSON(409, gin.H{"error": "该客户中继的呼入主叫或该账户的话机号码已被映射"})
 				return

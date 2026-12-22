@@ -143,7 +143,8 @@ export function SignalConsole({ access, busy, refresh }: { access: Access; busy:
   }, []);
   const options = kind === "extension"
     ? access.extensions.map(e => ({ id: e.id, label: e.username + "@" + e.domain + (e.online ? "" : " · 离线"), disabled: !e.online }))
-    : access.trunks.filter(t => t.kind === kind).map(t => ({ id: t.id, label: t.code + " · " + t.gatewayIp + ":" + t.gatewayPort, disabled: false }));
+    : access.trunks.filter(t => t.kind === kind).map(t => ({ id: t.id, disabled: false,
+      label: t.code + " · " + (t.accessMode === "dynamic" ? t.registerUser + "@" + t.registerDomain : t.gatewayIp + ":" + t.gatewayPort) }));
   const selected = options.find(option => option.id === id && !option.disabled);
   return <section className="signal-console">
     {!active && <div className="records signal-controls">

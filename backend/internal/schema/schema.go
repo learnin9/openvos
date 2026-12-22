@@ -36,6 +36,9 @@ func Ensure(db *gorm.DB) error {
 				return err
 			}
 		}
+		if err := allowDynamicTrunks(conn); err != nil {
+			return fmt.Errorf("中继动态注册字段迁移失败，%w", err)
+		}
 		if err := conn.AutoMigrate(&telephony.NumberMapping{}); err != nil {
 			return fmt.Errorf("号码变换表迁移失败，%w", err)
 		}
@@ -84,6 +87,27 @@ func Ensure(db *gorm.DB) error {
 		}
 		return auth.Initialize(conn)
 	})
+}
+
+// 动态中继没有静态端点。NULL 保留原有固定来源唯一约束，避免构造虚假 IP。
+func allowDynamicTrunks(db *gorm.DB) error {
+	m := db.Migrator()
+	model := &telephony.Trunk{}
+	columns, err := m.ColumnTypes(model)
+	if err != nil {
+		return err
+	}
+	for _, col := range columns {
+		switch col.Name() {
+		case "source_ip", "source_port", "source_proto", "gateway_ip", "gateway_port", "gateway_proto":
+			if nullable, ok := col.Nullable(); ok && !nullable {
+				if err := m.AlterColumn(model, col.Name()); err != nil {
+					return fmt.Errorf("%s: %w", col.Name(), err)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func addColumns(db *gorm.DB, model any) error {

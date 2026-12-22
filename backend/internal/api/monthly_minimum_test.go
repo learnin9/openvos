@@ -57,6 +57,7 @@ func TestMonthlyMinimum(t *testing.T) {
 	steps := func(register, inbound, outbound int) {
 		t.Helper()
 		assertStatus("GET", "/internal/register/new.sip.test/1001", "", register)
+		assertStatus("GET", "/internal/trunks/register/udp/127.0.0.1/5998/sip.test/6001", "", register)
 		assertStatus("GET", "/internal/trunks/inbound/udp/127.0.0.3/5075/8010124", "", inbound)
 		assertStatus("POST", "/internal/trunks/outbound/phone/new.sip.test/1001/010123?limits=1&rewrite=1", "monthly-minimum-phone", outbound)
 		assertStatus("POST", "/internal/trunks/outbound/customer/udp/127.0.0.7/5070/991001?limits=1&rewrite=1", "monthly-minimum-trunk\n88001", outbound)

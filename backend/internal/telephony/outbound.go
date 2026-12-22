@@ -79,10 +79,14 @@ func PhoneOutbound(db *gorm.DB, domain string, n Numbers) (OutboundTarget, error
 }
 
 func CustomerOutbound(db *gorm.DB, peer netip.AddrPort, proto string, n Numbers) (OutboundTarget, error) {
+	return (TrunkAuth{}).CustomerOutbound(db, peer, proto, n)
+}
+
+func (a TrunkAuth) CustomerOutbound(db *gorm.DB, peer netip.AddrPort, proto string, n Numbers) (OutboundTarget, error) {
 	if !digits.MatchString(n.Caller) || !digits.MatchString(n.Called) {
 		return OutboundTarget{}, validation.Error("客户中继的主被叫必须是 1 至 64 位数字")
 	}
-	t, err := SourceTrunk(db, peer, proto)
+	t, err := a.source(db, peer, proto)
 	if err != nil {
 		return OutboundTarget{}, err
 	}
@@ -128,6 +132,7 @@ func fromCustomer(db *gorm.DB, c Trunk, n Numbers, carrierID uint64) (OutboundTa
 
 // 话机计费只能由管理员显式建立的映射触发，不能按客户提供的主叫直接切换账户。
 func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
+	t.CustomerKey = c.RegistrationKey
 	t.CustomerID, t.EndpointLimit = c.ID, c.MaxCalls
 	t.customerAccountID = *c.AccountID
 	t.SaleGroupID = c.RateGroupID
@@ -212,7 +217,7 @@ func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTa
 	}
 	sale := t.SaleGroupID
 	err := query.Select(routeColumns + `a.code AS account,a.balance,a.credit_limit,t.code,t.plan,
- t.id AS carrier_id,t.max_calls AS carrier_limit,
+ t.id AS carrier_id,t.max_calls AS carrier_limit,t.registration_key AS carrier_key,
  ca.id AS carrier_account_id,ca.name AS carrier_account_name,ca.number AS carrier_account_number,
  ca.balance AS carrier_balance,ca.credit_limit AS carrier_credit_limit,ca.check_balance AS carrier_check_balance,
  t.gateway_ip,t.gateway_port,t.gateway_proto,a.rate_group_id AS sale_group_id,

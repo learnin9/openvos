@@ -34,6 +34,7 @@ func (s server) outboundCall(c *gin.Context) {
 	}
 	original := telephony.Numbers{Caller: caller, Called: c.Param("called")}
 	var uri string
+	kind := "trunk"
 	var limits telephony.CallLimits
 	var record telephony.CallRecord
 	db := s.db.WithContext(c.Request.Context())
@@ -41,12 +42,21 @@ func (s server) outboundCall(c *gin.Context) {
 		var target telephony.OutboundTarget
 		var err error
 		if customer {
-			target, err = telephony.CustomerOutbound(tx, peer, proto, original)
+			auth := telephony.TrunkAuth{Native: s.opensipsDatabase, Key: c.Query("registration")}
+			target, err = auth.CustomerOutbound(tx, peer, proto, original)
 		} else {
 			target, err = telephony.PhoneOutbound(tx, c.Param("domain"), original)
 		}
 		if err != nil {
 			return err
+		}
+		if target.CarrierKey != "" {
+			reg, err := telephony.RegisteredTarget(tx, s.opensipsDatabase, target.CarrierID, target.CarrierKey)
+			if err != nil {
+				return err
+			}
+			target.GatewayIP, target.GatewayPort, target.GatewayProto = reg.IP, reg.Port, reg.Proto
+			kind = "dynamic"
 		}
 		uri = target.URI()
 		limits = target.CallLimits
@@ -60,7 +70,7 @@ func (s server) outboundCall(c *gin.Context) {
 			SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called,
 			CarrierAccountID: target.CarrierAccountID, CarrierAccountName: target.CarrierAccountName,
 			CarrierAccountNumber: target.CarrierAccountNumber}
-		if !supportsRoute(c, "trunk", limits, record) {
+		if !supportsRoute(c, kind, limits, record) {
 			return errors.New("当前信令节点未启用号码变换协议")
 		}
 		rates, err := target.Rates(tx)
@@ -96,8 +106,8 @@ func (s server) outboundCall(c *gin.Context) {
 		s.log.Warn("呼出路由或话单写入失败")
 		c.Status(http.StatusServiceUnavailable)
 	case c.Query("limits") == "1":
-		writeNumberRoute(c, "trunk", uri, record.ID, limits, record)
+		writeNumberRoute(c, kind, uri, record.ID, limits, record)
 	default:
-		c.String(http.StatusOK, "trunk|%s|%d", uri, record.ID)
+		c.String(http.StatusOK, "%s|%s|%d", kind, uri, record.ID)
 	}
 }

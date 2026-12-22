@@ -24,7 +24,7 @@ const headings = {
   mappings: ["客户中继", "呼入主叫", "平台话机", "所属账户", "呼出被叫", "备注"],
   accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息", "本期月最低消费（元）"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
-  trunks: ["中继编码", "角色", "所属账户", "对端地址", "OPTIONS 状态", "并发上限", "费率组", "结算账户"],
+  trunks: ["中继编码", "角色 / 接入", "所属账户", "对端地址", "中继状态", "最近注册 / 到期", "并发上限", "费率组", "结算账户"],
   carrierAccounts: ["运营商名称", "结算账号", "余额（元）", "欠费额度（元）", "付费模式", "余额校验", "告警阈值（元）", "默认成本费率组", "落地中继数"],
   inbound: ["完整 DID", "来源运营商", "所属账户", "呼入目标"],
   outbound: ["号码前缀", "优先级", "所属账户", "出口运营商"],
@@ -34,7 +34,16 @@ const callLimit = (maxCalls: number) => maxCalls ? `${maxCalls} 路` : "不限";
 const address = (ip: string, port: number, proto: string) =>
   (ip.includes(":") ? "[" + ip + "]" : ip) + ":" + port + " / " + proto.toUpperCase();
 
+const registrationTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
 function optionsLabel(trunk: Trunk, statuses: Props["trunkOptions"]) {
+  if (trunk.accessMode === "dynamic") {
+    if (!trunk.allowReceive && !trunk.allowSend) return "已停用";
+    if (!statuses) return statuses === null ? "状态不可用" : "读取中";
+    return statuses[trunk.id]?.registration ? "已注册" : "离线";
+  }
   if (trunk.kind !== "carrier") return "—";
   if (!trunk.allowReceive && !trunk.allowSend) return "已停用";
   if (statuses === null) return "状态不可用";
@@ -124,14 +133,20 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
       });
     case "trunks":
       return data.trunks.map(t => {
-        const source = address(t.sourceIp, t.sourcePort, t.sourceProto);
-        const gateway = address(t.gatewayIp, t.gatewayPort, t.gatewayProto);
+        const dynamic = t.accessMode === "dynamic";
+        const reg = dynamic ? trunkOptions?.[t.id]?.registration : undefined;
+        const current = reg ? address(reg.ip, reg.port, reg.proto) : "—";
+        const source = dynamic ? current : address(t.sourceIp, t.sourcePort, t.sourceProto);
+        const gateway = dynamic ? current : address(t.gatewayIp, t.gatewayPort, t.gatewayProto);
+        const endpoint = dynamic ? current + "\n" + t.registerUser + "@" + t.registerDomain
+          : source === gateway ? gateway : "来话 " + source + "\n出话 " + gateway;
+        const times = reg ? registrationTime.format(reg.registeredAt * 1000) + "\n" + registrationTime.format(reg.expiresAt * 1000) : "—";
         const carrierAccount = carrierAccounts.get(t.carrierAccountId ?? "");
         const inherited = t.kind === "carrier" ? groups.get(carrierAccount?.rateGroupId ?? "") : defaults.get(t.accountId ?? "");
         return {
           id: t.id, enabled: t.allowReceive || t.allowSend,
-          values: [t.code, t.kind === "customer" ? "客户" : "运营商", accounts.get(t.accountId || "") || "—",
-            source === gateway ? gateway : `来话 ${source} · 出话 ${gateway}`, optionsLabel(t, trunkOptions), callLimit(t.maxCalls),
+          values: [t.code, (t.kind === "customer" ? "客户" : "运营商") + (dynamic ? "\n动态注册" : "\n固定 IP"),
+            accounts.get(t.accountId || "") || "—", endpoint, optionsLabel(t, trunkOptions), times, callLimit(t.maxCalls),
             groups.get(t.rateGroupId ?? "") ?? (inherited ? "继承 · " + inherited : "未绑定"),
             carrierAccount ? carrierAccount.name + " · " + carrierAccount.number : t.kind === "carrier" ? "未绑定" : "—"],
           controls: <div className="directions">
@@ -189,8 +204,12 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
 function cell(title: string, text: string) {
   if (title === "注册状态") return <span className={text === "在线" ? "online" : "offline"}>{text}</span>;
   if (title === "余额（元）" && text.startsWith("-")) return <span className="debt">{text}</span>;
-  if (title === "OPTIONS 状态" && text !== "—") {
-    return <span className={text === "双向正常" ? "online" : text === "主动探测失败" ? "offline probe-failed" : "offline"}>{text}</span>;
+  if (title === "中继状态" && text !== "—") {
+    return <span className={text === "双向正常" || text === "已注册" ? "online" : text === "主动探测失败" ? "offline probe-failed" : "offline"}>{text}</span>;
+  }
+  if (["对端地址", "角色 / 接入", "最近注册 / 到期"].includes(title) && text.includes("\n")) {
+    const [primary, secondary] = text.split("\n");
+    return <><span className="trunk-line">{primary}</span><small className="trunk-line">{secondary}</small></>;
   }
   return text;
 }
@@ -283,7 +302,8 @@ export function Records(props: Props) {
       matchesAmount(account.creditLimit, creditFilter.comparison, credit)) };
   }
   if (section === "trunks" && ip !== null) {
-    data = { ...data, trunks: data.trunks.filter(trunk => trunk.sourceIp === ip || trunk.gatewayIp === ip) };
+    data = { ...data, trunks: data.trunks.filter(trunk => trunk.accessMode === "dynamic"
+      ? props.trunkOptions?.[trunk.id]?.registration?.ip === ip : trunk.sourceIp === ip || trunk.gatewayIp === ip) };
   }
   const rows = rowsFor({ ...props, data }).filter(row =>
     (!filter || filter === "closed" || String(row.enabled) === filter) &&

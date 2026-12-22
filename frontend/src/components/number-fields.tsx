@@ -45,7 +45,7 @@ export function DialFields({ kind, plan }: { kind: "phone" | "carrier" | "custom
     {kind !== "phone" && <>{rules("outCaller", "送出的主叫")}{rules("outCalled", "送出的被叫")}</>}
     {kind === "customer" && <>
       {check("customerOutbound", "允许客户中继发起呼出")}
-      <p>同时需开启接收。仅对可信对端启用，按来源 IP、端口和协议识别，可产生话费。</p>
+      <p>同时需开启接收。呼出会产生话费，固定 IP 须核对来源，动态注册须通过逐通鉴权。</p>
       <label className="check"><input type="checkbox" name="plan.mapCaller" checked={map}
         onChange={e => setMap(e.target.checked)} />主叫号码变换</label>
       {map && <>{check("billExtension", "按映射话机所属账户选路和计费")}

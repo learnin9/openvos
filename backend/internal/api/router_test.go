@@ -226,6 +226,7 @@ func TestInternalSIPRejectsNonlocalRequests(t *testing.T) {
 	} {
 		for _, endpoint := range []struct{ method, path string }{
 			{"GET", "/internal/register/sip.test/1001"},
+			{"GET", "/internal/trunks/register/udp/192.0.2.1/5060/sip.test/gw01"},
 			{"GET", "/internal/trunks/source/udp/192.0.2.1/5060"},
 			{"GET", "/internal/trunks/probes"},
 			{"GET", "/internal/trunks/inbound/udp/192.0.2.1/5060/12345"},

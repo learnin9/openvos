@@ -9,6 +9,7 @@ import (
 )
 
 type InboundCall struct {
+	Auth   TrunkAuth
 	Source netip.AddrPort
 	Proto  string
 	DID    string
@@ -23,6 +24,8 @@ type CallLimits struct {
 	ExtensionID   uint64
 	CustomerID    uint64
 	EndpointLimit uint16
+	CarrierKey    string
+	CustomerKey   string
 	// 选路时记录的关联只用于写话单前复核，不发给信令节点。
 	RouteID           uint64
 	customerAccountID uint64
@@ -51,7 +54,7 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 	if !digits.MatchString(c.DID) {
 		return target, gorm.ErrRecordNotFound
 	}
-	src, err := SourceTrunk(db, c.Source, c.Proto)
+	src, err := c.Auth.source(db, c.Source, c.Proto)
 	if err == nil && (src.Kind != "carrier" || !src.AllowReceive) {
 		return target, gorm.ErrRecordNotFound
 	}
@@ -64,7 +67,7 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 	}
 	err = db.Table("inbound_routes AS r").
 		Select(`r.id AS route_id, a.id AS account_id, a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
-			t.gateway_ip, t.gateway_port, t.gateway_proto,
+			t.gateway_ip, t.gateway_port, t.gateway_proto, t.registration_key AS customer_key,
 			e.id AS extension_id, t.id AS customer_id, COALESCE(e.max_calls, t.max_calls) AS endpoint_limit`).
 		Joins("JOIN accounts AS a ON a.id=r.account_id AND a.enabled=1 AND a.closed=0").
 		Joins("LEFT JOIN extensions AS e ON e.id=r.extension_id AND e.account_id=r.account_id AND e.enabled=1").
@@ -75,6 +78,14 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 		Take(&target).Error
 	if err == nil {
 		target.Carrier, target.CarrierID, target.CarrierLimit = src.Code, src.ID, src.MaxCalls
+		target.CarrierKey = src.RegistrationKey
+		if target.CustomerKey != "" {
+			reg, err := RegisteredTarget(db, c.Auth.Native, target.CustomerID, target.CustomerKey)
+			if err != nil {
+				return target, err
+			}
+			target.GatewayIP, target.GatewayPort, target.GatewayProto = reg.IP, reg.Port, reg.Proto
+		}
 		target.Route = n
 		target.Sent, err = n.send(target.Plan)
 		if target.Username != "" {
@@ -89,6 +100,9 @@ func (t InboundTarget) URI(did string) (string, string) {
 		return "phone", "sip:" + t.Username + "@" + t.Domain
 	}
 	if t.Username == "" {
+		if t.CustomerKey != "" {
+			return "dynamic", trunkURI(did, t.GatewayIP, t.GatewayPort, t.GatewayProto)
+		}
 		return "trunk", trunkURI(did, t.GatewayIP, t.GatewayPort, t.GatewayProto)
 	}
 	return "", ""

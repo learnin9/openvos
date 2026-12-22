@@ -72,9 +72,9 @@ func (r *CallRecord) CreateAuthorized(db *gorm.DB, limits CallLimits) error {
 
 func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
 	query := ` FROM accounts a
- JOIN trunks c ON c.id=? AND c.code=? AND c.kind='carrier'`
+ JOIN trunks c ON c.id=? AND c.code=? AND c.kind='carrier' AND COALESCE(c.registration_key,'')=?`
 	allowsService := billing.MonthlyMinimumAllowsService("a")
-	args := []any{r.CarrierID, r.Carrier, limits.RouteID}
+	args := []any{r.CarrierID, r.Carrier, limits.CarrierKey, limits.RouteID}
 	inbound := r.Direction == "inbound"
 	if inbound {
 		query += " JOIN inbound_routes r ON r.id=? AND r.source_trunk_id=c.id AND c.allow_receive=1"
@@ -89,8 +89,8 @@ func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
 		}
 	}
 	if limits.CustomerID != 0 {
-		query += " JOIN trunks t ON t.id=? AND t.kind='customer'"
-		args = append(args, limits.CustomerID)
+		query += " JOIN trunks t ON t.id=? AND t.kind='customer' AND COALESCE(t.registration_key,'')=?"
+		args = append(args, limits.CustomerID, limits.CustomerKey)
 		if inbound {
 			query += " AND r.target_trunk_id=t.id AND t.allow_send=1 AND t.account_id=a.id"
 		} else {

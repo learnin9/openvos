@@ -1,6 +1,6 @@
 # OpenVOS 系统
 
-SIP 话务批发系统，支持固定 IP 双向中继、话机注册、呼入呼出路由、预付费和后付费是首版目标。
+SIP 话务批发系统，支持固定 IP 与[动态注册中继](./docs/management.md#动态注册中继)、话机注册、呼入呼出路由、预付费和后付费。[中继开发待办](./docs/management.md#中继开发-todo)
 
 **[Debian 13 安装与配置](./docs/debian13.md)** · [排查 RTPengine 内核转发](./docs/debian13.md#4-排查内核转发) · [隔离回环测试](./docs/debian13.md#5-隔离回环测试)
 

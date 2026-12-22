@@ -25,7 +25,7 @@ type OpenEditor = Exclude<AccessSection, "rates"> | "preview" | EditItem;
 const descriptions = {
   accounts: "管理账户余额、欠费额度、付费模式和接入权限。",
   extensions: "注册状态来自 OpenSIPS 位置表，停用后已有注册可能保留至过期",
-  trunks: "配置对端地址与方向权限，运营商中继支持 SIP OPTIONS 探测",
+  trunks: "固定 IP 运营商显示 OPTIONS 探测结果，动态中继显示注册地址和有效期（北京时间）",
   inbound: "按来源运营商和完整 DID 将来话送到话机或客户中继",
   outbound: "按账户、最长被叫前缀与优先级选择出口",
   mappings: "将客户中继的主叫关联到平台话机，并配置运营商中继送出的被叫。请在中继编辑页开启对应变换。",

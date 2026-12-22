@@ -33,6 +33,7 @@ export type Trunk = {
   rateGroupId: string | null;
   carrierAccountId: string | null;
   id: string; code: string; accountId: string | null; kind: "carrier" | "customer";
+  accessMode: "fixed" | "dynamic"; registerUser?: string; registerDomain?: string;
   sourceIp: string; sourcePort: number; sourceProto: string;
   gatewayIp: string; gatewayPort: number; gatewayProto: string;
   allowReceive: boolean; allowSend: boolean; maxCalls: number;
@@ -40,7 +41,10 @@ export type Trunk = {
 export type CarrierAccount = Pick<Account, "id" | "name" | "rateGroupId" | "balance" | "creditLimit" | "billingMode" | "enabled"> & {
   number: string; checkBalance: boolean; alertThreshold: string | null;
 };
-export type TrunkOptionsStatus = Record<string, { inbound?: "ok"; outbound?: "ok" | "failed" }>;
+export type TrunkOptionsStatus = Record<string, {
+  inbound?: "ok"; outbound?: "ok" | "failed";
+  registration?: { ip: string; port: number; proto: string; registeredAt: number; expiresAt: number };
+}>;
 type Rule = { id: string; accountId: string; enabled: boolean };
 export type Inbound = Rule & {
   sourceTrunkId: string; did: string; extensionId: string | null; targetTrunkId: string | null;

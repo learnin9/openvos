@@ -156,6 +156,14 @@ func (p *RemovalCheck) inspect(tx *gorm.DB, row any, database string, m Monitor)
 		if item.AllowReceive || item.AllowSend {
 			p.block("请先关闭中继接收和送话")
 		}
+		if item.AccessMode == "dynamic" {
+			err := opensips.CheckUnregistered(tx, database, item.RegisterUser, item.RegisterDomain)
+			if errors.Is(err, opensips.ErrRegistered) {
+				p.block("动态中继仍有有效注册，请等待过期后重试")
+			} else if err != nil {
+				return err
+			}
+		}
 		p.inspectDevice(tx, m, fmt.Sprintf("t%d", item.ID))
 		return p.references(tx,
 			reference{"inbound", "呼入路由", "inbound_routes", "source_trunk_id=? OR target_trunk_id=?", []any{item.ID, item.ID}},
@@ -256,6 +264,11 @@ func CheckRemoval(db *gorm.DB, resource string, id uint64, database string, moni
 			}
 			if e, ok := row.(*Extension); ok {
 				if err := opensips.RemoveSubscriber(tx, database, e.Username, e.Domain); err != nil {
+					return err
+				}
+			}
+			if t, ok := row.(*Trunk); ok && t.AccessMode == "dynamic" {
+				if err := opensips.RemoveSubscriber(tx, database, t.RegisterUser, t.RegisterDomain); err != nil {
 					return err
 				}
 			}

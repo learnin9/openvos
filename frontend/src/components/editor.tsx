@@ -30,7 +30,7 @@ function randomSIPPassword() {
   return password;
 }
 
-function ExtensionPassword({ editing }: { editing: boolean }) {
+function SIPPassword({ editing }: { editing: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -97,14 +97,35 @@ function Endpoint({ name, label, trunk, hidden = false }: {
   </fieldset>;
 }
 
-function TrunkEndpoints({ trunk }: { trunk?: Trunk }) {
-  const [separateSource, setSeparateSource] = useState(Boolean(trunk &&
+function TrunkEndpoints({ trunk, changed }: { trunk?: Trunk; changed: boolean }) {
+  const dynamic = trunk?.accessMode === "dynamic";
+  const [mode, setMode] = useState(trunk?.accessMode ?? "fixed");
+  const fixed = dynamic ? undefined : trunk;
+  const [separateSource, setSeparateSource] = useState(Boolean(trunk && !dynamic &&
     (trunk.sourceIp !== trunk.gatewayIp || trunk.sourcePort !== trunk.gatewayPort || trunk.sourceProto !== trunk.gatewayProto)));
   return <>
-    <Endpoint name="gateway" label="对端地址" trunk={trunk} />
-    <label className="check"><input type="checkbox" checked={separateSource}
-      onChange={e => setSeparateSource(e.target.checked)} />高级设置：单独指定来话来源</label>
-    <Endpoint name="source" label="来话来源" trunk={trunk} hidden={!separateSource} />
+    <label>接入方式<select name="accessMode" value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+      <option value="fixed">固定 IP</option>
+      <option value="dynamic">动态注册</option>
+    </select></label>
+    {mode === "dynamic" ? <>
+      <div className="field-pair">
+        <label>注册账号<input name="registerUser" defaultValue={trunk?.registerUser} placeholder="例如 gw10001"
+          required autoComplete="off" maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}"
+          title="字母或数字开头，可含点、横线和下划线" /></label>
+        <label>SIP 域名<input name="registerDomain" required defaultValue={trunk?.registerDomain}
+          placeholder="sip.example.com" autoCapitalize="none" maxLength={64} /></label>
+      </div>
+      <SIPPassword editing={dynamic && !changed} />
+      {dynamic && !changed && <p>保留原密码可留空。修改账号或域名须填写新密码，改密后网关须重新注册。</p>}
+      <p>网关向本平台注册，每次发起呼叫都需支持密码鉴权。建议每 120 秒注册一次，至少开启一个方向。</p>
+    </> : <>
+      {dynamic && <p role="alert">切换至固定 IP 将移除中继注册账号，保存后按固定来源识别。</p>}
+      <Endpoint name="gateway" label="对端地址" trunk={fixed} />
+      <label className="check"><input type="checkbox" checked={separateSource}
+        onChange={e => setSeparateSource(e.target.checked)} />高级设置：单独指定来话来源</label>
+      <Endpoint name="source" label="来话来源" trunk={fixed} hidden={!separateSource} />
+    </>}
   </>;
 }
 
@@ -232,13 +253,13 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       </div>
       {callLimitHelp}
       <label>SIP 域名<input name="domain" defaultValue={extension?.domain} required placeholder="sip.example.com" maxLength={64} /></label>
-      <ExtensionPassword editing={Boolean(extension)} />
+      <SIPPassword editing={Boolean(extension)} />
       {extension ? <p>仅修改号码或域名时需要填写注册密码，其他修改可留空。</p> :
         <p>保存后无法查看密码原文，注册需要账户和话机均已启用。</p>}
       <DialFields kind="phone" plan={extension?.plan} />
     </>}
     {mode === "trunks" && <>
-      <TrunkEndpoints trunk={trunk} />
+      <TrunkEndpoints trunk={trunk} changed={!!trunkChanged} />
       {trunkChanged && <p role="alert">更换角色或所属账户后，请重新配置拨号规则和号码变换。
         {(trunk.rateGroupId || trunk.carrierAccountId) && "原有直接费率和结算账户绑定将解除。"}</p>}
       <div className="checks"><label><input type="checkbox" name="allowReceive" defaultChecked={trunk?.allowReceive} />允许接收</label>
@@ -305,7 +326,7 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
       }
       body.plan = plan;
     }
-    if (mode === "trunks" && !Object.hasOwn(body, "sourceIp")) {
+    if (mode === "trunks" && body.accessMode === "fixed" && !Object.hasOwn(body, "sourceIp")) {
       body.sourceIp = body.gatewayIp;
       body.sourcePort = body.gatewayPort;
       body.sourceProto = body.gatewayProto;

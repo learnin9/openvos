@@ -50,8 +50,9 @@ func (r *trunkOptionResults) record(key trunkOptionKey, sample trunkOptionSample
 }
 
 type trunkOptionStatus struct {
-	Inbound  string `json:"inbound,omitempty"`
-	Outbound string `json:"outbound,omitempty"`
+	Registration *telephony.TrunkRegistration `json:"registration,omitempty"`
+	Inbound      string                       `json:"inbound,omitempty"`
+	Outbound     string                       `json:"outbound,omitempty"`
 }
 
 func (r *trunkOptionResults) status(trunks []telephony.Trunk, now time.Time) map[string]trunkOptionStatus {
@@ -116,10 +117,20 @@ func (s server) outboundTrunkOption(c *gin.Context) {
 
 func (s server) trunkOptionStatus(c *gin.Context) {
 	var trunks []telephony.Trunk
-	err := s.db.WithContext(c.Request.Context()).Where("kind='carrier'").Find(&trunks).Error
+	db := s.db.WithContext(c.Request.Context())
+	err := db.Where("kind='carrier' AND access_mode='fixed'").Find(&trunks).Error
 	if err != nil {
 		s.failure(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, s.trunkOptions.status(trunks, time.Now()))
+	status := s.trunkOptions.status(trunks, time.Now())
+	locations, err := telephony.TrunkRegistrations(db, s.opensipsDatabase)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	for id, location := range locations {
+		status[strconv.FormatUint(id, 10)] = trunkOptionStatus{Registration: &location}
+	}
+	c.JSON(http.StatusOK, status)
 }

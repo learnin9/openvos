@@ -64,6 +64,17 @@ func Resolve(db *gorm.DB, native, kind string, id uint64) (Target, error) {
 		if err := db.Where("kind = ?", kind).Take(&t, id).Error; err != nil {
 			return Target{}, err
 		}
+		if t.AccessMode == "dynamic" {
+			reg, err := telephony.RegisteredTarget(db, native, t.ID, t.RegistrationKey)
+			if err != nil {
+				if err == gorm.ErrRecordNotFound {
+					return Target{}, validation.Error("中继未注册或已离线，请刷新后重试")
+				}
+				return Target{}, err
+			}
+			filter, err := endpoint(reg.IP, reg.Port, reg.Proto)
+			return Target{Label: t.Code, filter: filter}, err
+		}
 		src, err := endpoint(t.SourceIP, t.SourcePort, t.SourceProto)
 		if err != nil {
 			return Target{}, err

@@ -25,6 +25,7 @@ func (s server) inboundCall(c *gin.Context) {
 		return
 	}
 	call := telephony.InboundCall{Source: source, Proto: proto, DID: c.Param("did")}
+	call.Auth = telephony.TrunkAuth{Native: s.opensipsDatabase, Key: c.Query("registration")}
 	var callID, caller string
 	validBody := false
 	if c.Request.Method == http.MethodPost {
@@ -107,6 +108,9 @@ func (s server) inboundCall(c *gin.Context) {
 
 // 在写入话单前拒绝旧节点无法执行的改写，避免留下没有结束事件的记录。
 func supportsRoute(c *gin.Context, kind string, limits telephony.CallLimits, r telephony.CallRecord) bool {
+	if kind == "dynamic" && c.Query("dynamic") != "1" {
+		return false
+	}
 	if c.Request.Method == http.MethodGet || c.Query("limits") == "1" && c.Query("rewrite") == "1" {
 		return true
 	}
@@ -123,7 +127,7 @@ func writeNumberRoute(c *gin.Context, kind, uri string, id uint64, limits teleph
 	if r.SentCaller != r.Caller {
 		caller = r.SentCaller
 	}
-	if kind == "trunk" && r.SentCalled != r.Called {
+	if kind != "phone" && r.SentCalled != r.Called {
 		called = r.SentCalled
 	}
 	fmt.Fprintf(c.Writer, "|%s|%s|e%d|%d", caller, called, limits.MappedID, limits.MappedLimit)

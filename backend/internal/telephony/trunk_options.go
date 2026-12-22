@@ -9,7 +9,7 @@ import (
 // SourceTrunk 与数据库唯一键一致，禁止仅凭主叫号码识别中继。
 func SourceTrunk(db *gorm.DB, peer netip.AddrPort, proto string) (Trunk, error) {
 	var t Trunk
-	err := db.Where("source_ip=? AND source_port=? AND source_proto=?", peer.Addr().Unmap().String(), peer.Port(), proto).Take(&t).Error
+	err := db.Where("access_mode='fixed' AND source_ip=? AND source_port=? AND source_proto=?", peer.Addr().Unmap().String(), peer.Port(), proto).Take(&t).Error
 	return t, err
 }
 
@@ -24,7 +24,7 @@ func CarrierProbeTargets(db *gorm.DB) ([]string, error) {
 		Proto string
 	}
 	err := db.Table("trunks").Distinct("gateway_ip AS ip, gateway_port AS port, gateway_proto AS proto").
-		Where("kind='carrier' AND allow_send=1").Scan(&rows).Error
+		Where("kind='carrier' AND allow_send=1 AND access_mode='fixed'").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
