@@ -2,7 +2,7 @@ import { Cable, ChevronRight, CircleCheckBig, Clock3, ListChecks, LogOut, Maximi
   Minimize, Network, Phone, RadioTower, RefreshCw, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DashboardData } from "../lib/dashboard";
-import { failureName, micros, type ReportRow } from "../lib/reports";
+import { failureLabel, micros, type ReportRow } from "../lib/reports";
 import { ReportRecords } from "./call-reports";
 import { reportWarning } from "./report-management";
 import { count, readAccess, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
@@ -58,6 +58,7 @@ function Metrics({ totals }: { totals?: OverviewTotals }) {
       <span className="label">今日呼叫量<ChevronRight size={15}/></span>
       <b className="num">{totals ? count(totals.traffic.calls) : "—"}</b>
       <span className="meta"><span>应答 {totals ? count(totals.traffic.answered) : "—"} 通</span>
+        <span>失败及取消 {totals ? count(totals.traffic.failed) : "—"} 通</span>
         <Change until={totals?.until} change={totals?.callsChange}/></span>
     </a>
     <a className="metric" href="#traffic">
@@ -190,7 +191,7 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
     const params = new URLSearchParams({ startDate:data.day, endDate:data.day, group:row ? "failure" : "day" });
     if (row) { params.set("key",row.key); params.set("subKey",row.subKey); }
     else params.set("status","review");
-    setDrill({ title:row ? row.key+" · "+failureName(row) : "待核对", query:params.toString() });
+    setDrill({ title:row ? failureLabel(row) : "待核对", query:params.toString() });
   }
   return <div className="overview">
     <div className="ov-page">

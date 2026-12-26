@@ -2,9 +2,11 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Download, Inbox, Info, X } from "lucid
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Access, type CallRecord, type HistoryPage, type ReportSection, type ReportStatus, reportTitles, request } from "../lib/access";
 import { withThousands } from "../lib/dashboard";
-import { failureName, labels, metrics, micros, presets, reportCSV, reportDates, totalRows,
+import { outcome } from "../lib/call-analysis";
+import { failureLabel, labels, metrics, micros, presets, reportCSV, reportDates, totalRows,
   type Metric, type ReportGroup, type ReportRow } from "../lib/reports";
 import { CallDetails } from "./calls";
+import { CallAnalysisDialog } from "./call-analysis";
 import { defaultPageSize, PageControls, PageSizeSelect } from "./pagination";
 import { ReportTrend } from "./report-trend";
 import { ReportError, ReportFreshness, ReportManagement, reportTime, reportWarning } from "./report-management";
@@ -133,7 +135,8 @@ function ReportPanel({ section, access, filters, apply, losses }: Props & { filt
       {groups[section].length > 1 && <div role="group" aria-label="统计维度">{groups[section].map(key =>
         <button key={key} disabled={dirty} aria-pressed={key === group} onClick={() => setGroup(key)}>按{names[key]}</button>)}</div>}
       <details><summary><Info size={15} />统计口径</summary>
-        <p>按北京时间发起日期统计已生成的话单。选路前拒绝、欠费及费率校验失败未生成话单。中继按话单中的编码统计，运营商结算账户按发起时绑定的 ID 归属。</p>
+        <p>按北京时间发起日期统计。接入或选路被拒、额度不足、费率校验失败等已记录的呼叫均计入呼叫量、失败数和应答率分母，不计费、不参与对账。</p>
+        <p>中继按话单中的编码统计，运营商结算账户按发起时绑定的 ID 归属。</p>
         <p>应答率 = 已应答数 ÷ 呼叫量，含未结束话单。ACD = 有效通话总时长 ÷ 已结束且时间有效的应答数。失败分析只统计明确失败和取消的呼叫。</p>
         <p>收支及运营商报表仅含呼出。应收、核算成本和毛利取自已核算话单，实际扣款取自同一批话单的流水，均不含充值。未绑定上家仍可能有成本。毛利率 = 毛利 ÷ 应收，分母为零显示横线。</p>
         <p>每分钟更新汇总，点击查询可读取最新结果。联查话单展示当前明细，可能与本次汇总有时间差。待核对包括已结束但应答事件缺失、时间异常或呼出核算不完整的记录。报表和 CSV 仅供管理端内部使用。</p>
@@ -174,7 +177,7 @@ function ReportResults({ rows, status, section, group, access, query, scope, fil
         case "customer": return customer(row.key);
         case "carrier": return carrier(row.key);
         case "pair": return customer(row.key) + "\n" + carrier(row.subKey);
-        case "failure": return row.key + " · " + failureName(row);
+        case "failure": return failureLabel(row);
         default: return row.key || "未知中继";
       }
     }
@@ -268,6 +271,7 @@ function ReportResults({ rows, status, section, group, access, query, scope, fil
 
 export function ReportRecords({ title, query, onClose }: { title: string; query: string; onClose: () => void }) {
   const { dialog, close } = useDialog(onClose);
+  const [analysisId, setAnalysisId] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<HistoryPage<CallRecord>>();
   const [error, setError] = useState("");
@@ -281,17 +285,20 @@ export function ReportRecords({ title, query, onClose }: { title: string; query:
       .catch(err => { if (!controller.signal.aborted) setError(err.message); });
     return () => controller.abort();
   }, [page, query, revision]);
-  return <dialog className="records report-dialog" aria-labelledby="report-drill" ref={dialog} onCancel={e => { e.preventDefault(); close(); }}>
+  return <><dialog className="records report-dialog" aria-labelledby="report-drill" ref={dialog} onCancel={e => { e.preventDefault(); close(); }}>
     <header><h2 id="report-drill">{title} · 呼叫记录</h2><button aria-label="关闭" onClick={close}><X size={19} /></button></header>
     <div className="dialog-body" key={page}>
       {error ? <ReportError message={error} retry={() => setRevision(v => v + 1)} /> :
         !data ? <p role="status">正在查询话单…</p> : !data.rows.length ? <p role="status">暂无匹配话单，请刷新报表。</p> :
         data.rows.map(row => <details key={row.id}>
           <summary>{new Date(row.createdAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}　
-            {row.caller} → {row.called}　{row.account}　{row.sipCode || "—"}</summary>
+            <code>{row.caller || "—"} → {row.called || "—"}　{row.account || "—"}　{row.sipCode || "—"}</code> · {outcome(row)}</summary>
+          <button type="button" className="row-edit" aria-haspopup="dialog" onClick={() => setAnalysisId(row.id)}>分析结果</button>
           <CallDetails row={row} customer={false} />
         </details>)}
     </div>
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="报表明细分页" />}
-  </dialog>;
+  </dialog>
+    {analysisId && <CallAnalysisDialog id={analysisId} onClose={() => setAnalysisId("")} />}
+  </>;
 }

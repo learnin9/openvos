@@ -261,7 +261,6 @@ func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]
 }
 
 func (s callSource) totals(tx *gorm.DB) (callTotals, error) {
-	s.filter.includeRejected = false
 	// 每张表先独立聚合，避免把整月记录拼成临时明细表。
 	parts := make([]string, 0, len(s.tables))
 	args := make([]any, 0, len(s.tables))

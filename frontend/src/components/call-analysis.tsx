@@ -11,7 +11,7 @@ function time(value: string) {
 
 function settlement(c: CallRecord): FlowRow[] {
   const stage = "费用核对";
-  if (c.rejected) return [{ stage, detail: "转发前已拒绝，未计费，不计入对账和报表。" }];
+  if (c.rejected) return [{ stage, detail: "计入呼叫量和失败数，未计费，不参与对账。" }];
   if (c.pricingIssue) return [{ stage, detail: c.pricingIssue, state: "note" }];
   if (c.direction === "inbound") return [{ stage, detail: "呼入免费" }];
   if (c.endedBy === "cancelled" || c.endedBy === "failed") return [{ stage, detail: "未接通，不扣费" }];
@@ -60,7 +60,7 @@ function AnalysisContent({ data }: { data: CallAnalysis }) {
     </div>
     <div className="analysis-meta">
       {relayedAt && <p>提交转发时间为收到回执的时间，接听以应答记录为准。</p>}
-      <p>Call-ID · {c.callId}</p>
+      <p>Call-ID · <code>{c.callId}</code></p>
     </div>
   </>;
 }

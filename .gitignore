@@ -15,6 +15,7 @@ Cargo.lock
 /frontend/next-env.d.ts
 /frontend/out/
 /frontend/*.tsbuildinfo
+/dev/__pycache__/
 /backend/internal/webui/dist/
 /backend/openvos
 /backend/openvos.exe

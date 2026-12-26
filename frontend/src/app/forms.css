@@ -20,7 +20,7 @@ dialog { --pad: 20px; margin: auto; border: none; padding: 0; background: var(--
 .number-dialog summary { color: var(--accent); font-weight: 600; cursor: pointer; padding-block: 10px; }
 .dial-plan { border-top: 1px solid var(--line); min-width: 0; }
 .dial-plan h3 { margin-block: 16px 6px; }
-.dial-plan textarea { width: 100%; border: 1px solid var(--field-border); border-radius: var(--control-radius); padding: 7px 10px; resize: vertical; font-family: var(--code-font); }
+.dial-plan textarea { width: 100%; border: 1px solid var(--field-border); border-radius: var(--control-radius); padding: 7px 10px; resize: vertical; }
 .dial-plan input[type=checkbox] { flex: none; }
 .dial-plan .check { cursor: pointer; }
 .mapping-options { padding-left: 14px; }

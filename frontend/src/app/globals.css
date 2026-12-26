@@ -1,9 +1,44 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
+/* 本地可变字体由 Next.js 生成带内容指纹的文件名。中文按实际出现的字符逐级加载。 */
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+/* OpenVOS Han 为思源黑体简体中文的三个本地子集。 */
+@font-face {
+  font-family: "OpenVOS Han UI";
+  src: url("./fonts/openvos-han-ui.woff2") format("woff2");
+  font-weight: 250 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenVOS Han Common";
+  src: url("./fonts/openvos-han-common.woff2") format("woff2");
+  font-weight: 250 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenVOS Han Extended";
+  src: url("./fonts/openvos-han-extended.woff2") format("woff2");
+  font-weight: 250 900;
+  font-display: swap;
+}
+
 :root {
-  --ui-font: "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif;
-  --code-font: "IBM Plex Mono", Consolas, Menlo, "Noto Sans Mono CJK SC", monospace;
+  --han-font: "OpenVOS Han UI", "OpenVOS Han Common", "OpenVOS Han Extended",
+    "Source Han Sans CN", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei";
+  --ui-font: "Inter", "Segoe UI", var(--han-font), sans-serif;
+  --code-font: "JetBrains Mono", Consolas, "Liberation Mono", Menlo, var(--han-font), monospace;
   --bg: #f3f6f9;
   --card: #fff;
   --soft: #f1f5f8;
@@ -62,6 +97,24 @@
   color-scheme: dark;
 }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 var(--ui-font); font-variant-numeric: tabular-nums; }
+/* 数据列按业务字段匹配，客户视图隐藏内部列后仍能逐位核对。关闭连字，原样显示规则和信令。 */
+td:is([data-label$="（元）"], [data-label$="编码"], [data-label$="前缀"], [data-label$=" IP"],
+  [data-label="主叫"], [data-label="被叫"], [data-label="原始主叫 / 被叫"], [data-label="完整 DID"],
+  [data-label="接收后主叫"], [data-label="映射后被叫"], [data-label="平台话机"], [data-label="话机号码"],
+  [data-label="呼入目标"], [data-label="对端地址"], [data-label="SIP 域名"], [data-label="客户中继"],
+  [data-label="来源 / 落地中继"], [data-label="来源运营商"], [data-label="出口运营商"],
+  [data-label="客户账户"], [data-label="所属账户"], [data-label="话机账户"], [data-label="结算账号"],
+  [data-label="充值单号"], [data-label="账户"], [data-label="运营商中继"], [data-label="结算账户"]),
+input:is([inputmode="numeric"], [inputmode="decimal"], [type="tel"], [name$="Ip"], [name$="Port"],
+  [name="code"], [name="number"], [name="domain"], [name="registerDomain"], [name="registerUser"],
+  [name="caller"], [name="called"], [name="reference"]),
+code, pre, kbd, .sip-config-editor textarea, .dial-plan :is(input, textarea), .rule-test strong,
+.number-stages b, .number-dialog input[readonly], .call-details dd, .call-totals dd, .analysis-steps li > span,
+.analysis-dialog h2 small, .audit-list tbody, .receipt b, .result, .ov-page .finance dd,
+.ov-page .income, .ov-page .debit, .signal-screen, .signal-shell header span {
+  font-family: var(--code-font);
+  font-variant-ligatures: none;
+}
 ::selection { background: #c5e9e1; color: #0c322f; }
 input, textarea { caret-color: var(--accent); }
 a { text-underline-offset: 3px; }
@@ -99,8 +152,11 @@ aside .brand-mark { width: 40px; height: 40px; }
 .nav-search { --field-active-border: #82efd2; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #40536a; border-radius: 6px; min-height: 36px; color: #b6c7d8; background: #192b40; }
 .nav-search input { min-width: 0; width: 100%; color: white; caret-color: white; outline: none; color-scheme: dark; }
 .nav-search input::placeholder { color: #b6c7d8; }
-aside nav p, aside nav h2 span { display: block; padding: 6px 12px; color: #b6c7d8; font-size: 13px; }
-aside nav .overview-link { min-height: 42px; padding-left: 12px; margin-bottom: 6px; font-weight: 600; }
+aside nav p { padding: 6px 12px; color: #b6c7d8; font-size: 13px; }
+aside nav h2 :is(button, span), aside nav .overview-link { font-size: 16px; font-weight: 600; }
+aside nav h2 :is(button, span) { color: #e4edf7; }
+aside nav h2 span { display: block; padding: 4px 12px; }
+aside nav .overview-link { min-height: 42px; padding-left: 12px; margin-bottom: 6px; }
 aside nav {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
   margin: 8px -12px 8px -4px; padding: 4px 6px 4px 4px; scrollbar-gutter: stable;
@@ -112,17 +168,17 @@ aside nav::-webkit-scrollbar-thumb:hover { background: #91abc2; }
 @supports not selector(::-webkit-scrollbar) {
   aside nav { scrollbar-width: thin; scrollbar-color: #607991 transparent; }
 }
-aside nav h2 button { display: flex; width: 100%; min-height: 46px; gap: 10px; border-radius: 7px; padding: 0 12px; font-weight: 600; }
+aside nav h2 button { display: flex; width: 100%; min-height: 46px; gap: 10px; border-radius: 7px; padding: 0 12px; }
 aside nav h2 button:is(.current, :hover) { color: white; background: #1b3149; }
 aside nav h2 button svg:last-child { margin-left: auto; transform: rotate(-90deg); }
 aside nav h2 button[aria-expanded=true] svg:last-child { transform: none; }
-aside nav a { min-height: 40px; margin: 2px 0; border-radius: 6px; padding: 0 4px 0 27px; gap: 10px; transition: background-color .15s; }
+aside nav a { min-height: 40px; margin: 2px 0; border-radius: 6px; padding: 0 4px 0 27px; gap: 10px; font-size: 14px; transition: background-color .15s; }
 .nav-directory { padding-bottom: 10px; }
 .nav-directory nav { margin-block: 4px; }
-.nav-directory nav h2 button { padding-left: 12px; min-height: 32px; color: #9eb4ca; font-size: 12px; font-weight: 500; }
+.nav-directory nav h2 button { min-height: 32px; }
 .nav-directory nav h2 button.current:not(:hover) { background: transparent; }
-.nav-directory nav a { padding-left: 12px; min-height: 34px; margin: 0; }
-.nav-directory nav .overview-link { min-height: 38px; margin-bottom: 4px; }
+.nav-directory nav a { padding-left: 20px; min-height: 34px; margin: 0; }
+.nav-directory nav .overview-link { min-height: 38px; padding-left: 12px; margin-bottom: 4px; }
 .nav-directory .node { padding-top: 8px; }
 @media (max-height: 1040px) {
   .nav-directory nav a { min-height: 30px; }
@@ -249,7 +305,7 @@ header p { margin-top: 4px; color: var(--muted); }
 .sip-config-risk { display: flex; align-items: flex-start; gap: 7px; margin-top: 6px; color: var(--warning); }
 .sip-config-risk svg { flex: none; margin-top: 3px; }
 .sip-config-editor { display: grid; margin-top: 14px; position: relative; min-width: 0; border: 1px solid var(--line); border-radius: var(--control-radius); overflow: hidden; background: var(--soft); }
-.sip-config-editor :is(pre, textarea) { grid-area: 1 / 1; margin: 0; padding: 12px 14px; border: 0; font: 14px/1.65 var(--code-font); tab-size: 4; white-space: pre; overflow-wrap: normal; }
+.sip-config-editor :is(pre, textarea) { grid-area: 1 / 1; margin: 0; padding: 12px 14px; border: 0; font-size: 14px; line-height: 1.65; tab-size: 4; white-space: pre; overflow-wrap: normal; }
 .sip-config-editor pre { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sip-config-editor textarea { z-index: 1; min-width: 0; width: 100%; height: clamp(260px, 48vh, 520px); resize: vertical; overflow: auto; outline: none; background: transparent; color: transparent; caret-color: var(--ink); }
 .sip-config-editor textarea::selection { color: #0c322f; background: #c5e9e1; }
@@ -260,7 +316,7 @@ header p { margin-top: 4px; color: var(--muted); }
 .sip-restart-dialog { width: min(680px, 94vw); }
 .sip-config-changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .sip-config-changes div { min-width: 0; }
-.sip-config-changes pre { margin-top: 4px; padding: 8px; max-height: 145px; overflow: auto; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--soft); font: 13px/1.6 var(--code-font); }
+.sip-config-changes pre { margin-top: 4px; padding: 8px; max-height: 145px; overflow: auto; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--soft); font-size: 13px; line-height: 1.6; }
 @media (forced-colors: active) {
   .sip-config-editor pre { visibility: hidden; }
   .sip-config-editor textarea { color: CanvasText; }

@@ -60,10 +60,10 @@ export function FailureRing({ data, totals, empty, drill }: Props & { drill: (ro
           })}
         </svg><div className="center"><strong>{count(active?.count ?? total)}</strong><small>{active?.name ?? "失败及取消"}</small></div></div>
         <div className="reasons">{items.map(({name,count:n,row},i) => {
-          const label = (row ? "SIP "+row.key+" · " : "")+name+" · "+count(n)+" 通 · "+share(n,total);
+          const label = (row && row.key !== "0" ? "SIP "+row.key+" · " : "")+name+" · "+count(n)+" 通 · "+share(n,total);
           const props = {title:label,"aria-label":label,className:"reason",onMouseEnter:()=>setFocus(i),onMouseLeave:()=>setFocus(undefined),
             onFocus:()=>setFocus(i),onBlur:()=>setFocus(undefined)};
-          const content = <><i className="dot" style={{background:colors[i]}}/><span>{name === "其他失败" && row ? "SIP "+row.key : name}</span><b>{share(n,total)}</b></>;
+          const content = <><i className="dot" style={{background:colors[i]}}/><span>{name === "其他失败" && row && row.key !== "0" ? "SIP "+row.key : name}</span><b>{share(n,total)}</b></>;
           return row ? <button key={i} {...props} aria-haspopup="dialog" onClick={() => drill(row)}>{content}</button> :
             <a key={i} {...props} href="#failures">{content}</a>;
         })}</div>

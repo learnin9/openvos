@@ -95,7 +95,7 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
             <label>充值金额（元）<input ref={amountInput} inputMode="decimal" required pattern="[0-9]{1,6}([.][0-9]{1,6})?" placeholder="0.00"
               value={amount} onChange={e => { setAmount(e.target.value); setError(""); }} /></label>
             <p>单笔小于 100 万元，最多 6 位小数。</p>
-            <label>充值单号<input required autoComplete="off" maxLength={64} pattern="[A-Za-z0-9_.\-]+"
+            <label>充值单号<input name="reference" required autoComplete="off" maxLength={64} pattern="[A-Za-z0-9_.\-]+"
               value={reference} onChange={e => setReference(e.target.value)} /></label>
             <p>可填写{carrier ? "付款" : "收款"}凭证号。客户与运营商共用单号，重试请沿用原单号。</p>
             <label>备注<input maxLength={200} value={note} placeholder="选填，例如银行转账" onChange={e => setNote(e.target.value)} /></label>

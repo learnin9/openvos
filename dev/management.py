@@ -48,12 +48,39 @@ def api(path, body=None, status=200, method=None, login=True):
     return json.loads(raw) if raw else None
 
 
+def check_fonts(page, html):
+    # 容器内没有前端目录或外网，从实际页面引用的样式表逐一验证嵌入字体。
+    fonts = set()
+    for path in re.findall(r'href="(/_next/static/[^"]+\.css)"', html):
+        page.request("GET", path)
+        response = page.getresponse()
+        assert response.status == 200, path
+        css = response.read().decode()
+        assert "fonts.googleapis.com" not in css and "fonts.gstatic.com" not in css
+        fonts.update(re.findall(r'/_next/static/media/[\w.-]+\.woff2', css))
+    assert {path.rsplit("/", 1)[1].split(".")[0] for path in fonts} == {
+        "inter-latin", "jetbrains-mono-latin", "openvos-han-ui", "openvos-han-common", "openvos-han-extended",
+    }
+    for path in fonts:
+        page.request("GET", path)
+        font = page.getresponse()
+        assert font.status == 200 and font.getheader("Content-Type") == "font/woff2", path
+        assert "immutable" in font.getheader("Cache-Control", "")
+        assert font.read().startswith(b"wOF2")
+    page.request("GET", "/_next/static/media/missing.woff2")
+    missing = page.getresponse()
+    assert missing.status == 404 and missing.getheader("Cache-Control") == "no-store"
+    missing.read()
+
+
 def check_page(host="127.0.0.1"):
     page = http.client.HTTPConnection(host, 8080, timeout=4)
     page.request("GET", "/")
     index = page.getresponse()
     assert index.status == 200
+    assert index.getheader("Cache-Control") == "no-store"
     html = index.read().decode()
+    check_fonts(page, html)
     favicon = re.search(r'<link[^>]*rel="icon"[^>]*href="(/favicon\.ico\?v=([0-9a-f]{8}))"', html)
     assert favicon
     asset = re.search(r'src="(/_next/static/[^"]+\.js)"', html)[1]
@@ -64,6 +91,9 @@ def check_page(host="127.0.0.1"):
         (favicon[1], b"\x00\x00\x01\x00"),
         ("/openvos-badge.svg", b"<svg"),
         ("/openvos-logo.png", b"\x89PNG\r\n\x1a\n"),
+        ("/fonts/OFL-Inter.txt", b"Copyright"),
+        ("/fonts/OFL-SourceHanSans.txt", b"Copyright"),
+        ("/fonts/OFL-JetBrainsMono.txt", b"Copyright"),
     ]:
         page.request("GET", path)
         asset = page.getresponse()
@@ -426,7 +456,7 @@ def check_inbound_calls(phone, account_id, seq):
         request(carrier, "INVITE", 1, uri="sip:99999@127.0.0.1", call="unknown-did")
         receive(carrier, "SIP/2.0 404")
         denied = api("calls?includeRejected=1&direction=inbound&outcome=in_route&called=99999&summary=1")
-        assert len(denied["rows"]) == 1 and denied["totals"]["count"] == 0, denied
+        assert len(denied["rows"]) == denied["totals"]["count"] == 1 and denied["totals"]["rated"] == 0, denied
         row = denied["rows"][0]
         assert row["rejected"] and row["carrier"] == "GW1-EDIT" and "flow" not in row, row
         analysis = api("calls/" + row["id"] + "/analysis")
@@ -958,7 +988,8 @@ def check_outbound_call(phone, account_id, extension_id):
         invite("disabled-cost", "010123", 403)
         api("rateGroups/" + groups["落地价"], dict(enabled=True), 204, "PATCH")
         missed = api("calls?includeRejected=1&outcome=cost_rate&page=1&size=10&summary=1")
-        assert missed["pagination"]["total"] == 1 and missed["totals"]["count"] == 0, missed
+        assert missed["pagination"]["total"] == missed["totals"]["count"] == 1 and missed["totals"]["rated"] == 0, missed
+        assert all(float(missed["totals"][field]) == 0 for field in ("sale", "cost", "profit")), missed
         analysis = api("calls/" + missed["rows"][0]["id"] + "/analysis")
         assert "成本费率组不可用" in analysis["flow"]["problem"] and analysis["relayedAt"] is None, analysis
         assert "销售费率" in [step["stage"] for step in analysis["flow"]["steps"]], analysis

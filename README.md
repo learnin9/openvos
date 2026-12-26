@@ -159,10 +159,20 @@ backend/internal/webui/dist/ → go:embed → Go 编译 → openvos
 ```
 
 1. Next.js 使用 `output: 'export'`。页面通过同源 `/api/` 读取实时数据。账户、话单等动态详情使用静态页面加查询参数，避免依赖请求时的服务端渲染或构建时枚举业务 ID。
-2. 构建时把完整导出结果复制到 Go 包内的 `dist/`，通过 `//go:embed all:dist` 保留 `_next/` 资源。两个目录都由构建生成，不提交到仓库。
+2. 构建时把完整导出结果复制到 Go 包内的 `dist/`，清理 `dist/_next/static/` 中已经过期的构建文件，再通过 `//go:embed all:dist` 嵌入页面和静态资源。`out/` 和 `dist/` 均由构建生成，不提交到仓库。
 3. Gin 从嵌入文件系统提供页面与资源。页面刷新应解析到对应的静态 HTML，未知 API 返回 API 错误。部署后无需 Node.js 或独立前端目录。OpenSIPS 调用的内部授权接口仅对受信服务开放。
 
 首次在部署目录运行 `./openvos` 时，程序会在当前目录生成缺失的 `openvos.toml` 并退出。填写 `[database]` 的 `password` 后再次运行。可以用 `-config` 指定其他路径。配置模板随二进制内置，真实凭据不嵌入前端。[配置示例](./backend/internal/config/openvos.example.toml)
+
+### 管理界面字体
+
+| 用途 | 字体 | 许可 |
+|---|---|---|
+| 中文菜单、标题和正文 | [Adobe 思源黑体简体中文](https://github.com/adobe-fonts/source-han-sans)，本地子集重命名为 OpenVOS Han | [SIL OFL 1.1](./frontend/public/fonts/OFL-SourceHanSans.txt) |
+| 英文界面、运营总览大数字 | [Inter](https://fonts.google.com/specimen/Inter) | [SIL OFL 1.1](./frontend/public/fonts/OFL-Inter.txt) |
+| 号码、IP、编码、金额明细、配置、日志和信令终端 | [JetBrains Mono](https://fonts.google.com/specimen/JetBrains+Mono)，关闭编程连字 | [SIL OFL 1.1](./frontend/public/fonts/OFL-JetBrainsMono.txt) |
+
+[本地 WOFF2 文件](./frontend/src/app/fonts/)和许可随 `openvos` 发布。构建和访问页面均无需连接外部字体服务，客户端无需安装字体。浏览器按需加载界面用字、其他常用字和扩展字。字体文件名包含内容指纹，可在本地缓存，换版时自动请求有变化的文件。缺字时回退到本机字体。仅更新中文字库时才需运行[子集生成脚本](./dev/prepare_fonts.py)。PDF 对账单仍使用[服务端字体](./docs/management.md)。
 
 ## 数据库与配置边界
 

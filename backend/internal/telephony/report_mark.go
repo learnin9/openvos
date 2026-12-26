@@ -17,9 +17,6 @@ const ReportSlots = 32
 
 // 新话单及后续事件与标记同事务提交，归档用原生 SQL 搬迁不触发回调。
 func (r *CallRecord) AfterCreate(tx *gorm.DB) error {
-	if r.Rejected {
-		return nil
-	}
 	return r.markReport(tx)
 }
 

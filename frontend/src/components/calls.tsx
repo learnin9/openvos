@@ -20,7 +20,7 @@ function date(value?: string | null, timeZone?: string) {
 const callTimeZone = "Asia/Shanghai";
 
 function pricing(row: CallRecord) {
-  if (row.rejected) return "仅供排查 · 未计费";
+  if (row.rejected) return "接入或选路被拒 · 未计费";
   if (row.direction === "inbound") return "免费";
   if (row.endedBy === "failed" || row.endedBy === "cancelled") return "未接通 · 0.00 元";
   if (row.debit) return "已扣 " + money(row.debit.amount) + " 元";
@@ -140,7 +140,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const results = useRef<HTMLDivElement>(null);
   const minSeconds = useRef<HTMLInputElement>(null);
   const reconcile = Boolean(carrierAccount || customer || period || callSearch);
-  const live = section === "calls" && page === 1 && !reconcile;
+  const live = section === "calls" && page === 1 && !reconcile && !totalsRequested;
   const query = new URLSearchParams(callSearch);
   query.set("direction", filter);
   const diagnostics = section === "calls" && !customer && !carrierAccount;
@@ -249,10 +249,10 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
         </select>
         <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />
-        {reconcile && resultFilter !== "rejected" && <button type="button" className="row-edit" disabled={dirty || totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
+        {(reconcile || resultFilter) && <button type="button" className="row-edit" disabled={dirty || totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
         <CallExports query={callQuery} dirty={dirty} scope={customer ? "customer" : carrierAccount && carrierAccount !== "unassigned" ? "carrier" : ""} access={access} />
         {live && !error && <span>今日话单 · 每 3 秒刷新</span>}
-        {diagnostics && <span>标注「仅供排查」的记录不计入汇总和对账</span>}
+        {diagnostics && <span>接入或选路被拒计入失败话务，不计费、不参与对账</span>}
         {customer && <span className="basis-full" role="status">客户对账仅显示原始号码。选回「全部客户账户」后，可在详情查看路由和送出号码。</span>}
       </>}
       {section === "recharges" && <label className="search"><input type="search" aria-label="查询充值单号"

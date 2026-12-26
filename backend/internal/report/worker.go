@@ -22,12 +22,16 @@ const (
 	manual
 )
 
+// 旧版未为接入和选路拒绝写入分钟标记。升级时一次性补排历史小时，复用分批回填流程。
+const summaryVersion = 2
+
 type Progress struct {
-	ID          uint8     `gorm:"primaryKey;autoIncrement:false"`
-	Daily       time.Time `gorm:"not null"`
-	CheckedAt   *time.Time
-	SucceededAt *time.Time
-	LastError   string `gorm:"size:160;not null"`
+	ID             uint8     `gorm:"primaryKey;autoIncrement:false"`
+	SummaryVersion uint8     `gorm:"not null;default:0"`
+	Daily          time.Time `gorm:"not null"`
+	CheckedAt      *time.Time
+	SucceededAt    *time.Time
+	LastError      string `gorm:"size:160;not null"`
 }
 
 func (Progress) TableName() string { return "report_progress" }
@@ -80,7 +84,7 @@ func RequestDay(db *gorm.DB, day, now time.Time) error {
 	return enqueue(db, day, end, manual)
 }
 
-// 首次部署只查各表发起时间索引的两端，历史扫描分散在后续批次。
+// 初始化或统计口径变化时只查各表发起时间索引的两端，历史扫描分散在后续批次。
 func seed(tx *gorm.DB) error {
 	tables := []string{"call_records"}
 	var months []telephony.CallArchiveMonth
@@ -114,14 +118,24 @@ func schedule(db *gorm.DB, cutoff time.Time) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		var p Progress
 		err := tx.Take(&p, 1).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		missing := errors.Is(err, gorm.ErrRecordNotFound)
+		if err != nil && !missing {
+			return err
+		}
+		if missing || p.SummaryVersion < summaryVersion {
 			if err := seed(tx); err != nil {
 				return err
 			}
-			return tx.Create(&Progress{ID: 1, Daily: boundary}).Error
+			if missing {
+				return tx.Create(&Progress{ID: 1, Daily: boundary, SummaryVersion: summaryVersion}).Error
+			}
+			// 版本和回填队列同事务提交。保留每日核对进度，仍按原计划补跑停机期间的日期。
+			if err := tx.Model(&p).Update("summary_version", summaryVersion).Error; err != nil {
+				return err
+			}
 		}
-		if err != nil || !p.Daily.Before(boundary) {
-			return err
+		if !p.Daily.Before(boundary) {
+			return nil
 		}
 		if err := enqueue(tx, p.Daily, boundary, daily); err != nil {
 			return err

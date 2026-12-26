@@ -1,3 +1,5 @@
+import { reasons } from "./call-analysis.ts";
+
 export type ReportGroup = "hour" | "day" | "month" | "customer" | "carrier" | "pair" | "trunk" | "failure";
 const counts = ["calls", "answered", "failed", "ongoing", "review", "completed", "durationMs", "saleSeconds", "costSeconds"] as const;
 const amounts = ["sale", "cost", "profit", "customerDebit", "carrierDebit"] as const;
@@ -57,13 +59,17 @@ export function totalRows(rows: ReportRow[]): ReportRow {
 }
 
 export function failureName(row: ReportRow) {
-  if (row.subKey === "over_limit") return "并发已满";
-  if (row.subKey === "offline") return "话机离线";
   if (row.subKey === "cancelled") return "主叫取消";
+  if (Object.hasOwn(reasons, row.subKey)) return reasons[row.subKey][0];
   const names: Record<string, string> = { 403: "禁止呼叫", 404: "未找到目标", 408: "请求超时", 480: "暂时不可用",
     484: "号码不完整", 486: "被叫忙", 487: "请求终止", 488: "媒体协商失败", 500: "服务器错误",
     502: "网关错误", 503: "服务不可用", 504: "网关超时", 600: "全忙", 603: "拒接" };
   return names[row.key] ?? "其他失败";
+}
+
+// 静默丢弃的固定中继请求没有响应码，保留原始分组键用于联查。
+export function failureLabel(row: ReportRow) {
+  return (row.key === "0" ? "未返回响应" : row.key) + " · " + failureName(row);
 }
 
 // 汇总比例必须使用原始计数重新计算，未结束的应答不参与 ACD。

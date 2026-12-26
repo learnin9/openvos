@@ -50,6 +50,8 @@ func parseReportQuery(c *gin.Context, detail bool) (reportQuery, error) {
 		return r, validation.Error("请检查报表筛选条件")
 	}
 	f := &r.filter
+	// 管理端报表明细必须与话务汇总一致。对账接口仍使用独立的筛选条件。
+	f.includeRejected = true
 	f.direction, f.carrierAccount = c.Query("direction"), c.Query("carrierAccount")
 	if f.direction != "" && f.direction != "inbound" && f.direction != "outbound" {
 		return r, validation.Error("请选择呼入或呼出")

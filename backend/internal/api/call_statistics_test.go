@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -109,6 +110,110 @@ func TestReportBootstrap(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("期待分两批完成每日核对，得到 %d 批", count)
 	}
+	testRejectedReports(t, db, day.Add(-24*time.Hour))
+}
+
+// 复现旧版只产生三条拒绝记录，没有成功话单也没有分钟标记的场景。
+func testRejectedReports(t *testing.T, db *gorm.DB, day time.Time) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := day.Add(9*time.Hour + 30*time.Minute)
+	rejection := func(reason string, code uint16) telephony.CallRecord {
+		return telephony.CallRecord{CreatedAt: at, EndedAt: &at, Direction: "outbound", Account: "rejected-test",
+			CallID: reason, Rejected: true, EndedBy: "failed", SIPCode: code, FailureReason: reason}
+	}
+	rows := []telephony.CallRecord{rejection("out_route", 404), rejection("route_off", 404), rejection("sale_group", 403)}
+	legacy := db.Session(&gorm.Session{SkipHooks: true})
+	must(legacy.Create(&rows[0]).Error)
+	_, err := telephony.ArchiveCalls(db, at.Add(time.Second))
+	must(err)
+	must(legacy.Create(&rows[1]).Error)
+	must(legacy.Create(&rows[2]).Error)
+	// 一次性测试库模拟升级。自动补齐版本字段，已有进度不能阻止旧话单回填。
+	must(db.Migrator().DropColumn(&report.Progress{}, "SummaryVersion"))
+	must(schema.Ensure(db))
+	now := day.Add(49 * time.Hour)
+	flush := func() {
+		t.Helper()
+		for range 12 {
+			more, err := report.Tick(db, now)
+			must(err)
+			if !more {
+				return
+			}
+		}
+		t.Fatal("拒绝记录回填未完成")
+	}
+	flush()
+	date := day.In(telephony.CallTimeZone).Format(time.DateOnly)
+	s := server{db: db, log: zap.NewNop(), reportSlots: make(chan struct{}, 2)}
+	read := func(group string, details bool, dest any) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("GET", "/?startDate="+date+"&endDate="+date+"&group="+group, nil)
+		if details {
+			s.reportRecords(c)
+		} else {
+			s.callStatistics(c)
+		}
+		if w.Code != 200 {
+			t.Fatalf("查询拒绝话务失败 %d %s", w.Code, w.Body)
+		}
+		must(json.Unmarshal(w.Body.Bytes(), dest))
+	}
+	check := func(calls int64) {
+		t.Helper()
+		var dashboard dashboardData
+		must(dashboard.load(db, at.Add(time.Hour)))
+		var traffic struct{ Rows []statisticsRow }
+		read("hour", false, &traffic)
+		if len(traffic.Rows) != 1 || len(dashboard.Hours) != 1 || traffic.Rows[0] != dashboard.Hours[0] {
+			t.Fatalf("拒绝呼叫的两处总览不一致 %+v %+v", traffic.Rows, dashboard.Hours)
+		}
+		row := traffic.Rows[0]
+		if row.Calls != calls || row.Failed != calls || row.Answered+row.Ongoing+row.Review+row.Completed+row.DurationMs != 0 ||
+			row.Sale != "0.000000" || row.Cost != "0.000000" || row.Profit != "0.000000" ||
+			row.CustomerDebit != "0.000000" || row.CarrierDebit != "0.000000" || len(dashboard.Failures) != 3 {
+			t.Fatalf("失败数、应答、待核对或收支有误 %+v %+v", row, dashboard.Failures)
+		}
+	}
+	check(3)
+	var details struct {
+		Rows []struct{ FailureReason string }
+	}
+	for _, row := range rows {
+		read("failure&key="+fmt.Sprint(row.SIPCode)+"&subKey="+row.FailureReason, true, &details)
+		if len(details.Rows) != 1 || details.Rows[0].FailureReason != row.FailureReason {
+			t.Fatalf("失败明细混入同码原因 %+v", details)
+		}
+	}
+	read("day&status=review", true, &details)
+	if len(details.Rows) != 0 {
+		t.Fatal("未获准呼叫不应列入计费待核对")
+	}
+	// 只有新增拒绝时也要驱动增量更新。重复启动及手动重建不能重复累加。
+	extra := rejection("out_route", 404)
+	extra.CallID = "retry"
+	must(db.Create(&extra).Error)
+	status, err := report.ReadStatus(db, day, day.Add(24*time.Hour))
+	must(err)
+	if status.Pending != 1 || status.Backfill != 0 {
+		t.Fatalf("拒绝记录的增量标记错误 %+v", status)
+	}
+	flush()
+	check(4)
+	must(schema.Ensure(db))
+	must(report.RequestDay(db, day, now))
+	flush()
+	check(4)
+	_, err = telephony.ArchiveCalls(db, day.Add(24*time.Hour))
+	must(err)
 }
 
 // 仅在一次性管理端测试容器中执行，跨北京时间月界混合热表、归档和迟到事件。

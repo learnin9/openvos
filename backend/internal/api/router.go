@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"io"
+	"io/fs"
 	"net/http"
 	"strings"
 	"time"
@@ -206,9 +207,19 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.POST("/recharges", s.recharge)
 
 	r.NoRoute(func(c *gin.Context) {
-		if webui.Files == nil || c.Request.Method != "GET" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		path := c.Request.URL.Path
+		if webui.Files == nil || c.Request.Method != "GET" || strings.HasPrefix(path, "/api/") {
 			c.Status(404)
 			return
+		}
+		// 只缓存随构建生成、文件名带内容指纹的字体。页面、接口和不存在的文件仍禁止缓存。
+		if strings.HasPrefix(path, "/_next/static/media/") && strings.HasSuffix(path, ".woff2") {
+			if info, err := fs.Stat(webui.Files, path[1:]); err != nil || !info.Mode().IsRegular() {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			c.Header("Content-Type", "font/woff2")
+			c.Header("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		http.FileServer(http.FS(webui.Files)).ServeHTTP(c.Writer, c.Request)
 	})

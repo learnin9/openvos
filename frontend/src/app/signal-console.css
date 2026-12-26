@@ -23,7 +23,7 @@ body:has(.signal-shell.expanded) { overflow: hidden; }
 .signal-screen .xterm-viewport { scrollbar-width: none; }
 .signal-keys { background: #182a3c; display: flex; gap: 3px; overflow: auto; padding: 6px 10px; }
 .signal-keys button { flex-shrink: 0; }
-.signal-keys kbd { font: 600 13px Consolas, monospace; color: #a7f6df; background: #243e50; border: 1px solid #426076; border-radius: 5px; padding: 3px 6px; }
+.signal-keys kbd { font-size: 13px; font-weight: 600; color: #a7f6df; background: #243e50; border: 1px solid #426076; border-radius: 5px; padding: 3px 6px; }
 .signal-shell p { color: #afc2d3; padding: 10px 16px; font-size: 13px; }
 @media (max-width: 1000px) {
   .signal-controls form { grid-template-columns: repeat(2, minmax(0,1fr)); }

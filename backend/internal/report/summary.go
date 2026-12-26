@@ -48,17 +48,18 @@ type Bucket struct {
 
 func (Bucket) TableName() string { return "report_buckets" }
 
-// 汇总、实时明细联查共用同一套异常判定。
-const rated = `direction='outbound' AND rated_at IS NOT NULL AND charge_sale IS NOT NULL
+// 接入、选路被拒计入话务。此类呼叫无需核算，不能因为没有计费结果而进入待核对。
+const rated = `rejected=0 AND direction='outbound' AND rated_at IS NOT NULL AND charge_sale IS NOT NULL
  AND charge_cost IS NOT NULL AND charge_profit IS NOT NULL`
 
-const Review = `ended_at IS NOT NULL AND (
+const Review = `rejected=0 AND ended_at IS NOT NULL AND (
  (answered_at IS NULL AND ended_by NOT IN ('failed','cancelled')) OR
  (answered_at IS NOT NULL AND ended_at < answered_at) OR
  (direction='outbound' AND (NOT (` + rated + `) OR pricing_issue<>'')))`
 
+// 原因与响应码共同分组。明细联查使用同一表达式，避免将本地选路失败与对端同码响应合并。
 const FailureReason = `CASE WHEN ended_by='cancelled' THEN 'cancelled'
- WHEN sip_code=480 AND failure_reason IN ('offline','over_limit') THEN failure_reason ELSE '' END`
+ WHEN ended_by='failed' THEN COALESCE(failure_reason,'') ELSE '' END`
 
 const rawMetrics = `COUNT(*) AS calls, COUNT(answered_at) AS answered,
  SUM(ended_by IN ('failed','cancelled')) AS failed, SUM(ended_at IS NULL) AS ongoing,
@@ -116,9 +117,9 @@ func readSource(tx *gorm.DB, ranges []span, compact bool) ([]Bucket, error) {
    COALESCE(carrier_account_id,0) AS settlement,
    IF(ended_by IN ('failed','cancelled'),sip_code,0) AS code, `+FailureReason+` AS reason,
    `+rawMetrics+` FROM `+table+` AS r
-   LEFT JOIN call_debits AS cd ON cd.call_record_id=r.id
-   LEFT JOIN carrier_debits AS od ON od.call_record_id=r.id
-   WHERE r.rejected=0 AND (`+strings.Join(filters, " OR ")+") GROUP BY period,"+dimensions)
+   LEFT JOIN call_debits AS cd ON r.rejected=0 AND cd.call_record_id=r.id
+   LEFT JOIN carrier_debits AS od ON r.rejected=0 AND od.call_record_id=r.id
+   WHERE (`+strings.Join(filters, " OR ")+") GROUP BY period,"+dimensions)
 		for _, s := range ranges {
 			args = append(args, s.from, s.until)
 		}

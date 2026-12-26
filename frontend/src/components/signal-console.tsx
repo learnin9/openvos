@@ -34,11 +34,16 @@ function LiveTerminal({ target, finish }: { target: Target; finish: (message: st
     let disposed = false;
     let cleanup: (() => void) | undefined;
     async function connect() {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
+      // 终端首次测量列宽前加载等宽字体。字体不可用时沿用 CSS 中的本机回退字体。
+      const fontFamily = getComputedStyle(el).fontFamily;
+      const [{ Terminal }, { FitAddon }] = await Promise.all([
+        import("@xterm/xterm"), import("@xterm/addon-fit"),
+        document.fonts.load('14px "JetBrains Mono"').catch(() => undefined),
+      ]);
       if (disposed) return;
       const term = new Terminal({
         disableStdin: true, scrollback: 0, minimumContrastRatio: 4.5,
-        fontSize: 14, lineHeight: 1.15, fontFamily: 'Consolas, "Liberation Mono", monospace',
+        fontSize: 14, lineHeight: 1.15, fontFamily,
         theme: { background: "#101b29", foreground: "#e0edf5", black: "#101b29", white: "#d6e1eb",
           green: "#6be2af", blue: "#659dfc", red: "#ff8585", yellow: "#f3cc70", cyan: "#73dbe9", magenta: "#c8a1f7" },
       });
