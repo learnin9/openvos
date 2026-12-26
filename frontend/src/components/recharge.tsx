@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { useDialog } from "./use-dialog";
 import { Access, Recharge, request } from "../lib/access";
+import { money } from "../lib/reports";
 
 function newReference() {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
@@ -68,9 +69,9 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
           <div className="result" role="status">{receipt.replayed ? "此单已入账，本次未重复充值" : "充值成功"}</div>
           <div className="receipt">
             <div>{carrier ? "结算账户" : "客户账户"} <b>{receipt.entry.accountCode}{receipt.entry.carrierName && " · " + receipt.entry.carrierName}</b></div>
-            <div>充值金额 <b>+{receipt.entry.amount} 元</b></div>
-            <div>本笔入账前 <b>{receipt.entry.balanceBefore} 元</b></div>
-            <div>本笔入账后 <b>{receipt.entry.balanceAfter} 元</b></div>
+            <div>充值金额 <b>+{money(receipt.entry.amount)} 元</b></div>
+            <div>本笔入账前 <b>{money(receipt.entry.balanceBefore)} 元</b></div>
+            <div>本笔入账后 <b>{money(receipt.entry.balanceAfter)} 元</b></div>
             <div>充值单号 <b>{receipt.entry.reference}</b></div>
           </div>
         </div>
@@ -90,7 +91,7 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
               <option value="">请选择账户</option>
               {accounts.map(a => <option key={a.id} value={a.id}>{label(a)}{a.enabled ? "" : "（已停用）"}</option>)}
             </select></label>
-            {account && <p>{account.billingMode === "prepaid" ? "预付费" : "后付费"} · 当前余额 {account.balance} 元</p>}
+            {account && <p>{account.billingMode === "prepaid" ? "预付费" : "后付费"} · 当前余额 {money(account.balance)} 元</p>}
             <label>充值金额（元）<input ref={amountInput} inputMode="decimal" required pattern="[0-9]{1,6}([.][0-9]{1,6})?" placeholder="0.00"
               value={amount} onChange={e => { setAmount(e.target.value); setError(""); }} /></label>
             <p>单笔小于 100 万元，最多 6 位小数。</p>

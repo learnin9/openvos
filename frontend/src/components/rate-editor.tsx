@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { useDialog } from "./use-dialog";
 import { Access, Binding, Quote, Rate, RateGroup, groupLabel, request } from "../lib/access";
+import { money } from "../lib/reports";
 
 export type QuotePreset = { accountId: string; carrierId: string; source: string; caller: string; called: string };
 export type RateMode =
@@ -94,10 +95,10 @@ function QuoteFields({ data, preset }: { data: Access; preset?: QuotePreset }) {
 function Result({ quote }: { quote: Quote }) {
   return <div role="status" className="result">
     {([["应收", quote.sale], ["成本", quote.cost]] as const).map(([label, item]) =>
-      <div key={label}>{label} {item.amount} 元 · {item.seconds} 秒 · {item.group}
+      <div key={label}>{label} {money(item.amount)} 元 · {item.seconds} 秒 · {item.group}
         <p>被叫前缀 {item.calledPrefix || "不限"} · 主叫前缀 {item.callerPrefix || "不限"}</p>
       </div>)}
-    <strong className={quote.profit.startsWith("-") ? "loss" : ""}>毛利 {quote.profit} 元</strong>
+    <strong className={quote.profit.startsWith("-") ? "loss" : ""}>毛利 {money(quote.profit)} 元</strong>
   </div>;
 }
 

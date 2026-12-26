@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Removable, RemovalCheck, request, titles } from "../lib/access";
+import { money } from "../lib/reports";
 import { useDialog } from "./use-dialog";
 
 export type RemovalTarget = { section: Removable; id: string; action: "delete" | "close" | "restore" };
@@ -70,7 +71,7 @@ export function RemovalDialog({ target, onClose, saved }: {
           </>}
           {allowed && <p>{action === "delete" ? descriptions[section] : action === "restore"
             ? "恢复后仍为停用状态，启用后可重新接入业务。"
-            : `当前余额 ${check.balance} 元。注销后保留账户编码、余额、话单和流水，禁止新充值，未结算通话仍会扣费。可在「已注销」中恢复。`}</p>}
+            : `当前余额 ${check.balance ? money(check.balance) : "—"} 元。注销后保留账户编码、余额、话单和流水，禁止新充值，未结算通话仍会扣费。可在「已注销」中恢复。`}</p>}
         </>}
         {error && <div role="alert">{error}</div>}
       </div>

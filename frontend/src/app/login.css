@@ -1,8 +1,9 @@
 .boot, .login-screen { display: grid; place-items: center; margin: 0; min-height: 100dvh; }
 .boot .boot-error { display: grid; justify-items: start; gap: 12px; padding: 24px; }
 .boot .boot-error .button { text-decoration: none; }
-.login-screen { padding: 24px; background: radial-gradient(ellipse at 14% 80%, #dbeeea, transparent 52%), #eef3f8; }
-.login-panel { width: min(920px, 100%); display: grid; grid-template-columns: .95fr 1.05fr; background: white; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 70px #102d421c; }
+.login-screen { padding: 68px 24px; background: radial-gradient(ellipse at 14% 80%, var(--highlight), transparent 52%), var(--bg); }
+.login-screen > .theme-toggle { position: absolute; top: 16px; right: 20px; border: 1px solid var(--line); background: var(--card); }
+.login-panel { width: min(920px, 100%); display: grid; grid-template-columns: .95fr 1.05fr; background: var(--card); border-radius: var(--card-radius); overflow: hidden; box-shadow: 0 24px 70px #102d421c; }
 .identity { color: white; background: radial-gradient(ellipse at 20% 105%, #076058, transparent 60%), var(--navy); padding: 54px 44px; position: relative; overflow: hidden; }
 .identity .brand { padding: 0; font-size: 28px; }
 .identity-title { position: relative; z-index: 1; font-size: 18px; color: #b6cdd6; letter-spacing: .15em; margin-top: 18px; }
@@ -15,11 +16,11 @@
 .secret-field input { padding-right: 45px !important; }
 .secret-field button { width: 44px; height: 44px; position: absolute; right: 1px; bottom: 1px; color: var(--muted); }
 .verify { display: grid; grid-template-columns: 1fr 164px; gap: 10px; align-items: end; }
-.verify button { height: 46px; gap: 6px; background: #f4f7fa; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); overflow: hidden; }
-.verify img { width: 131px; height: 42px; }
+.verify button { height: 46px; gap: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--muted); overflow: hidden; }
+.verify img { width: 131px; height: 42px; background: white; }
 @media (max-width: 820px) {
   .login-panel { grid-template-columns: 1fr; max-width: 440px; }
-  .login-screen { padding: 16px; }
+  .login-screen { padding: 68px 16px 16px; }
   .identity { padding: 26px; }
   .identity .brand { font-size: 22px; }
   .identity-title { font-size: 14px; letter-spacing: .06em; margin-top: 8px; }

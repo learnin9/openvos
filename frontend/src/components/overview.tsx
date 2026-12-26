@@ -1,5 +1,5 @@
 import { Cable, ChevronRight, CircleCheckBig, Clock3, ListChecks, LogOut, Maximize,
-  Minimize, Moon, Network, Phone, RadioTower, RefreshCw, Sun, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
+  Minimize, Network, Phone, RadioTower, RefreshCw, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DashboardData } from "../lib/dashboard";
 import { failureName, micros, type ReportRow } from "../lib/reports";
@@ -8,6 +8,7 @@ import { reportWarning } from "./report-management";
 import { count, readAccess, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
 import { CustomerTree, FailureRing, FinanceCard } from "./overview-distribution";
 import { OverviewTrend } from "./overview-trend";
+import { ThemeToggle } from "./theme-toggle";
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -154,7 +155,7 @@ function Alerts({ data, totals, warning, review }: {
   </section>;
 }
 
-function Tools({ logout, dark, toggleTheme }: { logout: () => void; dark: boolean; toggleTheme: () => void }) {
+function Tools({ logout }: { logout: () => void }) {
   const [full,setFull] = useState(Boolean(document.fullscreenElement));
   const [failed,setFailed] = useState(false);
   useEffect(() => {
@@ -170,23 +171,15 @@ function Tools({ logout, dark, toggleTheme }: { logout: () => void; dark: boolea
     } catch { setFailed(true); }
   }
   return <div className="inline themes">
-    <button className="square" aria-label="深色面板" title="切换深浅主题" aria-pressed={dark} onClick={toggleTheme}>
-      {dark ? <Sun size={18}/> : <Moon size={18}/>}</button>
-    {document.fullscreenEnabled && <button className="square" aria-label={full ? "退出全屏" : "全屏展示"} title={full ? "退出全屏" : "全屏展示"} onClick={toggleFull}>
+    <ThemeToggle />
+    {document.fullscreenEnabled && <button aria-label={full ? "退出全屏" : "全屏展示"} title={full ? "退出全屏" : "全屏展示"} onClick={toggleFull}>
       {full ? <Minimize size={18}/> : <Maximize size={18}/>}</button>}
     {failed && <small role="status">全屏不可用</small>}
-    <button className="square" aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17}/></button>
+    <button aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17}/></button>
   </div>;
 }
 
 export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void }) {
-  const [dark,setDark] = useState(() => {
-    try { return localStorage.getItem("openvos-overview-theme") === "dark"; } catch { return false; }
-  });
-  function toggleTheme() {
-    setDark(!dark);
-    try { localStorage.setItem("openvos-overview-theme",dark ? "light" : "dark"); } catch { /* 本次访问仍可切换 */ }
-  }
   const { data, error, retry, retrying } = useSnapshot(readOverview,60);
   const totals = useMemo(() => data && summarize(data),[data]);
   const [drill, setDrill] = useState<{ title: string; query: string }>();
@@ -200,7 +193,7 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
     setDrill({ title:row ? row.key+" · "+failureName(row) : "待核对", query:params.toString() });
   }
   return <div className="overview">
-    <div className="ov-page" data-theme={dark ? "dark" : "light"}>
+    <div className="ov-page">
       <header className="spread">
         <div className="heading">{menu}<h1>运营总览</h1></div>
         <div className="toolbar">
@@ -208,7 +201,7 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
           <small className="inline"><Clock3 size={16}/>报表读取于 {data ?
             <time dateTime={data.observedAt}>{timestamp.format(new Date(data.observedAt))}（北京时间）</time> : "—"}</small>
         </div>
-        <Tools logout={logout} dark={dark} toggleTheme={toggleTheme}/>
+        <Tools logout={logout}/>
       </header>
       {warning && <div className="ov-warning" role="status"><TriangleAlert size={17}/>{warning}
         {error ? <button onClick={retry} aria-disabled={retrying}>{retrying ? "正在重试…" : "重试"}</button> :

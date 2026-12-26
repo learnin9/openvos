@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useDialog } from "./use-dialog";
 import type { QuotePreset } from "./rate-editor";
 import type { RecordDefaults } from "../lib/record-filters";
+import { money } from "../lib/reports";
 import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Mapping, Match, MonthlyMinimumSettlement, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
 
 type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
@@ -169,8 +170,8 @@ function MonthlyMinimumFields({ account }: { account: Account }) {
   }, [account.id]);
 
   return <>
-    <p>{account.code} · {account.name} · 当前余额 {account.balance} 元</p>
-    {account.monthlyMinimumDue && <p>本期最低消费 {account.monthlyMinimumActive} 元，下次月结 {new Date(account.monthlyMinimumDue).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间）。</p>}
+    <p>{account.code} · {account.name} · 当前余额 {money(account.balance)} 元</p>
+    {account.monthlyMinimumDue && <p>本期最低消费 {money(account.monthlyMinimumActive)} 元，下次月结 {new Date(account.monthlyMinimumDue).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false })}（北京时间）。</p>}
     {!account.closed && <>
       <label>月最低消费<span className="amount-field"><input name="monthlyMinimum" inputMode="decimal" required
         aria-describedby="minimum-help" pattern="[0-9]{1,6}([.][0-9]{1,6})?" defaultValue={account.monthlyMinimum ?? "0"} /><span>元</span></span></label>
@@ -178,8 +179,8 @@ function MonthlyMinimumFields({ account }: { account: Account }) {
     </>}
     <h3>最近 12 期月结流水</h3>
     {error ? <p role="alert">{error}</p> : !entries ? <p role="status">正在读取流水…</p> : entries.length === 0 ? <p>暂无月结流水</p> :
-      <ul>{entries.map(entry => <li key={entry.month}><strong>{entry.month}</strong> · 最低消费 {entry.minimum} 元 · 已消费 {entry.consumption} 元
-        <br />补扣 {entry.amount} 元 · 余额 {entry.balanceBefore} → {entry.balanceAfter} 元</li>)}</ul>}
+      <ul>{entries.map(entry => <li key={entry.month}><strong>{entry.month}</strong> · 最低消费 {money(entry.minimum)} 元 · 已消费 {money(entry.consumption)} 元
+        <br />补扣 {money(entry.amount)} 元 · 余额 {money(entry.balanceBefore)} → {money(entry.balanceAfter)} 元</li>)}</ul>}
   </>;
 }
 
@@ -195,7 +196,7 @@ function Fields({ mode, data, defaults, mapping, extension, trunk, inbound, outb
   if (mode === "preview") return <PreviewFields data={data} mapping={previewMapping} />;
   if (minimumAccount) return <MonthlyMinimumFields account={minimumAccount} />;
   if (creditAccount) return <>
-    <p>{"number" in creditAccount ? "运营商 " + creditAccount.number : "客户 " + creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p>
+    <p>{"number" in creditAccount ? "运营商 " + creditAccount.number : "客户 " + creditAccount.code} · {creditAccount.name} · 当前余额 {money(creditAccount.balance)} 元</p>
     <CreditLimit value={creditAccount.creditLimit} />
     {"checkBalance" in creditAccount && !creditAccount.checkBalance && <p>该运营商已关闭余额校验，额度暂不限制新呼出。</p>}
   </>;
@@ -204,7 +205,7 @@ function Fields({ mode, data, defaults, mapping, extension, trunk, inbound, outb
       <label>运营商名称<input name="name" defaultValue={carrierAccount?.name} required maxLength={64} /></label>
       <label>运营商结算账号<input name="number" defaultValue={carrierAccount?.number} required maxLength={64} /></label>
     </div>
-    {carrierAccount && <p>当前余额 {carrierAccount.balance} 元 · 欠费额度 {carrierAccount.creditLimit} 元。修改账号不会转移或清空余额。</p>}
+    {carrierAccount && <p>当前余额 {money(carrierAccount.balance)} 元 · 欠费额度 {money(carrierAccount.creditLimit)} 元。修改账号不会转移或清空余额。</p>}
     <BillingMode value={carrierAccount?.billingMode ?? "postpaid"} />
     {!carrierAccount && <CreditLimit />}
     <label>默认成本费率组

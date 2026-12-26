@@ -3,6 +3,7 @@ import { ChevronDown, Inbox, RotateCcw, Search } from "lucide-react";
 import { ReactNode, useId, useRef, useState } from "react";
 import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
 import { AmountComparison, amountInMicros, matchesAmount, normalizeIP, overviewRecords } from "../lib/record-filters";
+import { micros, money } from "../lib/reports";
 import { callerSetup } from "../lib/dial";
 import type { EditItem } from "./editor";
 import type { RemovalTarget } from "./removal-dialog";
@@ -147,7 +148,7 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
           <button type="button" className="row-edit" disabled={pending} aria-label={"恢复账户 " + a.code}
             onClick={() => remove({ section, id: a.id, action: "restore" })}>恢复</button>
         </div> };
-        const balanceHold = Boolean(a.monthlyMinimumDue || a.monthlyMinimumHold) && Number(a.balance) <= 0;
+        const balanceHold = Boolean(a.monthlyMinimumDue || a.monthlyMinimumHold) && micros(a.balance) <= 0n;
         return { ...record, balanceHold, controls: <div className="directions">{record.controls}
           <button type="button" className="row-edit" disabled={pending} aria-label={"编辑账户 " + a.code}
             onClick={() => edit({ mode: "accounts", accountProfile: a })}>编辑</button>
@@ -246,7 +247,11 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
 function cell(title: string, text: string) {
   if (title === "主叫映射条件" && /未开|拒呼|核对|不可用/.test(text)) return <span className="mapping-issue">{text}</span>;
   if (title === "注册状态") return <span className={text === "在线" ? "online" : "offline"}>{text}</span>;
-  if (title === "余额（元）" && text.startsWith("-")) return <span className="debt">{text}</span>;
+  // 只格式化可见单元格，保留搜索、筛选和编辑使用的原始金额。
+  if (title.endsWith("（元）") && /^-?\d/.test(text)) {
+    const amount = money(text);
+    return title === "余额（元）" && amount.startsWith("-") ? <span className="debt">{amount}</span> : amount;
+  }
   if (title === "中继状态" && text !== "—") {
     return <span className={text === "双向正常" || text === "已注册" ? "online" : text === "主动探测失败" ? "offline probe-failed" : "offline"}>{text}</span>;
   }

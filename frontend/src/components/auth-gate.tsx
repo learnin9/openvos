@@ -3,6 +3,7 @@ import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Captcha, request, Session } from "../lib/access";
 import { useDialog } from "./use-dialog";
+import { ThemeToggle } from "./theme-toggle";
 
 type GateProps = { children: (logout: () => void) => ReactNode };
 const minPasswordLength = 8;
@@ -121,6 +122,7 @@ function Login({ change, expired, success, logout }: {
     } finally { setBusy(false); }
   }
   return <main className="login-screen">
+    <ThemeToggle />
     <div className="login-panel">
       <section className="identity" aria-label="OpenVOS 系统">
         <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="56" height="56" />OpenVOS</div>

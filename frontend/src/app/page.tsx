@@ -18,6 +18,7 @@ import { CallMonitor } from "../components/call-monitor";
 import { SignalConsole } from "../components/signal-console";
 import { AuditLogs } from "../components/audit-logs";
 import { Overview } from "../components/overview";
+import { ThemeToggle } from "../components/theme-toggle";
 import { relatedRecords } from "../lib/record-filters";
 import { Access, AccessSection, Section, TrunkOptionsStatus, initial, request, titles, sectionTitle, groupLabel, isReport } from "../lib/access";
 
@@ -225,6 +226,7 @@ function Dashboard({ logout }: { logout: () => void }) {
         {menuToggle}
         <span>{navigationGroup(section).name}</span><ChevronRight size={15} /><b>{title}</b>
         <small aria-live="polite">{!operations && (busy ? "正在加载…" : !report && !history && time && "配置更新于 " + time)}</small>
+        <ThemeToggle />
         {!operations && <button aria-label="刷新数据" title="刷新数据" disabled={busy} onClick={refresh}><RefreshCw size={17} /></button>}
         <button aria-label="退出登录" title="退出登录" onClick={logout}><LogOut size={17} /><span>退出</span></button>
       </div>

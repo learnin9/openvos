@@ -7,7 +7,7 @@ const series: Record<string, Metric[]> = {
   "平均通话时长": ["acd"],
   "应收与成本": ["sale", "cost", "profit"],
 };
-const colors = ["#126cba", "#087766", "#a7540c"];
+const colors = ["var(--chart-blue)", "var(--accent)", "var(--chart-orange)"];
 
 function timeline(rows: ReportRow[], group: ReportGroup, start: string, end: string, checkedAt: string) {
   const buckets = new Map(rows.map(row => [row.key, row]));
@@ -63,10 +63,10 @@ export function ReportTrend({ rows, group, start, end, checkedAt }: {
       <div className="trend-graph">
         <svg viewBox="0 0 1000 160" preserveAspectRatio="none" aria-hidden="true">
           {[8, 80, 152].map(y => <path key={y} d={"M0 " + y + "h1000"} stroke="var(--line)" strokeDasharray="4 4"/>)}
-          <path d={"M0 " + chart.y(0) + "h1000"} stroke="#bdcbd5" />
+          <path d={"M0 " + chart.y(0) + "h1000"} stroke="var(--line)" />
           {chart.paths.map((path, i) => <path key={i} d={path} fill="none" stroke={colors[i]}
             strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinecap="round" />)}
-          <path d={"M" + chart.x(index) + " 0v160"} stroke="#8798ac" />
+          <path d={"M" + chart.x(index) + " 0v160"} stroke="var(--field-border)" />
         </svg>
         {chart.data.map((row, i) => Number.isFinite(row[index]) && <i key={i} style={{
           background: colors[i], left: chart.x(index) / 10 + "%", top: chart.y(row[index]),

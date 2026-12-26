@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import "./signal-console.css";
 import "./reports.css";
 import "./dashboard.css";
+import { initialThemeScript } from "../lib/theme";
 
 export const metadata = {
   title: "OpenVOS 系统 · 运营总览",
@@ -12,5 +13,8 @@ export const metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return <html lang="zh-CN"><body>{children}</body></html>;
+  return <html lang="zh-CN" suppressHydrationWarning>
+    <head><script dangerouslySetInnerHTML={{ __html: initialThemeScript }} /></head>
+    <body>{children}</body>
+  </html>;
 }

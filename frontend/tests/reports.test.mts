@@ -28,9 +28,17 @@ test("精确加总六位小数、超过 int64 的金额和单独的实扣流水"
   assert.equal(total.cost, "0.100001");
   assert.equal(total.profit, "9223372036854.675807");
   assert.equal(total.carrierDebit, "0.000001");
+});
+
+test("金额至少显示两位小数，仅去掉多余尾零，保留微元与大额精度", () => {
+  assert.equal(money("0"), "0.00");
+  assert.equal(money("100"), "100.00");
+  assert.equal(money("12.3"), "12.30");
+  assert.equal(money("0.000001"), "0.000001");
   assert.equal(money("-0.000001"), "-0.000001");
   assert.equal(money("100.100000"), "100.10");
   assert.equal(money("-1.230100"), "-1.2301");
+  assert.equal(money("9223372036854.775807"), "9223372036854.775807");
 });
 
 test("按总数计算应答率与毛利率，未结束应答不计入 ACD", () => {

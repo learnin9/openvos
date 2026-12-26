@@ -1,6 +1,7 @@
 import { Inbox } from "lucide-react";
 import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import { Access, CallRecord, CallTotals, HistoryPage, Recharge, request, titles } from "../lib/access";
+import { micros, money } from "../lib/reports";
 import { CallExports } from "./call-exports";
 import { CallPeriod, CallTimeRange } from "./call-time-range";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
@@ -29,9 +30,9 @@ function outcome(c: CallRecord) {
 
 function pricing(row: CallRecord) {
   if (row.direction === "inbound") return "免费";
-  if (row.endedBy === "failed" || row.endedBy === "cancelled") return "未接通 · 0 元";
-  if (row.debit) return "已扣 " + row.debit.amount + " 元";
-  if (row.charges) return row.charges.sale === "0" ? "零价 · 0 元" : "已核算 · 未扣费";
+  if (row.endedBy === "failed" || row.endedBy === "cancelled") return "未接通 · 0.00 元";
+  if (row.debit) return "已扣 " + money(row.debit.amount) + " 元";
+  if (row.charges) return micros(row.charges.sale) === 0n ? "零价 · 0.00 元" : "已核算 · 未扣费";
   if (row.pricingIssue) return "待核对";
   if (!row.endedAt) return "待挂断";
   if (!row.answeredAt) return "缺少接听事件";
@@ -56,10 +57,10 @@ export function CallDetails({ row, customer }: { row: CallRecord; customer: bool
     <div><dt>结束时间</dt><dd>{date(row.endedAt, callTimeZone)}</dd></div>
     <div><dt>INVITE 响应</dt><dd>{row.sipCode || "—"}{row.failureReason && " · " + outcome(row)}</dd></div>
     {row.charges && <>
-      <div><dt>客户应收</dt><dd>{row.charges.sale} 元 · 计费 {row.charges.saleSeconds} 秒</dd></div>
+      <div><dt>客户应收</dt><dd>{money(row.charges.sale)} 元 · 计费 {row.charges.saleSeconds} 秒</dd></div>
       {!customer && <>
-        <div><dt>运营商成本</dt><dd>{row.charges.cost} 元 · 计费 {row.charges.costSeconds} 秒</dd></div>
-        <div><dt>毛利</dt><dd>{row.charges.profit} 元</dd></div>
+        <div><dt>运营商成本</dt><dd>{money(row.charges.cost)} 元 · 计费 {row.charges.costSeconds} 秒</dd></div>
+        <div><dt>毛利</dt><dd>{money(row.charges.profit)} 元</dd></div>
       </>}
     </>}
     {row.debit && <DebitDetails label="客户" debit={row.debit} />}
@@ -72,9 +73,9 @@ export function CallDetails({ row, customer }: { row: CallRecord; customer: bool
 function DebitDetails({ label, debit }: { label: string; debit: NonNullable<CallRecord["debit"]> }) {
   return <>
     <div><dt>{label}扣费时间</dt><dd>{date(debit.createdAt, callTimeZone)}</dd></div>
-    <div><dt>{label}实际扣费</dt><dd>{debit.amount} 元</dd></div>
-    <div><dt>{label}扣费前余额</dt><dd>{debit.balanceBefore} 元</dd></div>
-    <div><dt>{label}扣费后余额</dt><dd>{debit.balanceAfter} 元</dd></div>
+    <div><dt>{label}实际扣费</dt><dd>{money(debit.amount)} 元</dd></div>
+    <div><dt>{label}扣费前余额</dt><dd>{money(debit.balanceBefore)} 元</dd></div>
+    <div><dt>{label}扣费后余额</dt><dd>{money(debit.balanceAfter)} 元</dd></div>
   </>;
 }
 
@@ -88,10 +89,11 @@ const internalColumns = [4, 5, 6, 8, 9];
 function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
   if ("amount" in row) {
     const account = row.carrierAccountId ? `运营商 · ${row.carrierName} · ${row.accountCode}` : "客户 · " + row.accountCode;
-    return [date(row.createdAt, callTimeZone), account, <strong key="amount" className="credit">+{row.amount}</strong>,
-      row.balanceBefore, row.balanceAfter, row.operator, row.reference, row.note || "—"];
+    return [date(row.createdAt, callTimeZone), account, <strong key="amount" className="credit">+{money(row.amount)}</strong>,
+      money(row.balanceBefore), money(row.balanceAfter), row.operator, row.reference, row.note || "—"];
   }
   const incoming = row.direction === "inbound";
+  const charge = (value?: string) => value == null ? (incoming ? "0.00" : "—") : money(value);
   let duration = "—";
   if (row.answeredAt && row.endedAt) {
     const ms = Date.parse(row.endedAt) - Date.parse(row.answeredAt);
@@ -104,8 +106,7 @@ function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
   const values = [date(row.createdAt, callTimeZone), <span key="direction" className={incoming ? "online" : "offline"}>{incoming ? "呼入" : "呼出"}</span>,
     <span className="call-stack" key="numbers"><span>{row.caller || "—"}</span><span>{row.called}</span></span>,
     row.account, settlementLabel(row), trunkCell, row.trunkIp || "—",
-    row.charges?.sale ?? (incoming ? "0" : "—"), row.charges?.cost ?? (incoming ? "0" : "—"),
-    row.charges?.profit ?? (incoming ? "0" : "—"),
+    charge(row.charges?.sale), charge(row.charges?.cost), charge(row.charges?.profit),
     <span className="call-stack" key="outcome"><span className={row.failureReason === "over_limit" ? "debt" : undefined}>
       {outcome(row)}{duration !== "—" && " · " + duration}</span><small>{pricing(row)}</small></span>];
   return customer ? values.filter((_, i) => !internalColumns.includes(i)) : values;
@@ -114,9 +115,9 @@ function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
 function ReportTotals({ totals }: { totals: CallTotals }) {
   return <dl aria-label="账期汇总" className="call-totals">
     <div><dt>呼叫记录</dt><dd>{totals.count} 条 · 已核算 {totals.rated} 条</dd></div>
-    <div><dt>客户应收</dt><dd>{totals.sale} 元</dd></div>
-    {totals.cost !== undefined && <div><dt>运营商核算成本</dt><dd>{totals.cost} 元</dd></div>}
-    {totals.profit !== undefined && <div><dt>毛利</dt><dd>{totals.profit} 元</dd></div>}
+    <div><dt>客户应收</dt><dd>{money(totals.sale)} 元</dd></div>
+    {totals.cost !== undefined && <div><dt>运营商核算成本</dt><dd>{money(totals.cost)} 元</dd></div>}
+    {totals.profit !== undefined && <div><dt>毛利</dt><dd>{money(totals.profit)} 元</dd></div>}
   </dl>;
 }
 

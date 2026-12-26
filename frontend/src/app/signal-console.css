@@ -6,7 +6,7 @@
 .signal-controls [role=status] { color: var(--ink); }
 .signal-controls a, .settings-card a.row-edit { color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; padding-inline: 4px; }
 .signal-controls a:hover, .settings-card a.row-edit:hover { text-decoration: underline; }
-.signal-shell { display: flex; flex-direction: column; background: #101b29; color: #e0edf5; border-radius: 12px; overflow: hidden; }
+.signal-shell { display: flex; flex-direction: column; background: #101b29; color: #e0edf5; border-radius: var(--card-radius); overflow: hidden; }
 .signal-shell.expanded { position: fixed; inset: 0; border-radius: 0; z-index: 10; }
 body:has(.signal-shell.expanded) { overflow: hidden; }
 .signal-shell header { justify-content: flex-start; gap: 10px; padding: 6px 12px 6px 18px; background: #182a3c; }

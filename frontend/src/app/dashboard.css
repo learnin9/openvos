@@ -5,41 +5,26 @@
   color: var(--ink);
   line-height: 1.5;
   padding: 22px clamp(18px, 2vw, 40px) 26px;
-  --bg: #f4f7fa;
-  --card: #fff;
   --dim: var(--muted);
   --blue: #245b90;
   --teal: var(--accent);
   --red: #b52935;
-  --amber: #924b0c;
+  --amber: var(--warning);
   --grid: #dae3eb;
   --sky: #306ea5;
   --mint: #088470;
   --violet: #7163ae;
   --orange: #c47b25;
-  --soft: #f1f5f8;
-  --highlight: #edf7f5;
   --g: 16px;
-  color-scheme: light;
 }
-.ov-page[data-theme="dark"] {
-  --bg: #0a1324;
-  --card: #14233c;
-  --ink: #eff6ff;
-  --dim: #b1c1d8;
-  --line: #283c5b;
+:root[data-theme="dark"] .ov-page {
   --grid: #334661;
   --blue: #87b3ff;
-  --teal: #42debe;
   --red: #ff919b;
-  --amber: #ffc37f;
-  --soft: #1d304d;
-  --highlight: #143a41;
   --sky: #6999ff;
   --mint: #28c6ad;
   --orange: #efac62;
   --violet: #b09bfa;
-  color-scheme: dark;
 }
 .ov-page > :is(header, footer, .ov-grid, .ov-warning) { max-width: 1690px; margin-inline: auto; }
 .ov-page .inline, .ov-page .spread, .ov-page .heading, .ov-page .toolbar, .ov-page .service, .ov-page .seg, .ov-page .legend, .ov-page .issue { display: flex; align-items: center; gap: 9px; }
@@ -53,10 +38,10 @@
 .ov-page .service:hover { color: var(--teal); text-decoration: underline; text-underline-offset: 4px; }
 .ov-page .dot { display: inline-block; flex: none; border-radius: 50%; height: 8px; width: 8px; background: var(--mint); }
 .ov-page .service .dot { margin-right: 6px; }
-.ov-page .square { display: grid; place-items: center; border-radius: 8px; color: var(--dim); width: 40px; height: 40px; background: var(--card); border: 1px solid var(--line); }
-.ov-page .square:hover, .ov-page .seg button:hover, .ov-page .issue:hover, .ov-page .reason:hover { background: var(--highlight); color: var(--teal); }
+.ov-page .themes button { display: grid; place-items: center; border-radius: var(--control-radius); color: var(--dim); width: 40px; height: 40px; background: var(--card); border: 1px solid var(--line); }
+.ov-page .themes button:hover, .ov-page .seg button:hover, .ov-page .issue:hover, .ov-page .reason:hover { background: var(--highlight); color: var(--teal); }
 .ov-page .ov-grid { display: grid; gap: var(--g); grid-template-columns: repeat(12,minmax(0,1fr)); }
-.ov-page .ov-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; padding: 20px 22px; }
+.ov-page .ov-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--card-radius); min-width: 0; padding: 20px 22px; }
 .ov-page .ov-card.metrics {
   grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
   gap: 1px; background: var(--line); padding: 0; overflow: hidden;
@@ -167,8 +152,10 @@
 .ov-page .ov-empty { color: var(--dim); display: flex; flex: 1; align-items: center; justify-content: center; gap: 10px; text-align: center; min-height: 100px; }
 .ov-page .ov-warning { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 15px; margin-bottom: 14px; background: var(--card); color: var(--amber); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
 .ov-page .ov-warning :is(a, button) { color: var(--teal); text-decoration: underline; text-underline-offset: 3px; padding-block: 4px; }
-.ov-page .issues { flex: 1; display: flex; flex-direction: column; max-height: 242px; overflow: auto; margin-bottom: 9px; }
-.ov-page .probe-unknown { color: var(--dim); font-size: 13px; padding: 10px 4px; }
+.ov-page .issues { flex: 1 0 auto; display: flex; flex-direction: column; margin-bottom: 9px; }
+.ov-page .issues:has(.issue:nth-child(4)) .issue { min-height: 60px; padding-block: 8px; }
+.ov-page .issues:has(.issue:nth-child(5)) .issue { min-height: 50px; padding-block: 3px; }
+.ov-page .probe-unknown { color: var(--dim); font-size: 13px; padding: 5px 4px; }
 .ov-page .probe-unknown:hover { color: var(--teal); }
 .ov-page .job span { display: flex; align-items: center; }
 .ov-page .treecol, .ov-page .tree-cell { flex-basis: 0; }
@@ -184,12 +171,9 @@
 .ov-page .center small { max-width: 68%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width:1600px) and (min-height:980px) {
   .ov-page { padding-bottom: 14px; }
-  .ov-page .metric { padding: 20px 24px; font-size: 2.25rem; }
+  .ov-page .metric { padding: 18px 24px; font-size: 2.25rem; }
+  .ov-page footer { margin-top: 12px; }
   .ov-page .chart { min-height: 240px; }
-  .ov-page .issues { max-height: 280px; }
-  .ov-page .issues:has(.issue:nth-child(4)) .issue { min-height: 60px; padding-block: 8px; }
-  .ov-page .issues:has(.issue:nth-child(5)) .issue { min-height: 50px; padding-block: 3px; }
-  .ov-page .probe-unknown { padding-block: 5px; }
   .ov-page .tree { min-height: 214px; }
   .ov-page .reason, .ov-page .legend, .ov-page .tree-cell { font-size: 14px; }
   .ov-page small, .ov-page .job, .ov-page .debit, .ov-page .plot text { font-size: 13px; }
@@ -221,7 +205,6 @@
   .ov-page .toolbar { width: 100%; justify-content: space-between; order: 1; }
   .ov-page header { row-gap: 8px; margin-bottom: 14px; }
   .ov-page .heading { gap: 6px; }
-  .ov-page .issues { max-height: none; }
 }
 @media (max-width:755px) {
   .ov-page .lower { grid-column: span 12; }
@@ -240,7 +223,7 @@
   .ov-page .access-card > svg { grid-area: 1 / 2; }
   .ov-page .toolbar { gap: 6px; }
   .ov-page .themes { gap: 5px; }
-  .ov-page .square { width: 36px; height: 40px; }
+  .ov-page .themes button { width: 36px; height: 40px; }
   .ov-page .metric .label { font-size: 13px; gap: 5px; }
   .ov-page .metric { padding: 13px 12px; font-size: 1.375rem; }
   .ov-page .heading h1 { font-size: 20px; }
@@ -268,9 +251,9 @@
   .ov-page .reasons { width: 100%; }
 }
 @media (pointer:coarse) {
-  .ov-page .square, .ov-page .lower .heading, .ov-page .seg button, .ov-page .reason, .ov-page .job,
+  .ov-page .themes button, .ov-page .lower .heading, .ov-page .seg button, .ov-page .reason, .ov-page .job,
   .ov-page .ov-warning :is(a, button), .ov-page .service { min-height: 44px; }
-  .ov-page .square { min-width: 44px; }
+  .ov-page .themes button { min-width: 44px; }
   .ov-page .tree-list .tree-cell { min-height: 44px; }
   .ov-page .issue small { white-space: normal; overflow-wrap: anywhere; }
 }
@@ -290,7 +273,7 @@
   .ov-page .ov-card { padding: 12px 18px; }
   .ov-page .metric { padding-block: 12px; gap: 4px; }
   .ov-page .issue { min-height: 56px; padding-block: 6px; }
-  .ov-page .issues { max-height: 178px; margin-bottom: 4px; }
+  .ov-page .issues { margin-bottom: 4px; }
   .ov-page .chart { min-height: 168px; }
   .ov-page .lower .heading { margin-bottom: 9px; }
   .ov-page .tree { min-height: 152px; }
