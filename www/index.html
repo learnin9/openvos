@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0c0c">
+  <title>OpenVOS 系统 · 开源 VOS 与 SIP 话务批发平台</title>
+  <meta name="description" content="OpenVOS 系统是基于 Debian 13、OpenSIPS 4.0.x 和 RTPengine 的开源 VOS 平台，支持 SIP 中继、话务路由、计费对账和呼叫监控，并提供 VOS3000 功能对标。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="OpenVOS 系统 · 开源 VOS 与 SIP 话务批发平台">
+  <meta property="og:description" content="基于 Debian 13、OpenSIPS 4.0.x 和 RTPengine，自主部署 SIP 话务批发系统。">
+  <meta property="og:image" content="img/platform.webp">
+  <link rel="icon" type="image/svg+xml" href="openvos-badge.svg">
+  <link rel="stylesheet" href="css/site.css">
+  <script defer src="js/en.js"></script>
+  <script defer src="js/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#top">
+        <img src="openvos-badge.svg" width="32" height="32" alt="">
+        <span>OpenVOS</span>
+      </a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" hidden>
+        <span></span><span></span><span class="sr-only" data-i18n="menu">菜单</span>
+      </button>
+      <nav id="site-nav" class="site-nav" aria-label="主要导航" data-i18n-label="navLabel">
+        <a href="#capabilities" data-i18n="navFeatures">产品能力</a>
+        <a href="#performance" data-i18n="navPerformance">性能指标</a>
+        <a href="#compare" data-i18n="navCompare">VOS3000 对标</a>
+        <a href="#deploy" data-i18n="navDeploy">部署方式</a>
+      </nav>
+      <div class="header-actions">
+        <button class="language" type="button" aria-label="Switch to English" lang="en" hidden>EN</button>
+        <a class="button button-outline header-source" href="https://github.com/learnin9/openvos" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section id="top" class="hero" aria-roledescription="轮播" aria-label="产品介绍" data-i18n-label="heroLabel" data-i18n-role="carouselRole">
+      <div class="slides">
+        <article id="slide-platform" class="slide is-active" aria-roledescription="幻灯片" aria-label="1 / 4" data-i18n-role="slideRole">
+          <picture class="slide-photo">
+            <source media="(max-width: 650px)" srcset="img/platform-mobile.webp">
+            <img src="img/platform.webp" alt="" fetchpriority="high" width="1680" height="900">
+          </picture>
+          <div class="wrap slide-inner">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="signal-dot"></span><span data-i18n="heroKicker">开源 VOS 系统</span></p>
+              <h1 class="hero-title"><span data-i18n="heroTitle1">在自己的服务器上</span><span data-i18n="heroTitle2">运行 SIP 话务平台</span></h1>
+              <p class="hero-text" data-i18n="heroText">OpenVOS 是面向话务批发的开源 VOS 系统。基于 Debian 13、OpenSIPS 4.0.x 与 RTPengine，在一个管理端完成接入、路由、计费和对账。</p>
+              <div class="hero-actions">
+                <a class="button button-primary" href="https://github.com/learnin9/openvos" target="_blank" rel="noopener noreferrer"><span data-i18n="sourceCta">查看开源项目</span><span aria-hidden="true">↗</span></a>
+                <a class="text-link" href="#compare"><span data-i18n="compareCta">查看 VOS3000 功能对标</span><span aria-hidden="true">↓</span></a>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article id="slide-routing" class="slide" aria-roledescription="幻灯片" aria-label="2 / 4" data-i18n-role="slideRole" inert>
+          <picture class="slide-photo">
+            <source media="(max-width: 650px)" srcset="img/routing-mobile.webp">
+            <img src="img/routing.webp" alt="" loading="lazy" width="1680" height="900">
+          </picture>
+          <div class="wrap slide-inner">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="signal-dot"></span><span data-i18n="routeKicker">SIP 中继与话务路由</span></p>
+              <h2 class="hero-title"><span data-i18n="routeTitle1">接入客户与运营商，</span><span data-i18n="routeTitle2">按业务规则选路</span></h2>
+              <p class="hero-text" data-i18n="routeText">固定 IP 与动态注册中继统一管理。呼入按运营商和 DID 匹配，呼出按账户、最长前缀和优先级选路。上线前可预览规则命中及送出号码。</p>
+              <div class="hero-actions">
+                <a class="button button-primary" href="#capabilities"><span data-i18n="routeCta">查看接入与路由</span><span aria-hidden="true">↓</span></a>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article id="slide-operations" class="slide" aria-roledescription="幻灯片" aria-label="3 / 4" data-i18n-role="slideRole" inert>
+          <picture class="slide-photo">
+            <source media="(max-width: 650px)" srcset="img/operations-mobile.webp">
+            <img src="img/operations.webp" alt="" loading="lazy" width="1680" height="900">
+          </picture>
+          <div class="wrap slide-inner">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="signal-dot"></span><span data-i18n="opsKicker">计费、对账与运维</span></p>
+              <h2 class="hero-title"><span data-i18n="opsTitle1">每一通的去向，</span><span data-i18n="opsTitle2">每一笔的明细</span></h2>
+              <p class="hero-text" data-i18n="opsText">核对客户应收、运营商成本和毛利，按账期导出话单。遇到失败呼叫，可沿着接入、号码改写、路由和应答逐步排查。</p>
+              <div class="hero-actions">
+                <a class="button button-primary" href="#compare"><span data-i18n="opsCta">查看计费与运维能力</span><span aria-hidden="true">↓</span></a>
+              </div>
+            </div>
+          </div>
+        </article>
+        <article id="slide-cluster" class="slide" aria-roledescription="幻灯片" aria-label="4 / 4" data-i18n-role="slideRole" inert>
+          <picture class="slide-photo">
+            <source media="(max-width: 650px)" srcset="img/cluster-mobile.webp">
+            <img src="img/cluster.webp" alt="" loading="lazy" width="1680" height="900">
+          </picture>
+          <div class="wrap slide-inner">
+            <div class="hero-copy">
+              <p class="eyebrow"><span class="signal-dot"></span><span data-i18n="clusterKicker">集群部署方案</span></p>
+              <h2 class="hero-title"><span data-i18n="clusterTitle1">按话务负载</span><span data-i18n="clusterTitle2">规划各层节点</span></h2>
+              <p class="hero-text" data-i18n="clusterText">集群方案将 OpenSIPS 信令节点、RTPengine 媒体节点、OpenVOS 业务节点与 MariaDB 数据库互联。可按呼叫峰值规划信令资源，按同时通话量规划媒体带宽。</p>
+              <p class="deployment-scope" data-i18n="clusterScope">当前已验证 Debian 13 单节点部署。</p>
+              <div class="hero-actions">
+                <a class="button button-primary" href="#performance"><span data-i18n="performanceCta">查看性能指标</span><span aria-hidden="true">↓</span></a>
+                <a class="text-link" href="#deploy"><span data-i18n="deployCta">查看部署方式</span><span aria-hidden="true">↓</span></a>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <div class="wrap hero-controls" hidden>
+        <div class="slide-select" role="group" aria-label="选择幻灯片" data-i18n-label="slideSelect">
+          <button type="button" class="slide-button" aria-current="true" aria-controls="slide-platform"><span class="slide-track" aria-hidden="true"></span><span data-i18n="slidePlatform">开源话务平台</span></button>
+          <button type="button" class="slide-button" aria-controls="slide-routing"><span class="slide-track" aria-hidden="true"></span><span data-i18n="slideRouting">接入与路由</span></button>
+          <button type="button" class="slide-button" aria-controls="slide-operations"><span class="slide-track" aria-hidden="true"></span><span data-i18n="slideOps">计费与运维</span></button>
+          <button type="button" class="slide-button" aria-controls="slide-cluster"><span class="slide-track" aria-hidden="true"></span><span data-i18n="slideCluster">集群部署方案</span></button>
+        </div>
+        <div class="slide-arrows" role="group" aria-label="轮播控制" data-i18n-label="slideControls">
+          <button type="button" class="icon-button slide-prev" aria-label="上一张" data-i18n-label="prev"><span aria-hidden="true">←</span></button>
+          <button type="button" class="icon-button slide-next" aria-label="下一张" data-i18n-label="next"><span aria-hidden="true">→</span></button>
+          <button type="button" class="icon-button slide-play" aria-label="暂停自动轮播"><span aria-hidden="true"></span></button>
+        </div>
+        <span class="sr-only slide-announcement" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="stack" aria-labelledby="stack-title">
+      <div class="wrap stack-inner">
+        <h2 id="stack-title" class="stack-title"><span class="signal-dot"></span><span data-i18n="stackTitle">致敬开源项目</span></h2>
+        <a href="https://www.opensips.org/" target="_blank" rel="noopener noreferrer"><strong>OpenSIPS <span>4.0.x</span></strong><small data-i18n="stackSip">SIP 信令 · 官方网站</small><span class="stack-arrow" aria-hidden="true">↗</span></a>
+        <a href="https://github.com/sipwise/rtpengine" target="_blank" rel="noopener noreferrer"><strong>RTPengine</strong><small data-i18n="stackRtp">语音媒体 · GitHub</small><span class="stack-arrow" aria-hidden="true">↗</span></a>
+        <a href="https://www.debian.org/releases/trixie/" target="_blank" rel="noopener noreferrer"><strong>Debian <span>13</span></strong><small data-i18n="stackDebian">部署基线 · 官方网站</small><span class="stack-arrow" aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <section id="capabilities" class="wrap section">
+      <div class="section-intro reveal">
+        <div>
+          <p class="eyebrow" data-i18n="featureKicker">产品能力</p>
+          <h2 data-i18n="featureTitle">从开通客户到月末对账</h2>
+        </div>
+        <p data-i18n="featureIntro">客户账户、SIP 话机、中继、路由和话单在同一套管理端里。按实际业务规则配置、验证并追踪每一通电话。</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card reveal">
+          <div class="feature-icon icon-connect" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-i18n="featureAccess">客户与中继接入</h3>
+          <p data-i18n="featureAccessText">管理话机、客户中继和运营商中继。支持固定 IP 或设备向平台注册，分别设置接收、送话权限，每条中继独立设置并发上限。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon icon-route" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-i18n="featureRoute">路由与号码变换</h3>
+          <p data-i18n="featureRouteText">按 DID 分配来话，按账户和最长前缀选择出局中继。可预览主被叫改写、最终路由和计费归属。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon icon-ledger" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-i18n="featureBilling">计费与账期结算</h3>
+          <p data-i18n="featureBillingText">配置客户销售价与运营商成本价，独立核算双方费用。支持预付费、后付费、充值、欠费额度和客户月最低消费。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon icon-monitor" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h3 data-i18n="featureMonitor">话单、报表与排障</h3>
+          <p data-i18n="featureMonitorText">查看实时呼叫、应答率和收支，按账期导出客户话单和上家对账单，按需启用网页 SIP 信令跟踪。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="performance" class="wrap section performance" aria-labelledby="performance-title">
+      <div class="performance-heading reveal">
+        <p class="eyebrow" data-i18n="navPerformance">性能指标</p>
+        <h2 id="performance-title" data-i18n="performanceTitle">话务处理与实时监控</h2>
+      </div>
+      <dl class="refresh-metrics reveal">
+        <div>
+          <dt data-i18n="metricCalls">并发刷新间隔</dt>
+          <dd>3 <span data-i18n="seconds">秒</span></dd>
+        </div>
+        <div>
+          <dt data-i18n="metricSystem">系统刷新间隔</dt>
+          <dd>5 <span data-i18n="seconds">秒</span></dd>
+        </div>
+        <div>
+          <dt data-i18n="metricHistory">CPU 与网卡趋势</dt>
+          <dd>60 <span data-i18n="seconds">秒</span></dd>
+        </div>
+      </dl>
+      <div class="performance-layers reveal">
+        <article>
+          <h3><span>OpenSIPS 4.0.x</span> <span data-i18n="sipTitle">多进程信令处理</span></h3>
+          <p data-i18n="sipText">按来话峰值调整 UDP 工作进程数，并行处理 SIP 注册和呼叫。中继与话机可分别设置并发上限，在转发前拦截超限呼叫。</p>
+        </article>
+        <article>
+          <h3><span>RTPengine</span> <span data-i18n="mediaTitle">内核级语音转发</span></h3>
+          <p data-i18n="mediaText">Debian 13 默认启用内核转发。媒体流建立后，Linux 内核直接转发 RTP 语音包，减少用户态与内核态之间的数据往返。</p>
+        </article>
+        <article>
+          <h3><span>Go + Gin</span> <span data-i18n="gatewayTitle">轻量级 API 网关</span></h3>
+          <p data-i18n="gatewayText">利用 Go 协程并发处理呼叫授权与管理请求。每个进程的业务连接池默认上限为 24 个连接，后台报表汇总使用独立连接池，减少资源争用。</p>
+        </article>
+        <article>
+          <h3><span>OpenVOS</span> <span data-i18n="consoleTitle">现代化管理后台</span></h3>
+          <p data-i18n="consoleText">支持深浅主题和全屏展示。在运营总览中查看实时并发、应答率和收支趋势，点选图表中的失败原因即可核对对应话单。</p>
+        </article>
+        <details class="verification">
+          <summary data-i18n="checksTitle">查看 Debian 13 单节点验证记录</summary>
+          <p data-i18n="checksSip">OpenSIPS 4.0.3 使用 4 个 UDP 工作进程。向并发上限为 1 的中继同时发起 4 路呼叫，仅 1 路转发，超限呼叫收到 SIP 480。</p>
+          <p data-i18n="checksMedia">RTPengine 12.5 在双向语音回环测试中，间隔 1 秒采样，两个方向的内核转发计数均从 154 增至 194 包，错误计数为 0。挂断后转发表已清空。</p>
+        </details>
+      </div>
+      <figure class="console-preview reveal">
+        <a href="img/console.webp" target="_blank" rel="noopener noreferrer">
+          <img src="img/console.webp" alt="" width="1583" height="1412" loading="lazy" decoding="async">
+          <span class="console-caption">
+            <span data-i18n="consoleCaption">运营总览 · 示例数据</span>
+            <span><span data-i18n="consoleZoom">查看大图</span> ↗</span>
+          </span>
+        </a>
+      </figure>
+    </section>
+
+    <section id="compare" class="comparison section">
+      <div class="wrap">
+        <div class="section-intro reveal">
+          <div>
+            <p class="eyebrow" data-i18n="compareKicker">迁移评估</p>
+            <h2 data-i18n="compareTitle">VOS3000 功能对标</h2>
+          </div>
+          <p data-i18n="compareIntro">评估 VOS3000 的开源替代方案时，可按常用场景核对 OpenVOS 的支持范围，从客户开通、路由和计费看到对账与运维。</p>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="comparison-table">
+            <caption class="sr-only" data-i18n="compareCaption">VOS3000 业务场景与 OpenVOS 当前实现对比</caption>
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="compareArea">业务环节</th>
+                <th scope="col">VOS3000</th>
+                <th scope="col">OpenVOS</th>
+                <th scope="col" data-i18n="compareStatus">当前状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row" data-i18n="rowAccount">客户账户</th><td data-i18n="vosAccount">普通账户、余额与账户启停</td><td data-i18n="openAccount">客户账户、账户状态、余额、欠费额度，支持注销与恢复。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowPhones">SIP 话机</th><td data-i18n="vosPhones">话机、在线话机</td><td data-i18n="openPhones">话机账号注册、归属绑定、在线状态和并发限制。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowTrunks">客户与运营商中继</th><td data-i18n="vosTrunks">对接网关、落地网关</td><td data-i18n="openTrunks">固定 IP 或设备向平台动态注册，按方向授权并设置并发上限。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowRouting">话务路由</th><td data-i18n="vosRouting">话务批发、号码与路由设置</td><td data-i18n="openRouting">呼入按来源运营商和完整 DID 匹配，呼出按账户、最长前缀和优先级选路。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowRewrite">号码变换</th><td data-i18n="vosRewrite">号码变换、拨号规则</td><td data-i18n="openRewrite">接收与送出阶段分别配置改写，支持号码映射、匹配预览和呼出试算。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowRates">费率与扣费</th><td data-i18n="vosRates">账户与网关费率、计费</td><td data-i18n="openRates">预付费与后付费、销售与成本费率、首段与续段、挂断后结算。通话中的余额控制见下方。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowLedger">充值与月结</th><td data-i18n="vosLedger">账户充值、账务管理</td><td data-i18n="openLedger">客户和运营商人工充值、流水查询，客户月最低消费与自动月结。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowCdr">话单与对账</th><td data-i18n="vosCdr">话单查询与结算核对</td><td data-i18n="openCdr">按客户或运营商账户核对应收、成本和实扣，支持 CSV、PDF 导出。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowReports">话务统计</th><td data-i18n="vosReports">话务与账户统计</td><td data-i18n="openReports">并发、应答率、客户与运营商话务、收支和失败原因报表。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowMonitor">呼叫分析与监控</th><td data-i18n="vosMonitor">业务分析、当前通话、呼叫跟踪</td><td data-i18n="openMonitor">按话单分析失败原因，查看实时呼叫，按中继或话机开启 SIP 信令跟踪。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowService">配置与日志</th><td data-i18n="vosService">系统参数、系统日志、进程监控</td><td data-i18n="openService">查看服务和日志，配置日志保留期，按需在网页测试和发布信令及媒体配置。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowAlerts">余额告警</th><td data-i18n="vosAlerts">账户余额告警</td><td data-i18n="openAlerts">客户余额转负或运营商余额降至阈值以下时，可通过企业微信通知。</td><td><span class="status status-ready" data-i18n="ready">已支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowPlans">套餐计费</th><td data-i18n="vosPlans">套餐组、分时费率、赠送时长</td><td data-i18n="openPlans">支持客户月最低消费与月结补扣。套餐组、分时套餐费率和赠送时长暂未覆盖。</td><td><span class="status status-partial" data-i18n="partial">部分支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowCredit">通话余额控制</th><td data-i18n="vosCredit">账户余额和欠费控制</td><td data-i18n="openCredit">新呼出前校验额度，接通并结束后实扣。长通话和并发可能使余额低于欠费下限。</td><td><span class="status status-partial" data-i18n="partial">部分支持</span></td></tr>
+              <tr><th scope="row" data-i18n="rowFallback">上游主动注册与切换</th><td data-i18n="vosFallback">注册管理、落地网关路由排序</td><td data-i18n="openFallback">平台主动向第三方 SIP 服务注册、动态中继离线后自动切换，均在规划中。</td><td><span class="status" data-i18n="planned">规划中</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note" data-i18n="compareNote">VOS3000 场景术语参考中文手册 2.1.9.07。迁移时请按现网的线路、号码规则、计费口径与运维流程逐项验证。</p>
+      </div>
+    </section>
+
+    <section class="wrap section route-section" aria-labelledby="route-section-title">
+      <div class="route-intro reveal">
+        <p class="eyebrow" data-i18n="traceKicker">呼叫分析</p>
+        <h2 id="route-section-title" class="reveal-phrase"><span data-i18n="traceTitle1">一通电话如何送出，</span><span data-i18n="traceTitle2">从话单往回就能查</span></h2>
+        <p data-i18n="traceText">遇到呼叫失败，可在分析结果中核对接入、号码变化、路由、目标、应答和费用。需要看报文时，可按话机或中继打开 SIP 信令跟踪。</p>
+      </div>
+      <figure class="trace reveal">
+        <figcaption><span class="trace-heading"><span class="signal-dot"></span><strong data-i18n="traceDemo">呼出路由示意</strong></span><span class="trace-tag">SIP</span></figcaption>
+        <ol>
+          <li><span class="trace-point" aria-hidden="true"></span><div><strong data-i18n="traceAccess">识别客户中继</strong><small data-i18n="traceAccessMeta">接入鉴权 · 匹配客户账户</small></div><code>PBX</code></li>
+          <li><span class="trace-point" aria-hidden="true"></span><div><strong data-i18n="traceNormalize">改写拨号号码</strong><small data-i18n="traceNormalizeMeta">接收规则 · 号码规整</small></div><code>9 010 → 010</code></li>
+          <li><span class="trace-point" aria-hidden="true"></span><div><strong data-i18n="traceMatch">匹配出局路线</strong><small data-i18n="traceMatchMeta">最长前缀 · 路由优先级</small></div><code>010</code></li>
+          <li><span class="trace-point" aria-hidden="true"></span><div><strong data-i18n="traceSettle">挂断后结算</strong><small data-i18n="traceSettleMeta">客户应收 · 运营商成本</small></div><code>CDR</code></li>
+        </ol>
+      </figure>
+    </section>
+
+    <section id="deploy" class="deploy section">
+      <div class="wrap deploy-inner">
+        <div class="deploy-copy reveal">
+          <p class="eyebrow" data-i18n="deployKicker">单节点部署</p>
+          <h2 data-i18n="deployTitle">在 Debian 13 上运行 OpenVOS</h2>
+          <p data-i18n="deployText">OpenSIPS 4.0.x 处理信令，RTPengine 中继媒体，MariaDB 保存业务数据。Go 管理服务以单个 openvos 可执行文件发布，内嵌 Web 管理界面。</p>
+          <div class="deploy-actions">
+            <a class="button button-primary" href="https://github.com/learnin9/openvos" target="_blank" rel="noopener noreferrer"><span data-i18n="sourceCta">查看开源项目</span><span aria-hidden="true">↗</span></a>
+            <a class="text-link" href="https://github.com/learnin9/openvos/blob/main/LICENSE" target="_blank" rel="noopener noreferrer"><span data-i18n="licenseCta">Apache 2.0 许可证</span><span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <ol class="deploy-steps reveal">
+          <li><div><h3 data-i18n="deployStep1">准备 Debian 13 amd64</h3><p data-i18n="deployStep1Text">按部署文档准备主机；使用内核媒体转发时，先完成系统与内核升级并重启。</p></div></li>
+          <li><div><h3 data-i18n="deployStep2">安装基础服务</h3><p data-i18n="deployStep2Text">用仓库安装脚本检查环境，再安装 OpenSIPS、RTPengine 和 MariaDB。</p></div></li>
+          <li><div><h3 data-i18n="deployStep3">启动管理端并试拨</h3><p data-i18n="deployStep3Text">构建并配置 openvos，按账户、中继、路由和费率的顺序开通业务，核对通音和话单。</p></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="faq" class="wrap section faq">
+      <div class="reveal">
+        <p class="eyebrow" data-i18n="faqKicker">部署与迁移</p>
+        <h2 data-i18n="faqTitle">常见问题</h2>
+      </div>
+      <div class="faq-items reveal">
+        <details><summary data-i18n="faqQ1">现有 VOS3000 业务可以迁移吗？</summary><p data-i18n="faqA1">可以用上方功能表核对业务范围。按客户账户、中继、号码规则、路由和费率逐项配置，再用测试呼叫核对双向通音、计费和话单。现有部署流程以重建配置和联调为主。</p></details>
+        <details><summary data-i18n="faqQ2">客户 PBX 和运营商中继怎么接入？</summary><p data-i18n="faqA2">两侧均可使用固定 IP 或由设备向 OpenVOS 发起动态注册。接收与送话权限分别设置，每条中继单独限制并发。平台主动向第三方 SIP 服务注册仍在规划中。</p></details>
+        <details><summary data-i18n="faqQ3">预付费和后付费什么时候扣费？</summary><p data-i18n="faqA3">付费呼出先校验可用额度，接通并结束后按实际费用结算，呼入免费。长通话或并发可能使余额低于欠费下限。</p></details>
+        <details><summary data-i18n="faqQ4">上家和客户的账单能分别导出吗？</summary><p data-i18n="faqA4">可以。按客户账户或运营商结算账户分开筛选，同一导出任务限定在一个月内，支持 CSV 和 PDF。</p></details>
+        <details><summary data-i18n="faqQ5">推荐部署在哪个系统上？</summary><p data-i18n="faqA5">推荐 Debian 13 amd64 单节点部署，使用 OpenSIPS 4.0.x、RTPengine 和 MariaDB。RTPengine 可按主机环境选择内核或用户态转发。</p></details>
+        <details><summary data-i18n="faqQ6">如何关注开源项目？</summary><p><span data-i18n="faqA6">OpenVOS 的公开项目地址和 Apache 2.0 许可证可在 GitHub 查看。</span> <a href="https://github.com/learnin9/openvos" target="_blank" rel="noopener noreferrer" data-i18n="faqSource">打开项目仓库 ↗</a></p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-main">
+      <div class="footer-brand">
+        <a class="brand" href="#top"><img src="openvos-badge.svg" width="32" height="32" alt=""><span>OpenVOS</span></a>
+        <p data-i18n="footerTag">面向 SIP 话务批发的开源 VOS 系统</p>
+      </div>
+      <nav aria-label="页脚链接" data-i18n-label="footerNav">
+        <a href="https://github.com/learnin9/openvos" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        <a href="#performance" data-i18n="navPerformance">性能指标</a>
+        <a href="#compare" data-i18n="navCompare">VOS3000 对标</a>
+        <a href="#faq" data-i18n="faqTitle">常见问题</a>
+      </nav>
+    </div>
+    <div class="wrap footer-meta">
+      <details class="photo-credits">
+        <summary data-i18n="credits">摄影来源</summary>
+        <p>
+          <a href="https://www.pexels.com/photo/1148820/" target="_blank" rel="noopener noreferrer">Pexels 1148820</a> ·
+          <a href="https://www.pexels.com/photo/2881224/" target="_blank" rel="noopener noreferrer">Pexels 2881224</a> ·
+          <a href="https://www.pexels.com/photo/1181354/" target="_blank" rel="noopener noreferrer">Pexels 1181354</a> ·
+          <a href="https://www.pexels.com/photo/4508751/" target="_blank" rel="noopener noreferrer">Pexels 4508751</a>
+        </p>
+      </details>
+      <a href="#top" data-i18n="backTop">返回顶部 ↑</a>
+    </div>
+  </footer>
+</body>
+</html>

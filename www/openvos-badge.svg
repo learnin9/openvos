@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">OpenVOS</title>
+  <defs>
+    <linearGradient id="badge-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#17c8d6"/>
+      <stop offset="35%" stop-color="#00899d"/>
+      <stop offset="68%" stop-color="#004d66"/>
+      <stop offset="100%" stop-color="#13c2d1"/>
+    </linearGradient>
+    <filter id="letter-shadow" x="-10%" y="-15%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#002330" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <path d="M180 12H500V332C500 424.78 424.78 500 332 500H12V180C12 87.22 87.22 12 180 12Z"
+        fill="url(#badge-gradient)" stroke="#b7f9fa" stroke-width="3" stroke-opacity=".3"/>
+  <g fill="#fff" font-family="Georgia, 'Times New Roman', serif" font-weight="700"
+     text-anchor="middle" filter="url(#letter-shadow)">
+    <text x="256" y="239" font-size="132" textLength="342" lengthAdjust="spacingAndGlyphs">OPEN</text>
+    <text x="256" y="360" font-size="110" textLength="286" lengthAdjust="spacing">VOS</text>
+  </g>
+</svg>
