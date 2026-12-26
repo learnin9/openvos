@@ -142,19 +142,37 @@ form input:not([type=checkbox]), form select { width: 100%; min-width: 0; height
 form input:not([type=checkbox]) { background: var(--card); }
 select, select :is(option, optgroup) { background-color: var(--card); color: var(--ink); }
 select:disabled { background-color: var(--soft); border-color: var(--line); color: var(--muted); cursor: default; }
-select option:enabled:checked { background-color: var(--accent); color: var(--accent-foreground); }
-@supports (appearance: base-select) {
-  @media (hover: hover) and (pointer: fine) {
+select { accent-color: var(--accent); text-overflow: ellipsis; }
+/* 鼠标与键盘共用主按钮配色。高对比度模式保留系统选区颜色。 */
+@media (forced-colors: none) {
+  select option:enabled:checked { background-color: var(--accent); color: var(--accent-foreground); }
+  select:where(:has(option:enabled:is(:hover, :focus-visible))) option:enabled:checked { background-color: var(--card); color: var(--ink); }
+  select:where(:not(:has(option:enabled:hover))) option:enabled:focus-visible { background-color: var(--accent); color: var(--accent-foreground); }
+  select option:enabled:hover { background-color: var(--accent-hover); color: var(--accent-foreground); }
+}
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  @media (any-hover: hover) and (any-pointer: fine) and (forced-colors: none) {
     select, select::picker(select) { appearance: base-select; }
-    select { align-items: center; }
-    /* 长账户名不应挤掉下拉箭头或遮住相邻字段。 */
-    form select, form select::picker(select), .device-picker select, .device-picker select::picker(select) { appearance: auto; }
-    form select, .device-picker select { text-overflow: ellipsis; }
-    select::picker(select) { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--control-radius); }
-    select option { padding: 6px 10px; }
-    select:where(:has(option:enabled:is(:hover, :focus-visible))) option:enabled:checked { background-color: var(--card); color: var(--ink); }
-    select:where(:not(:has(option:enabled:hover))) option:enabled:focus-visible,
-    select option:enabled:hover { background-color: var(--accent); color: var(--accent-foreground); }
+    /* 收起时为箭头留出固定空间，展开后可查看完整账户名和设备地址。 */
+    select {
+      position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1;
+      align-content: center; white-space: normal; word-break: break-all; overflow: hidden; line-height: 2.4;
+    }
+    form select, .tools select, .device-picker select, .page-size { padding-inline-end: 30px; }
+    select::picker-icon {
+      content: ""; position: absolute; inset-inline-end: 11px; inset-block: 0; margin-block: auto;
+      width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-2px) rotate(45deg);
+    }
+    select:open::picker-icon { transform: translateY(2px) rotate(225deg); }
+    select::picker(select) {
+      background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--control-radius);
+      padding: 4px; line-height: 1.5; word-break: normal; max-height: min(360px, 45dvh); max-width: min(36rem, 94vw);
+      box-shadow: 0 6px 24px #0b203330; overscroll-behavior: contain;
+    }
+    select option { padding: 7px 10px; border-radius: 5px; white-space: normal; overflow-wrap: anywhere; }
+    select option:disabled { color: var(--muted); cursor: default; }
+    select option:focus-visible { outline-offset: -2px; }
   }
 }
 input::placeholder { color: var(--muted); opacity: 1; }

@@ -382,12 +382,9 @@ header p { margin-top: 4px; color: var(--muted); }
 .audit-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .audit-dates label { display: grid; gap: 3px; color: var(--muted); font-size: 13px; }
 .audit-dates input { min-width: 0; width: 100%; height: 42px; padding-inline: 8px; border: 1px solid var(--field-border); border-radius: var(--control-radius); color: var(--ink); }
-.audit-logs :is([data-result="success"], option[value="success"], select:has(option[value="success"]:checked)) { color: var(--accent); }
-.audit-logs :is([data-result="failure"], option[value="failure"], select:has(option[value="failure"]:checked)) { color: var(--danger-text); }
-.audit-logs :is([data-result="pending"], option[value="pending"], select:has(option[value="pending"]:checked)) { color: var(--chart-blue); }
-.audit-filters select[name="result"] option:not([value=""]):enabled:is(:checked, :hover, :focus-visible) {
-  background-color: color-mix(in srgb, currentColor 10%, var(--card));
-}
+.audit-logs [data-result="success"] { color: var(--accent); }
+.audit-logs [data-result="failure"] { color: var(--danger-text); }
+.audit-logs [data-result="pending"] { color: var(--chart-blue); }
 .audit-list :is(th, td) { padding-inline: clamp(8px, .82vw, 15px); }
 .task-time { display: grid; gap: 3px; padding-block: 8px; font-variant-numeric: tabular-nums; font-weight: 500; }
 .task-time small { color: var(--muted); font-size: 12px; }
@@ -410,9 +407,10 @@ tbody tr:is(:hover, :focus-within) { background: var(--highlight); }
 .more-trigger { gap: 3px; }
 .more-popover { min-width: 158px; color: var(--ink); background: var(--card); border-radius: var(--control-radius); box-shadow: 0 6px 24px #0b203330; }
 .more-popover [role=menuitem] { min-height: 38px; border-radius: 5px; padding-inline: 12px; }
-.more-popover [role=menuitem][data-focused] { background: var(--highlight); color: var(--accent-text); }
+.more-popover [role=menuitem][data-focused] { background: var(--accent); color: var(--accent-foreground); }
+.more-popover [role=menuitem][data-hovered] { background: var(--accent-hover); color: var(--accent-foreground); }
 .more-popover [role=menuitem].menu-danger { color: var(--danger-text); }
-.more-popover .menu-danger[data-focused] { background: var(--danger-bg); }
+.more-popover .menu-danger:is([data-focused], [data-hovered]) { background: var(--danger-bg); color: var(--danger-text); }
 .more-popover[data-exiting] { animation: none; }
 .row-delete:enabled:hover { color: var(--danger-text); background: var(--danger-bg); }
 .debt { color: var(--danger-text); font-weight: 600; }
