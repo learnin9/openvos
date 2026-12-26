@@ -1,6 +1,8 @@
 package telephony
 
 import (
+	"errors"
+	"fmt"
 	"net/netip"
 
 	"gorm.io/gorm"
@@ -34,6 +36,7 @@ type CallLimits struct {
 }
 
 type InboundTarget struct {
+	Flow  *CallFlow `gorm:"-"`
 	Plan  *DialPlan `gorm:"type:text;serializer:json"`
 	Route Numbers   `gorm:"-"`
 	Sent  Numbers   `gorm:"-"`
@@ -54,17 +57,26 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 	if !digits.MatchString(c.DID) {
 		return target, gorm.ErrRecordNotFound
 	}
-	src, err := c.Auth.source(db, c.Source, c.Proto)
-	if err == nil && (src.Kind != "carrier" || !src.AllowReceive) {
+	src, err := c.Auth.Source(db, c.Source, c.Proto)
+	if err != nil {
+		return target, err
+	}
+	if src.Kind != "carrier" {
 		return target, gorm.ErrRecordNotFound
 	}
+	target.Carrier, target.CarrierID, target.CarrierLimit = src.Code, src.ID, src.MaxCalls
+	target.CarrierKey = src.RegistrationKey
+	target.Flow = &CallFlow{}
+	target.Flow.Add("运营商接入", src.Code+" · "+c.Source.String()+" / "+c.Proto)
+	if !src.AllowReceive {
+		target.Flow.Stop("receive_off", "运营商中继 "+src.Code+" 未开启接收")
+		return target, gorm.ErrRecordNotFound
+	}
+	n, err := (Numbers{Caller: caller, Called: c.DID}).receive(src.Plan, "中继接收", target.Flow)
 	if err != nil {
 		return target, err
 	}
-	n, err := (Numbers{Caller: caller, Called: c.DID}).receive(src.Plan)
-	if err != nil {
-		return target, err
-	}
+	target.Route = n
 	err = db.Table("inbound_routes AS r").
 		Select(`r.id AS route_id, a.id AS account_id, a.code AS account, t.code AS customer, t.plan, e.username, e.domain,
 			t.gateway_ip, t.gateway_port, t.gateway_proto, t.registration_key AS customer_key,
@@ -76,21 +88,31 @@ func (c InboundCall) Lookup(db *gorm.DB, caller string) (InboundTarget, error) {
 		Where(billing.MonthlyMinimumAllowsService("a")).
 		Where("e.id IS NOT NULL OR t.id IS NOT NULL").
 		Take(&target).Error
-	if err == nil {
-		target.Carrier, target.CarrierID, target.CarrierLimit = src.Code, src.ID, src.MaxCalls
-		target.CarrierKey = src.RegistrationKey
-		if target.CustomerKey != "" {
-			reg, err := RegisteredTarget(db, c.Auth.Native, target.CustomerID, target.CustomerKey)
-			if err != nil {
-				return target, err
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			target.explainRouteMiss(db)
+		}
+		return target, err
+	}
+	destination := "客户中继 " + target.Customer
+	if target.Username != "" {
+		destination = "话机 " + target.Username + "@" + target.Domain
+	}
+	target.Flow.Add("呼入选路", fmt.Sprintf("DID %s · 路由 #%d · 账户 %s → %s", n.Called, target.RouteID, target.Account, destination))
+	if target.CustomerKey != "" {
+		reg, err := RegisteredTarget(db, c.Auth.Native, target.CustomerID, target.CustomerKey)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				target.Flow.Stop("trunk_offline", destination+" 缺少有效注册位置")
 			}
-			target.GatewayIP, target.GatewayPort, target.GatewayProto = reg.IP, reg.Port, reg.Proto
+			return target, err
 		}
-		target.Route = n
-		target.Sent, err = n.send(target.Plan)
-		if target.Username != "" {
-			target.Sent.Called = target.Username
-		}
+		target.GatewayIP, target.GatewayPort, target.GatewayProto = reg.IP, reg.Port, reg.Proto
+		target.Flow.Add("注册检查", destination+" 已找到有效注册位置")
+	}
+	target.Sent, err = n.send(target.Plan, target.Flow)
+	if target.Username != "" {
+		target.Sent.Called = target.Username
 	}
 	return target, err
 }

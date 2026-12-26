@@ -38,19 +38,38 @@ func (s server) inboundCall(c *gin.Context) {
 			caller = ""
 		}
 	}
+	created := time.Now().UTC()
 	var target telephony.InboundTarget
 	err := s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var err error
 		target, err = call.Lookup(tx, caller)
 		return err
 	}, &callReadOnly)
+	trunkIP := source.Addr().String()
+	record := telephony.CallRecord{CreatedAt: created, Direction: "inbound", CallID: callID,
+		Caller: caller, Called: call.DID, Account: target.Account, Carrier: target.Carrier,
+		TrunkIP: &trunkIP, Flow: target.Flow, Target: target.Customer,
+		RouteCaller: target.Route.Caller, RouteCalled: target.Route.Called,
+		SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called}
+	if !validBody {
+		record.CallID = ""
+	}
+	if target.AccountID != 0 {
+		record.AccountID = &target.AccountID
+	}
+	if target.CarrierID != 0 {
+		record.CarrierID = &target.CarrierID
+	}
+	if target.Username != "" {
+		record.Target = target.Username + "@" + target.Domain
+	}
 	var invalid validation.Error
 	if errors.As(err, &invalid) {
-		c.Status(484)
+		s.rejectCall(c, record, 484)
 		return
 	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.Status(http.StatusNotFound)
+		s.rejectCall(c, record, http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -59,30 +78,24 @@ func (s server) inboundCall(c *gin.Context) {
 	}
 	kind, uri := target.URI(target.Sent.Called)
 	if uri == "" {
-		c.Status(http.StatusServiceUnavailable)
+		record.Flow.Stop("bad_target", "呼入路由目标地址无效")
+		s.rejectCall(c, record, http.StatusServiceUnavailable)
 		return
+	}
+	if kind != "phone" {
+		record.Flow.Gateway(target.Customer, target.GatewayIP, target.GatewayPort, target.GatewayProto)
 	}
 	// 兼容旧版节点的 GET 查询。只有新节点在初始 INVITE 提交呼叫信息。
 	var recordID uint64
-	record := telephony.CallRecord{Caller: caller, Called: call.DID,
-		RouteCaller: target.Route.Caller, RouteCalled: target.Route.Called,
-		SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called}
 	if !supportsRoute(c, kind, target.CallLimits, record) {
-		c.Status(http.StatusServiceUnavailable)
+		record.Flow.Stop("node_version", "当前信令节点不支持所需的号码改写或动态中继")
+		s.rejectCall(c, record, http.StatusServiceUnavailable)
 		return
 	}
 	if c.Request.Method == http.MethodPost {
 		if validBody {
-			destination := target.Customer
-			if kind == "phone" {
-				destination = target.Username + "@" + target.Domain
-			}
-			trunkIP := source.Addr().String()
-			record.AccountID, record.CarrierID = &target.AccountID, &target.CarrierID
-			record.Direction, record.Account, record.TrunkIP = "inbound", target.Account, &trunkIP
-			record.Carrier, record.Target, record.CallID = target.Carrier, destination, callID
 			if err := s.recordCall(c, &record, target.CallLimits); errors.Is(err, gorm.ErrRecordNotFound) {
-				c.Status(http.StatusNotFound)
+				s.rejectCall(c, record, http.StatusNotFound)
 				return
 			} else if err != nil {
 				s.log.Warn("呼入路由复核或记录写入失败", zap.Bool("timeout", errors.Is(err, context.DeadlineExceeded)))
@@ -146,7 +159,6 @@ func writeLimitedRoute(c *gin.Context, kind, uri string, recordID uint64, limits
 func (s server) recordCall(c *gin.Context, record *telephony.CallRecord, limits telephony.CallLimits) error {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 150*time.Millisecond)
 	defer cancel()
-	record.CreatedAt = time.Now().UTC()
 	return record.CreateAuthorized(s.db.WithContext(ctx), limits)
 }
 
@@ -161,7 +173,7 @@ func (s server) callEvent(c *gin.Context) {
 	event := c.Param("event")
 	code, endedBy := 0, ""
 	switch event {
-	case "caller", "callee":
+	case "caller", "callee", "relayed":
 		endedBy = event
 	case "cancelled":
 		code, endedBy = 487, event

@@ -54,7 +54,7 @@ func HasCallHistory(tx *gorm.DB, condition string, args ...any) (bool, error) {
 	}
 	for _, table := range tables {
 		var found int
-		result := tx.Table(table).Select("1").Where(condition, args...).Limit(1).Scan(&found)
+		result := tx.Table(table).Select("1").Where("rejected=0").Where(condition, args...).Limit(1).Scan(&found)
 		if result.Error != nil || found == 1 {
 			return found == 1, result.Error
 		}

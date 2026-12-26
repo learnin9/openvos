@@ -25,9 +25,9 @@ func TestDialRules(t *testing.T) {
 		{"9:\n8:", "981", "81"},
 		{"*:00*\n1E0:7", "1", "7"},
 	} {
-		got, err := rewrite(tc.raw, tc.number)
-		if err != nil || got != tc.want {
-			t.Errorf("%q 规整 %q 得到 %q，期望 %q，错误 %v", tc.raw, tc.number, got, tc.want, err)
+		got, err := PreviewDial(tc.raw, tc.number)
+		if err != nil || got.Number != tc.want {
+			t.Errorf("%q 规整 %q 得到 %q，期望 %q，错误 %v", tc.raw, tc.number, got.Number, tc.want, err)
 		}
 	}
 }
@@ -38,10 +38,10 @@ func TestRejectInvalidDialRules(t *testing.T) {
 			t.Errorf("应拒绝 %q", raw)
 		}
 	}
-	if _, err := rewrite("9:", "9"); err == nil {
+	if _, err := PreviewDial("9:", "9"); err == nil {
 		t.Error("不允许删空")
 	}
-	if _, err := rewrite("*:8*", strings.Repeat("1", 64)); err == nil {
+	if _, err := PreviewDial("*:8*", strings.Repeat("1", 64)); err == nil {
 		t.Error("不允许超过 64 位")
 	}
 	if err := (&DialPlan{BillExtension: true}).validate("customer"); err == nil {

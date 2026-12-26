@@ -63,7 +63,9 @@ export type CallRecord = {
   id: string; createdAt: string; direction: "inbound" | "outbound"; account: string; carrier: string;
   caller: string; called: string; target: string; callId: string;
   answeredAt: string | null; endedAt: string | null; endedBy: string; sipCode: number;
-  failureReason?: "over_limit" | "offline";
+  accountId?: string | null;
+  failureReason?: string;
+  rejected?: boolean;
   pricingIssue?: string;
   charges?: { saleSeconds: number; costSeconds: number; sale: string; cost: string; profit: string };
   debit?: Debit;
@@ -73,6 +75,12 @@ export type CallRecord = {
   carrierAccountNumber?: string;
   trunkIp?: string;
   routeCaller?: string; routeCalled?: string; sentCaller?: string; sentCalled?: string;
+};
+export type CallAnalysis = {
+  record: CallRecord;
+  sourceTrunkId?: string;
+  flow: { steps: { stage: string; detail: string }[]; problem?: string } | null;
+  relayedAt: string | null;
 };
 export type CallTotals = { count: number; rated: number; sale: string; cost?: string; profit?: string };
 export type Pagination = { page: number; pages: number; total: number };
@@ -170,6 +178,7 @@ export function request(path: "preview?numbers=1", method: "POST", body: object)
 export function request(path: "preview/dial", method: "POST", body: { rules: string; number: string }, signal: AbortSignal): Promise<DialResult>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
 export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals }>;
+export function request(path: `calls/${string}/analysis`, method: "GET", body: undefined, signal: AbortSignal): Promise<CallAnalysis>;
 export function request(path: `reports/calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<{ rows: import("./reports").ReportRow[]; status: ReportStatus }>;
 export function request(path: "reports/status", method: "GET", body: undefined, signal: AbortSignal): Promise<ReportStatus>;
 export function request(path: "reports/rebuild", method: "POST", body: { date: string }): Promise<{ date: string }>;

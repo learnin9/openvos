@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -309,6 +310,9 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	matched := billing.MatchedRate{Rate: billing.Rate{FirstSeconds: 60, NextSeconds: 60, FirstPrice: &rate, NextPrice: &rate}}
 	batch[1].CallID = "late-bye"
 	batch[1].RateSnapshot = &billing.RatePair{Sale: matched, Cost: matched}
+	batch[1].Flow = &telephony.CallFlow{}
+	batch[1].Flow.Add("路由号码", "主叫 1001 · 被叫 010123")
+	batch[1].RelayedAt = &answered
 	batch[2].CreatedAt = month.AddDate(0, 0, 2).Add(-time.Millisecond).UTC()
 	batch[2].CallID = "last-millisecond"
 	trunkIP := "2001:db8::12"
@@ -334,13 +338,14 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	if err := db.Exec("ALTER TABLE " + oldTable + ` DROP INDEX call_caller_period, DROP INDEX call_called_period,
 		DROP INDEX call_account_code, DROP INDEX call_carrier_code, DROP COLUMN carrier_id,
 		DROP INDEX call_trunk_ip_period, DROP INDEX call_connected_period, DROP COLUMN trunk_ip, DROP COLUMN connected_seconds,
-		DROP COLUMN failure_reason, DROP COLUMN route_caller, DROP COLUMN route_called, DROP COLUMN sent_caller`).Error; err != nil {
+		DROP COLUMN failure_reason, DROP COLUMN route_caller, DROP COLUMN route_called, DROP COLUMN sent_caller,
+		DROP COLUMN rejected, DROP COLUMN flow, DROP COLUMN relayed_at`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := schema.Ensure(db); err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"failure_reason", "route_caller", "route_called", "sent_caller", "carrier_id"} {
+	for _, field := range []string{"failure_reason", "route_caller", "route_called", "sent_caller", "carrier_id", "rejected", "flow", "relayed_at"} {
 		if !db.Migrator().HasColumn(oldTable, field) {
 			t.Fatalf("已有月表缺少字段 %s", field)
 		}
@@ -367,6 +372,23 @@ func checkCallArchive(t *testing.T, db *gorm.DB, request func(string, any, int) 
 	}
 	if archived.AnsweredAt == nil || archived.EndedAt == nil || archived.Debit == nil || archived.Debit.Amount != rate {
 		t.Fatalf("归档后的通话事件未完整扣费，%+v", archived)
+	}
+	for _, row := range batch[:2] {
+		response := request(fmt.Sprintf("calls/%d/analysis", row.ID), nil, 200)
+		var analysis struct {
+			Record struct {
+				ID       uint64 `json:"id,string"`
+				Rejected bool
+			}
+			Flow      *telephony.CallFlow
+			RelayedAt *time.Time
+		}
+		err := json.NewDecoder(response.Body).Decode(&analysis)
+		response.Body.Close()
+		if err != nil || analysis.Record.ID != row.ID || analysis.Record.Rejected || !reflect.DeepEqual(analysis.Flow, row.Flow) ||
+			(row.RelayedAt == nil) != (analysis.RelayedAt == nil) {
+			t.Fatalf("归档话单分析不完整，%+v，错误 %v", analysis, err)
+		}
 	}
 	type listedCalls struct {
 		historyResult[struct {

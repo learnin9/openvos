@@ -64,6 +64,9 @@ func (s server) carrierSource(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	case c.Query("customer") == "1" && t.AllowsOutbound():
 		c.Status(http.StatusOK)
+	case c.Query("customer") == "1" && t.AccessMode == "fixed":
+		// 仍走原有话机鉴权回退。仅在未匹配到注册话机时记录固定中继的权限问题。
+		c.String(http.StatusForbidden, "blocked_fixed")
 	default:
 		c.Status(http.StatusForbidden)
 	}

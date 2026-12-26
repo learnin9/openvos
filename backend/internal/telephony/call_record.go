@@ -40,6 +40,9 @@ type CallRecord struct {
 	EndedBy              string             `json:"endedBy" gorm:"size:12;not null;default:''"`
 	SIPCode              uint16             `json:"sipCode" gorm:"column:sip_code;not null;default:0"`
 	FailureReason        string             `json:"failureReason,omitempty" gorm:"size:16;not null;default:''"`
+	Rejected             bool               `json:"rejected,omitempty" gorm:"not null;default:false"`
+	Flow                 *CallFlow          `json:"-" gorm:"type:longtext;serializer:json"`
+	RelayedAt            *time.Time         `json:"-"`
 	RateSnapshot         *billing.RatePair  `json:"-" gorm:"type:longtext;serializer:json"`
 	PricingIssue         string             `json:"pricingIssue,omitempty" gorm:"size:255;not null;default:''"`
 	RatedAt              *time.Time         `json:"ratedAt,omitempty"`
@@ -119,10 +122,15 @@ func (r *CallRecord) lockRoute(tx *gorm.DB, limits CallLimits) error {
 	if result.Error != nil {
 		return result.Error
 	}
-	if state.ID == 0 || inbound && !state.Allowed {
+	if state.ID == 0 {
+		r.Flow.Stop("route_changed", "写入话单前复核失败，路由、设备、映射或账户已变更")
 		return gorm.ErrRecordNotFound
 	}
 	if !state.Allowed {
+		r.Flow.Stop("monthly_hold", "关联账户因月最低消费暂停服务，请核对余额和月结进度")
+		if inbound {
+			return gorm.ErrRecordNotFound
+		}
 		return ErrMonthlyMinimum
 	}
 	return nil
@@ -148,7 +156,7 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reaso
 		var call CallRecord
 		table := "call_records"
 		fetch := func(table string) error {
-			return tx.Table(table).Clauses(clause.Locking{Strength: "UPDATE"}).
+			return tx.Table(table).Omit("Flow").Clauses(clause.Locking{Strength: "UPDATE"}).
 				Where("id=? AND BINARY call_id=?", id, callID).Take(&call).Error
 		}
 		err := fetch(table)
@@ -174,6 +182,16 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reaso
 			return err
 		}
 
+		// 前置拒绝已终结。异步转发回执可晚于应答或挂断，只补记提交转发的事实。
+		if call.Rejected {
+			return nil
+		}
+		if endedBy == "relayed" {
+			if call.RelayedAt != nil {
+				return nil
+			}
+			return tx.Table(table).Where("id=?", id).Update("relayed_at", at).Error
+		}
 		fields := make(map[string]any)
 		if code >= 200 && code < 300 {
 			if call.AnsweredAt != nil || call.SIPCode != 0 {
@@ -189,8 +207,7 @@ func RecordEvent(db *gorm.DB, id uint64, callID string, code int, endedBy, reaso
 			fields["ended_at"], fields["ended_by"] = at, endedBy
 			if code >= 300 {
 				fields["sip_code"] = code
-				// 上游 480 不一定是本机限流或话机离线，只记录明确上报的原因。
-				if code == 480 && (reason == "over_limit" || reason == "offline") {
+				if localFailure[reason] == code {
 					fields["failure_reason"] = reason
 				}
 			}

@@ -2,6 +2,7 @@ package telephony
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
 
 	"gorm.io/gorm"
@@ -75,6 +76,7 @@ func (d *PreviewDetails) callerSummary() string {
 type OutboundTarget struct {
 	Match
 	CallLimits
+	Flow                 *CallFlow `gorm:"-"`
 	AccountID            uint64
 	Balance              billing.Money
 	CreditLimit          billing.Money
@@ -97,7 +99,27 @@ func (t OutboundTarget) Rates(db *gorm.DB) (billing.RatePair, error) {
 	if t.CostAfter {
 		cost = t.Sent
 	}
-	return billing.MatchRates(db, t.SaleGroupID, t.CostGroupID, t.Route.Called, t.Route.Caller, cost.Called, cost.Caller)
+	rates, err := billing.MatchRates(db, t.SaleGroupID, t.CostGroupID, t.Route.Called, t.Route.Caller, cost.Called, cost.Caller)
+	if t.Flow != nil {
+		t.Flow.rate("销售费率", rates.Sale)
+		if rates.Sale.ID != 0 {
+			t.Flow.Add("成本计费号码", "主叫 "+cost.Caller+" · 被叫 "+cost.Called)
+			t.Flow.rate("成本费率", rates.Cost)
+		}
+		var issue validation.Error
+		if errors.As(err, &issue) {
+			side, group := "sale", t.SaleGroupID
+			if rates.Sale.ID != 0 {
+				side, group = "cost", t.CostGroupID
+			}
+			if group == nil {
+				t.Flow.Stop(side+"_group", issue.Error())
+			} else {
+				t.Flow.Stop(side+"_rate", fmt.Sprintf("%s · 费率组 #%d", issue.Error(), *group))
+			}
+		}
+	}
+	return rates, err
 }
 
 func (p Preview) Lookup(db *gorm.DB) (Match, error) {
@@ -115,10 +137,16 @@ func PhoneOutbound(db *gorm.DB, domain string, n Numbers) (OutboundTarget, error
 		return OutboundTarget{}, gorm.ErrRecordNotFound
 	}
 	var e Extension
-	if err := db.Where("username=? AND domain=? AND enabled=1", n.Caller, domain).Take(&e).Error; err != nil {
+	if err := db.Where("username=? AND domain=?", n.Caller, domain).Take(&e).Error; err != nil {
 		return OutboundTarget{}, err
 	}
-	return fromPhone(db, e, n.Called, 0, nil)
+	flow := &CallFlow{}
+	flow.Add("话机接入", e.Username+"@"+e.Domain)
+	if !e.Enabled {
+		flow.Stop("phone_off", "来源话机 "+e.Username+" 已停用")
+		return OutboundTarget{Flow: flow, AccountID: e.AccountID}, gorm.ErrRecordNotFound
+	}
+	return fromPhone(db, e, n.Called, 0, nil, flow)
 }
 
 func CustomerOutbound(db *gorm.DB, peer netip.AddrPort, proto string, n Numbers) (OutboundTarget, error) {
@@ -129,30 +157,36 @@ func (a TrunkAuth) CustomerOutbound(db *gorm.DB, peer netip.AddrPort, proto stri
 	if !digits.MatchString(n.Caller) || !digits.MatchString(n.Called) {
 		return OutboundTarget{}, validation.Error("客户中继的主被叫必须是 1 至 64 位数字")
 	}
-	t, err := a.source(db, peer, proto)
+	t, err := a.Source(db, peer, proto)
 	if err != nil {
 		return OutboundTarget{}, err
 	}
-	if !t.AllowsOutbound() {
+	if t.Kind != "customer" || t.AccountID == nil {
 		return OutboundTarget{}, gorm.ErrRecordNotFound
 	}
-	return fromCustomer(db, t, n, 0, nil)
+	flow := &CallFlow{}
+	flow.Add("客户中继接入", t.Code+" · "+peer.String()+" / "+proto)
+	if !t.AllowsOutbound() {
+		flow.DenyCustomer(t)
+		return OutboundTarget{Flow: flow, AccountID: *t.AccountID}, gorm.ErrRecordNotFound
+	}
+	return fromCustomer(db, t, n, 0, nil, flow)
 }
 
-func fromPhone(db *gorm.DB, e Extension, called string, carrierID uint64, details *PreviewDetails) (OutboundTarget, error) {
-	t := OutboundTarget{AccountID: e.AccountID, CallLimits: CallLimits{ExtensionID: e.ID, EndpointLimit: e.MaxCalls}}
+func fromPhone(db *gorm.DB, e Extension, called string, carrierID uint64, details *PreviewDetails, flow *CallFlow) (OutboundTarget, error) {
+	t := OutboundTarget{Flow: flow, AccountID: e.AccountID, CallLimits: CallLimits{ExtensionID: e.ID, EndpointLimit: e.MaxCalls}}
 	t.Details = details
 	t.Original = Numbers{Caller: e.Username, Called: called}
 	var err error
-	t.Route, err = t.Original.receive(e.Plan)
+	t.Route, err = t.Original.receive(e.Plan, "话机接收", flow)
 	if err != nil {
 		return t, err
 	}
 	return t.chooseCarrier(db, carrierID)
 }
 
-func fromCustomer(db *gorm.DB, c Trunk, n Numbers, carrierID uint64, details *PreviewDetails) (OutboundTarget, error) {
-	var t OutboundTarget
+func fromCustomer(db *gorm.DB, c Trunk, n Numbers, carrierID uint64, details *PreviewDetails, flow *CallFlow) (OutboundTarget, error) {
+	t := OutboundTarget{Flow: flow}
 	t.Details = details
 	if carrierID == 0 && (!c.AllowsOutbound() || n.Caller == "") {
 		return t, validation.Error("请选择已开放呼出的客户中继并填写主叫")
@@ -169,6 +203,7 @@ func fromCustomer(db *gorm.DB, c Trunk, n Numbers, carrierID uint64, details *Pr
 			return t, err
 		}
 		if !active {
+			flow.Stop("account_off", "客户中继 "+c.Code+" 所属账户已停用")
 			return t, details.explain(gorm.ErrRecordNotFound, "客户中继所属账户不可用，按话机账户计费时两个账户都须启用")
 		}
 	}
@@ -181,7 +216,7 @@ func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
 	t.CustomerID, t.EndpointLimit = c.ID, c.MaxCalls
 	t.customerAccountID = *c.AccountID
 	t.SaleGroupID = c.RateGroupID
-	n, err := t.Original.receive(c.Plan)
+	n, err := t.Original.receive(c.Plan, "中继接收", t.Flow)
 	if err != nil {
 		return err
 	}
@@ -195,11 +230,16 @@ func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
 	}
 	e, err := lookupMapping(db.Where("m.customer_id=? AND m.caller=?", c.ID, n.Caller))
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Flow.Stop("mapping", "主叫 "+n.Caller+" 命中映射，但关联话机不可用")
+		}
 		return t.Details.explain(err, "主叫映射已命中，但关联话机不可用，请检查话机启停、号码和所属账户")
 	}
 	if e == nil {
+		t.Flow.Add("主叫映射", n.Caller+" 未命中映射，使用客户中继账户")
 		return nil
 	}
+	t.Flow.Add("主叫映射", fmt.Sprintf("映射 #%d · %s → 话机 %s", e.MappingID, n.Caller, e.Username))
 	t.Route.Caller = e.Username
 	t.callerMapping = e
 	if t.Details != nil {
@@ -210,10 +250,13 @@ func (t *OutboundTarget) receiveCustomer(db *gorm.DB, c Trunk) error {
 	}
 	if c.Plan.BillExtension {
 		t.AccountID, t.SaleGroupID = e.AccountID, nil
+		t.Flow.Add("计费归属", "按映射话机所属账户选路和计费")
+	} else {
+		t.Flow.Add("计费归属", "按客户中继所属账户选路和计费")
 	}
 	if c.Plan.UseExtension {
 		t.MappedID, t.MappedLimit = e.ID, e.MaxCalls
-		t.Route, err = t.Route.receive(e.Plan)
+		t.Route, err = t.Route.receive(e.Plan, "映射话机接收", t.Flow)
 	}
 	return err
 }
@@ -226,19 +269,25 @@ func (t *OutboundTarget) send(db *gorm.DB) error {
 		}
 		m, err := lookupMapping(db.Where("m.account_id=? AND m.username=?", t.AccountID, n.Called))
 		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				t.Flow.Stop("mapping", "被叫 "+n.Called+" 命中映射，但关联话机不可用")
+			}
 			return t.Details.explain(err, "被叫映射已命中，但关联话机不可用，请检查话机启停、号码和所属账户")
 		}
 		if m != nil {
+			t.Flow.Add("被叫映射", fmt.Sprintf("映射 #%d · %s → %s", m.MappingID, n.Called, m.Called))
 			t.calledMapping = m
 			n.Called = m.Called
 			if t.Details != nil {
 				t.Details.CalledMappingID = m.MappingID
 				t.Details.MappedCalled = m.Called
 			}
+		} else {
+			t.Flow.Add("被叫映射", n.Called+" 未命中映射，沿用路由被叫")
 		}
 	}
 	var err error
-	t.Sent, err = n.send(t.Plan)
+	t.Sent, err = n.send(t.Plan, t.Flow)
 	t.CostAfter = t.Plan != nil && t.Plan.CostAfter
 	return err
 }
@@ -259,19 +308,20 @@ func (p Preview) resolve(db *gorm.DB, carrierID uint64, details *PreviewDetails)
 		if err := db.Where("id=? AND account_id=? AND enabled=1", p.ExtensionID, p.AccountID).Take(&e).Error; err != nil {
 			return t, details.explain(err, "来源话机不可用，请检查话机是否启用且属于所选账户")
 		}
-		return fromPhone(db, e, p.Number, carrierID, details)
+		return fromPhone(db, e, p.Number, carrierID, details, nil)
 	case p.CustomerID != 0:
 		var c Trunk
 		if err := db.Where("id=? AND kind='customer' AND account_id=?", p.CustomerID, p.AccountID).Take(&c).Error; err != nil {
 			return t, details.explain(err, "来源中继不可用，请检查客户中继及其所属账户")
 		}
-		return fromCustomer(db, c, t.Original, carrierID, details)
+		return fromCustomer(db, c, t.Original, carrierID, details, nil)
 	}
 	return t.chooseCarrier(db, carrierID)
 }
 
 // 试算可指定运营商，实呼和路由预览必须按规整后的被叫选择启用的出口。
 func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTarget, error) {
+	t.Flow.Add("路由号码", "主叫 "+t.Route.Caller+" · 被叫 "+t.Route.Called)
 	query := outboundRoutes(db, t.Route.Called).Where("r.account_id=?", t.AccountID)
 	routeColumns := "r.id AS route_id,r.prefix,r.priority,"
 	if carrierID != 0 {
@@ -290,6 +340,9 @@ func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTa
  COALESCE(t.rate_group_id,ca.rate_group_id) AS cost_group_id`).
 		Joins("LEFT JOIN carrier_accounts ca ON ca.id=t.carrier_account_id").Take(&t).Error
 	if err != nil {
+		if t.Flow != nil && errors.Is(err, gorm.ErrRecordNotFound) {
+			t.explainRouteMiss(db)
+		}
 		if t.Details != nil && errors.Is(err, gorm.ErrRecordNotFound) {
 			return t, PreviewMiss(t.Details.callerSummary() + "路由被叫 " + t.Route.Called + " 未匹配可用出口，请检查计费账户、呼出前缀和运营商送话权限")
 		}
@@ -298,6 +351,7 @@ func (t OutboundTarget) chooseCarrier(db *gorm.DB, carrierID uint64) (OutboundTa
 	if sale != nil {
 		t.SaleGroupID = sale
 	}
+	t.Flow.Add("呼出选路", fmt.Sprintf("账户 %s · 路由 #%d · 前缀 %s · 优先级 %d → 运营商中继 %s", t.Account, t.RouteID, t.Prefix, t.Priority, t.Code))
 	err = t.send(db)
 	return t, err
 }

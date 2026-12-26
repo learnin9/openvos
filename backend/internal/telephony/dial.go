@@ -114,14 +114,6 @@ func (r dialRule) matches(number string) bool {
 	return true
 }
 
-func rewrite(raw, number string) (string, error) {
-	if raw == "" || number == "" {
-		return number, nil
-	}
-	result, err := PreviewDial(raw, number)
-	return result.Number, err
-}
-
 type DialResult struct {
 	Number string `json:"number"`
 	Line   int    `json:"line"`
@@ -171,25 +163,39 @@ type Numbers struct {
 	Called string `json:"called"`
 }
 
-func (n Numbers) apply(caller, called string) (Numbers, error) {
-	var err error
-	n.Caller, err = rewrite(caller, n.Caller)
-	if err == nil {
-		n.Called, err = rewrite(called, n.Called)
+func (n Numbers) apply(caller, called, stage string, flow *CallFlow) (Numbers, error) {
+	for _, field := range []struct {
+		label, rules string
+		number       *string
+	}{{"主叫", caller, &n.Caller}, {"被叫", called, &n.Called}} {
+		if field.rules == "" || *field.number == "" {
+			continue
+		}
+		result, err := PreviewDial(field.rules, *field.number)
+		if err != nil {
+			flow.Stop("dial_error", stage+field.label+" · "+err.Error())
+			return n, err
+		}
+		if result.Line == 0 {
+			flow.Add(stage+field.label, *field.number+" 未命中改写规则，沿用原号")
+		} else {
+			flow.Add(stage+field.label, *field.number+" → "+result.Number+" · 第 "+strconv.Itoa(result.Line)+" 行 "+result.Rule)
+		}
+		*field.number = result.Number
 	}
-	return n, err
+	return n, nil
 }
 
-func (n Numbers) receive(p *DialPlan) (Numbers, error) {
+func (n Numbers) receive(p *DialPlan, stage string, flow *CallFlow) (Numbers, error) {
 	if p == nil {
 		return n, nil
 	}
-	return n.apply(p.InCaller, p.InCalled)
+	return n.apply(p.InCaller, p.InCalled, stage, flow)
 }
 
-func (n Numbers) send(p *DialPlan) (Numbers, error) {
+func (n Numbers) send(p *DialPlan, flow *CallFlow) (Numbers, error) {
 	if p == nil {
 		return n, nil
 	}
-	return n.apply(p.OutCaller, p.OutCalled)
+	return n.apply(p.OutCaller, p.OutCalled, "出口改写", flow)
 }

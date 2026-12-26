@@ -104,6 +104,32 @@ dialog h2 { font-size: 18px; font-weight: 650; }
 dialog form > :is([role=alert], .result) { margin: 0 var(--pad) 12px; flex: none; max-height: 22dvh; overflow: auto; }
 dialog form footer { flex: none; padding: 12px var(--pad) 16px; }
 dialog .button { min-height: 40px; }
+.analysis-dialog { width: min(796px, 94vw); }
+.analysis-dialog[open] { display: flex; flex-direction: column; }
+.analysis-dialog header { padding-block: 14px 10px; }
+.analysis-dialog h2 { flex: 1; overflow-wrap: anywhere; }
+.analysis-dialog h2 small { font-weight: 500; color: var(--muted); padding-left: 14px; }
+.analysis-dialog .dialog-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.analysis-summary { display: flex; gap: 10px; padding: 13px 16px; border-radius: var(--control-radius); background: var(--soft); }
+.analysis-summary svg { flex: none; margin-top: 2px; }
+.analysis-summary strong { font-size: 16px; font-weight: 650; }
+.analysis-summary p { margin-top: 4px; color: var(--ink); }
+.analysis-summary[data-state=stop] { background: var(--danger-bg); color: var(--danger-text); }
+.analysis-summary[data-state=ok] { background: var(--highlight); color: var(--accent-text); }
+.analysis-summary a { display: inline-flex; align-items: center; color: var(--accent); font-weight: 600; margin-left: 6px; }
+.analysis-summary a:hover { text-decoration: underline; }
+.analysis-heading { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 5px; }
+.analysis-heading h3 { font-size: 16px; font-weight: 650; }
+.analysis-heading span, .analysis-hint, .analysis-steps time, .analysis-meta { color: var(--muted); font-size: 13px; }
+.analysis-hint { margin-block: 4px; }
+.analysis-steps li { position: relative; display: grid; grid-template-columns: 18px 116px minmax(0, 1fr) auto;
+  align-items: baseline; gap: 10px; padding: 9px 0; }
+.analysis-steps li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 28px; bottom: -11px; border-left: 1px solid var(--line); }
+.analysis-steps svg { align-self: start; margin-top: 2px; color: var(--accent); }
+.analysis-steps b { font-weight: 600; }
+.analysis-steps [data-state=stop], .analysis-steps [data-state=stop] svg { color: var(--danger-text); }
+.analysis-steps [data-state=note], .analysis-steps [data-state=note] svg { color: var(--warning); }
+.analysis-meta { border-top: 1px solid var(--line); padding-top: 10px; user-select: text; }
 .logout-dialog header { padding: 20px var(--pad) 16px; }
 .logout-dialog form footer { border-top: 0; padding: 0 var(--pad) 20px; }
 .logout-dialog button[type=submit] { min-width: 104px; }

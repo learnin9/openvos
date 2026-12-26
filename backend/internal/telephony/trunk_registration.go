@@ -187,7 +187,7 @@ type TrunkAuth struct {
 	Key    string
 }
 
-func (a TrunkAuth) source(db *gorm.DB, peer netip.AddrPort, proto string) (Trunk, error) {
+func (a TrunkAuth) Source(db *gorm.DB, peer netip.AddrPort, proto string) (Trunk, error) {
 	if a.Key == "" {
 		return SourceTrunk(db, peer, proto)
 	}

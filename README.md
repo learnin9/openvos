@@ -15,7 +15,8 @@
 | 呼入与呼出路由 | 呼入按来源运营商和完整 DID 匹配话机或客户中继。呼出按计费账户、最长被叫前缀和优先级选择运营商中继 | [运营商呼入](./docs/debian13.md#运营商呼入联调) · [分机呼出](./docs/debian13.md#分机呼出联调) |
 | 拨号规则与号码变换 | 配置接入和送出阶段的主被叫改写、客户中继与话机映射。可测试未保存的规则，用已保存配置预览接入、路由、送出号码和计费账户，并从预览进入费用试算 | [拨号规则与号码变换](./docs/management.md#拨号规则与号码变换) |
 | 计费与结算 | 支持预付费、后付费、销售与成本费率组、欠费额度、人工充值及流水。呼入免费，呼出接通并结束后按双方费率结算。客户可设置月最低消费并查看月结流水 | [计费管理](./docs/management.md#计费管理) · [运营商结算](./docs/management.md#运营商结算账户与对账) |
-| 话单与报表 | 按账期、账户、主被叫、接通时长或中继 IP 查询话单，核对双方计费与实扣。支持客户话单和上家对账单的 CSV、PDF 导出，以及话务、客户、运营商、收支、失败分析等报表 | [呼叫记录](./docs/management.md#呼叫记录) · [导出对账单](./docs/management.md#导出客户话单和运营商对账单) · [呼叫报表](./docs/management.md#呼叫报表) |
+| 呼叫记录 | 按时间、方向、号码、结果或失败原因查询。点击「分析结果」逐行查看接入、号码变化、路由、目标、接听和费用，定位缺少路由、费率或权限等配置问题 | [呼叫记录](./docs/management.md#呼叫记录) · [排查呼叫失败](./docs/management.md#排查呼叫失败) |
+| 话单与报表 | 按账期、账户、主被叫、接通时长或中继 IP 核对双方计费与实扣。支持客户话单和上家对账单的 CSV、PDF 导出，以及话务、客户、运营商、收支、失败分析等报表 | [导出对账单](./docs/management.md#导出客户话单和运营商对账单) · [呼叫报表](./docs/management.md#呼叫报表) |
 | 系统运维 | 查看服务状态、实时呼叫和系统日志，可设置日志保留期。按需启用网页 SIP 信令跟踪、服务配置测试与发布。可设置 SMTP 测试邮件和企业微信余额告警 | [系统设置与呼叫监控](./docs/management.md#系统设置和呼叫监控) |
 
 管理界面以 1920×1080 桌面使用为基准。侧栏可搜索菜单并显示完整版本号，登录页和管理页都可切换深浅主题。账户、费率、话单和充值记录中的只读金额统一保留 2 至 6 位小数，编辑和导出使用原值。
@@ -78,7 +79,7 @@ apt-config dump | grep 'Unattended-Upgrade::Package-Blacklist'
 
 1. 备份业务库、`openvos.toml`、OpenSIPS 和 RTPengine 配置。如已启用 SMTP 或企业微信，同时备份配置目录中的 `openvos-notify.key`。
 2. 构建并启动新版 `openvos`。程序在监听管理端口前使用 GORM 自动升级 `openvos` 业务库，保留已有数据、配置和管理员密码。旧部署如缺少业务库建表及改表权限，先按[业务库自动升级](./docs/database.md#业务库自动升级)更新授权。大话单库需为索引创建和报表回填预留时间与磁盘空间。
-3. 部署动态注册中继、拨号规则或号码变换前，同步 OpenSIPS 模块和对应路由，保留本机的数据库、监听、通告地址及媒体配置。先确认 `opensips -V` 为 4.x，再运行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口重启。详见[动态注册中继](./docs/management.md#动态注册中继)和[号码变换升级与回退](./docs/management.md#升级与回退)。
+3. 同步 OpenSIPS 模块和对应路由，保留本机的数据库、监听、通告地址及媒体配置。[呼叫分析](./docs/management.md#排查呼叫失败)需要成套更新 `routes/inbound.cfg` 和 `routes/outbound.cfg`，才能记录接入拒绝、转发回执和节点失败原因。先确认 `opensips -V` 为 4.x，再运行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口重启。另见[动态注册中继](./docs/management.md#动态注册中继)和[号码变换升级与回退](./docs/management.md#升级与回退)。
 4. 云端或 NAT 部署主要核对 OpenSIPS 的 UDP、TCP `socket` 监听与通告地址，以及 RTPengine 的 `interface` 本机媒体地址。需要通告公网地址时，RTPengine 使用 `内网地址!公网地址` 格式。其他参数沿用节点现有值，配置错误可能导致服务无法启动。详见 [OpenSIPS 配置发布](./docs/management.md#在网页测试和发布-opensips-配置)和 [RTPengine 配置发布](./docs/management.md#在网页测试和发布-rtpengine-配置)。
 
 ## 联调与验收

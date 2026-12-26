@@ -22,6 +22,8 @@ import (
 type callFilter struct {
 	direction, carrierAccount, customer, month string
 	caller, called, trunkIP                    string
+	outcome                                    string
+	includeRejected                            bool
 	minSeconds                                 *uint64
 	from, until                                time.Time
 	clockRange                                 bool
@@ -155,6 +157,24 @@ func (f callFilter) source(tx *gorm.DB) (callSource, error) {
 func (s callSource) query(db *gorm.DB, table string) *gorm.DB {
 	f := s.filter
 	q := db.Table(table).Model(&telephony.CallRecord{}).Where("created_at >= ? AND created_at < ?", f.from.UTC(), f.until.UTC())
+	if !f.includeRejected {
+		q = q.Where("rejected=0")
+	}
+	switch f.outcome {
+	case "":
+	case "answered":
+		q = q.Where("answered_at IS NOT NULL")
+	case "failed":
+		q = q.Where("ended_by='failed'")
+	case "cancelled":
+		q = q.Where("ended_by='cancelled'")
+	case "rejected":
+		q = q.Where("rejected=1")
+	case "486", "408":
+		q = q.Where("ended_by='failed' AND sip_code=?", f.outcome)
+	default:
+		q = q.Where("ended_by='failed' AND failure_reason=?", f.outcome)
+	}
 	if s.report != nil {
 		q = s.report.apply(q)
 	}
@@ -206,7 +226,7 @@ type callResult struct {
 }
 
 func (s callSource) withDebits(query *gorm.DB) *gorm.DB {
-	query = query.Omit("RateSnapshot").Preload("Debit")
+	query = query.Omit("RateSnapshot", "Flow").Preload("Debit")
 	if s.filter.customer == "" {
 		query = query.Preload("CarrierDebit")
 	}
@@ -223,7 +243,7 @@ func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]
 		if details {
 			query = s.withDebits(query)
 		} else {
-			query = query.Omit("RateSnapshot", "PricingIssue")
+			query = query.Omit("RateSnapshot", "PricingIssue", "Flow")
 			f := s.filter
 			if f.caller == "" && f.called == "" && f.trunkIP == "" && f.minSeconds == nil {
 				// 无明细筛选的批量导出沿主键读下一段，避免重复排序整月数据。
@@ -241,6 +261,7 @@ func (s callSource) rows(tx *gorm.DB, before uint64, size int, details bool) ([]
 }
 
 func (s callSource) totals(tx *gorm.DB) (callTotals, error) {
+	s.filter.includeRejected = false
 	// 每张表先独立聚合，避免把整月记录拼成临时明细表。
 	parts := make([]string, 0, len(s.tables))
 	args := make([]any, 0, len(s.tables))
@@ -266,6 +287,14 @@ func (s server) calls(c *gin.Context) {
 	if err != nil {
 		s.failure(c, err)
 		return
+	}
+	if f.customer == "" && f.carrierAccount == "" {
+		f.includeRejected = c.Query("includeRejected") == "1"
+		f.outcome = c.Query("outcome")
+		if len(f.outcome) > 16 {
+			s.failure(c, validation.Error("呼叫结果筛选条件无效"))
+			return
+		}
 	}
 	p, err := parsePageRequest(c)
 	if err != nil {
@@ -299,6 +328,9 @@ func (s server) calls(c *gin.Context) {
 				row.TrunkIP = nil
 				row.CarrierAccountID, row.CarrierAccountName, row.CarrierAccountNumber = nil, "", ""
 				row.PricingIssue = ""
+				if row.FailureReason != "offline" && row.FailureReason != "over_limit" {
+					row.FailureReason = ""
+				}
 				if row.Charges != nil {
 					row.Charges.Cost, row.Charges.CostSeconds, row.Charges.Profit = 0, 0, 0
 				}

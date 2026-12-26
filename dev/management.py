@@ -425,6 +425,16 @@ def check_inbound_calls(phone, account_id, seq):
         offer = sdp(caller_rtp.getsockname()[1])
         request(carrier, "INVITE", 1, uri="sip:99999@127.0.0.1", call="unknown-did")
         receive(carrier, "SIP/2.0 404")
+        denied = api("calls?includeRejected=1&direction=inbound&outcome=in_route&called=99999&summary=1")
+        assert len(denied["rows"]) == 1 and denied["totals"]["count"] == 0, denied
+        row = denied["rows"][0]
+        assert row["rejected"] and row["carrier"] == "GW1-EDIT" and "flow" not in row, row
+        analysis = api("calls/" + row["id"] + "/analysis")
+        assert "99999" in analysis["flow"]["problem"] and analysis["relayedAt"] is None and analysis["sourceTrunkId"] == carrier_id, analysis
+        api("calls/" + row["id"] + "/analysis", status=401, login=False)
+        request(carrier, "INVITE", 1, uri="sip:abc@127.0.0.1", call="bad-did")
+        receive(carrier, "SIP/2.0 404")
+        wait_ready(lambda: api("calls?includeRejected=1&direction=inbound&outcome=invalid_number&called=abc")["rows"])
         api("accounts/" + account_id, dict(enabled=False), 204, "PATCH")
         request(carrier, "INVITE", 1, uri="sip:010123@127.0.0.1", call="disabled-account", body=offer)
         receive(carrier, "SIP/2.0 404")
@@ -679,6 +689,13 @@ def check_removal(account_id):
     print("删除复检、停用路由、跨账户待核对映射、注销恢复、订户回收及日志通过")
 
 
+def receive_gateway(sock, expected):
+    # 出向探测与实呼共用运营商端口，先按正常在线网关应答期间收到的独立探测。
+    while sock.recv(8, socket.MSG_PEEK) == b"OPTIONS ":
+        respond(sock, receive(sock, "OPTIONS "), "200 OK")
+    return receive(sock, expected)
+
+
 def check_number_transforms(account_id, extension_id):
     assert api("preview/dial", dict(rules="9:", number="9001")) == dict(number="001", line=1, rule="9:")
     assert "第 2 行" in api("preview/dial", dict(rules="9:\n9:0", number=""), 400)["error"]
@@ -763,17 +780,21 @@ def check_number_transforms(account_id, extension_id):
                    "Call-ID: number-rewrite", "Max-Forwards: 70"]
         send(customer, [f"INVITE {uri} SIP/2.0"] + headers +
              ["CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.6:5070>"], sdp(rtp.getsockname()[1]))
-        forwarded = receive(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
+        forwarded = receive_gateway(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
         assert from_uri.replace("88001@", "02188880001@") in forwarded, forwarded
         assert to_uri.replace("991001@", "008613800000001@") in forwarded, forwarded
         respond(carrier, forwarded, "486 Busy Here")
-        receive(carrier, "ACK ")
+        receive_gateway(carrier, "ACK ")
         final = receive(customer, "SIP/2.0 486")
         assert from_uri in final and to_uri in final, final
         headers[2] = re.search(r"^To: .*", final, re.M)[0].rstrip()
         send(customer, [f"ACK {uri} SIP/2.0"] + headers + ["CSeq: 1 ACK"])
     cdr = api("calls?direction=outbound")["rows"][0]
     assert cdr["carrier"] == gw["code"], cdr
+    analysis = api("calls/" + cdr["id"] + "/analysis")
+    steps = [step["stage"] for step in analysis["flow"]["steps"]]
+    assert steps.index("主叫映射") < steps.index("呼出选路") < steps.index("被叫映射") < steps.index("成本费率"), steps
+    assert analysis["relayedAt"] and not analysis["record"].get("rejected"), analysis
     assert [cdr[k] for k in ("caller", "called", "routeCaller", "routeCalled", "sentCaller", "sentCalled")] == [
         caller, "991001", "81001", "1001", "02188880001", "008613800000001"], cdr
     # 另一个账户的中继没有自己的路由。仅显式授权的映射可以使用话机账户。
@@ -803,7 +824,7 @@ def check_number_transforms(account_id, extension_id):
         headers = [origin, f"Call-ID: {call}", "Max-Forwards: 70"]
         send(customer, [f"INVITE {uri} SIP/2.0", via + uuid4().hex, f"To: <{uri}>",
                         "CSeq: 1 INVITE", "Contact: <sip:88001@127.0.0.7:5070>"] + headers, sdp(rtp.getsockname()[1]))
-        forwarded = receive(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
+        forwarded = receive_gateway(carrier, "INVITE sip:008613800000001@127.0.0.4:5082")
         contact = "sip:008613800000001@127.0.0.4:5082"
         reply = ["SIP/2.0 200 OK", f"Contact: <{contact}>"]
         for line in forwarded.splitlines():
@@ -816,7 +837,7 @@ def check_number_transforms(account_id, extension_id):
         for seq, method in enumerate(("ACK", "BYE"), 1):
             send(customer, [f"{method} {contact} SIP/2.0", via + uuid4().hex, f"To: <{uri}>;tag=carrier",
                             f"CSeq: {seq} {method}", "Route: " + route] + headers)
-            message = receive(carrier, f"{method} {contact} SIP/2.0")
+            message = receive_gateway(carrier, f"{method} {contact} SIP/2.0")
             assert "sip:02188880001@pbx.test" in message and "sip:008613800000001@127.0.0.1" in message, message
             if method == "ACK":
                 # 两条中继均不限，只有映射话机限一路。第二通应在分配媒体前被拒绝。
@@ -922,7 +943,25 @@ def check_outbound_call(phone, account_id, extension_id):
 
         invite("invalid-password", "010123", 407, password=NEW_PASSWORD)
         invite("different-caller", "010123", "silent", from_user="1002")
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as blocked:
+            blocked.bind(("127.0.0.6", 5070))
+            for _ in range(2):
+                request(blocked, "INVITE", 1, uri="sip:010123@127.0.0.1", call="blocked-fixed", branch="blocked")
+            assert not select.select([blocked], [], [], 0.3)[0], "未开放呼出的固定中继收到 SIP 应答"
+        invite("invalid-destination", "invalid", 484)
         invite("no-outbound-route", "9191", 404)
+        groups = {g["name"]: g["id"] for g in api("access")["rateGroups"]}
+        api("rate-bindings/" + account_id, dict(target="account", clear=True), 204, "PUT")
+        invite("missing-sale", "010123", 403)
+        api("rate-bindings/" + account_id, dict(target="account", groupId=groups["账户价"]), 204, "PUT")
+        api("rateGroups/" + groups["落地价"], dict(enabled=False), 204, "PATCH")
+        invite("disabled-cost", "010123", 403)
+        api("rateGroups/" + groups["落地价"], dict(enabled=True), 204, "PATCH")
+        missed = api("calls?includeRejected=1&outcome=cost_rate&page=1&size=10&summary=1")
+        assert missed["pagination"]["total"] == 1 and missed["totals"]["count"] == 0, missed
+        analysis = api("calls/" + missed["rows"][0]["id"] + "/analysis")
+        assert "成本费率组不可用" in analysis["flow"]["problem"] and analysis["relayedAt"] is None, analysis
+        assert "销售费率" in [step["stage"] for step in analysis["flow"]["steps"]], analysis
         api("extensions/" + extension_id, dict(enabled=False), 204, "PATCH")
         invite("disabled-phone", "010123", 404)
         api("extensions/" + extension_id, dict(enabled=True), 204, "PATCH")
@@ -954,6 +993,17 @@ def check_outbound_call(phone, account_id, extension_id):
         api(path, dict(enabled=True), 204, "PATCH")
         api(path + "/credit-limit", dict(creditLimit="0.049999"), 204, "PUT")
         invite("carrier-one-micro-short", "010123", 402)
+        denied = api("calls?includeRejected=1&direction=outbound&outcome=rejected")["rows"]
+        reasons = {r["callId"]: r["failureReason"] for r in denied}
+        assert reasons == {"blocked-fixed": "outbound_off", "invalid-destination": "invalid_number",
+                           "missing-sale": "sale_group", "disabled-cost": "cost_rate",
+                           "no-outbound-route": "out_route", "disabled-phone": "phone_off",
+                           "disabled-account-outbound": "account_off", "disabled-carrier-account": "carrier_off",
+                           "carrier-one-micro-short": "cost_credit"}, reasons
+        assert len(denied) == len(reasons) and all(not r.get("debit") and not r.get("charges") for r in denied)
+        assert api(f"calls?includeRejected=1&accountId={account_id}&direction=outbound")["rows"] == []
+        report_call(denied[0]["id"], "200", denied[0]["callId"])
+        assert api("calls/" + denied[0]["id"] + "/analysis")["record"]["answeredAt"] is None
         credit = dict(carrierAccountId=original["id"], carrierName=original["name"], carrierNumber=original["number"],
                       amount="0.000001", reference="CARRIER-01")
         api("recharges", dict(credit, accountId=account_id), 400)
@@ -970,7 +1020,7 @@ def check_outbound_call(phone, account_id, extension_id):
         assert api("calls?direction=outbound")["rows"] == []
 
         invite("outbound-phone", "010123", None)
-        forwarded = receive(carrier, "INVITE sip:010123@127.0.0.4:5082;transport=udp SIP/2.0")
+        forwarded = receive_gateway(carrier, "INVITE sip:010123@127.0.0.4:5082;transport=udp SIP/2.0")
         assert "Call-ID: outbound-phone" in forwarded
         assert "Proxy-Authorization:" not in forwarded and "Route: " + upstream not in forwarded
         assert f"Contact: <sip:1001@{source}:{port}" in forwarded, forwarded
@@ -1001,7 +1051,7 @@ def check_outbound_call(phone, account_id, extension_id):
                      f"Via: SIP/2.0/UDP {source}:{port};branch=z9hG4bK{uuid4().hex}",
                      f"From: <{phone_uri}>;tag=phone", next(line for line in reply if line.startswith("To: ")),
                      "Call-ID: outbound-phone", "CSeq: 2 ACK", "Max-Forwards: 70", f"Route: {route}"])
-        receive(carrier, f"ACK {carrier_contact} SIP/2.0")
+        receive_gateway(carrier, f"ACK {carrier_contact} SIP/2.0")
         to_caller, to_callee = relay_port(forwarded), relay_port(answer)
         media(caller_rtp, callee_rtp, to_callee, to_caller, 1)
         media(callee_rtp, caller_rtp, to_caller, to_callee, 1)
@@ -1014,7 +1064,7 @@ def check_outbound_call(phone, account_id, extension_id):
                        "CSeq: 1 BYE", "Max-Forwards: 70", f"Route: {route}"])
         bye = receive(phone, f"BYE {caller_contact} SIP/2.0")
         respond(phone, bye)
-        receive(carrier, "SIP/2.0 200")
+        receive_gateway(carrier, "SIP/2.0 200")
         assert not ng("list")["calls"]
 
         def final_record():
@@ -1032,6 +1082,7 @@ def check_outbound_call(phone, account_id, extension_id):
             return rows[0]
 
         settled = wait_ready(final_record)
+        assert api("calls?includeRejected=1&direction=outbound&outcome=answered")["rows"] == [settled]
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(lambda event: report_call(settled["id"], event, "outbound-phone"), ["200", "callee"] * 4))
         assert api("calls?direction=outbound")["rows"] == [settled]

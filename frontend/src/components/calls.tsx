@@ -1,7 +1,9 @@
 import { Inbox } from "lucide-react";
 import { Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import { Access, CallRecord, CallTotals, HistoryPage, Recharge, request, titles } from "../lib/access";
+import { duration, outcome, reasons } from "../lib/call-analysis";
 import { micros, money } from "../lib/reports";
+import { CallAnalysisDialog } from "./call-analysis";
 import { CallExports } from "./call-exports";
 import { CallPeriod, CallTimeRange } from "./call-time-range";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
@@ -17,18 +19,8 @@ function date(value?: string | null, timeZone?: string) {
 
 const callTimeZone = "Asia/Shanghai";
 
-function outcome(c: CallRecord) {
-  if (c.endedBy === "cancelled") return "已取消";
-  if (c.endedBy === "failed" && c.sipCode === 480) {
-    if (c.failureReason === "over_limit") return "并发已满";
-    if (c.failureReason === "offline") return "话机离线";
-  }
-  if (c.endedBy === "failed") return ({ 480: "暂不可用", 486: "忙线", 408: "请求超时" } as Record<number, string>)[c.sipCode] ?? "未接通";
-  if (c.endedAt) return c.endedBy === "caller" ? "主叫挂断" : "被叫挂断";
-  return c.answeredAt ? "已接听" : "已收到请求";
-}
-
 function pricing(row: CallRecord) {
+  if (row.rejected) return "仅供排查 · 未计费";
   if (row.direction === "inbound") return "免费";
   if (row.endedBy === "failed" || row.endedBy === "cancelled") return "未接通 · 0.00 元";
   if (row.debit) return "已扣 " + money(row.debit.amount) + " 元";
@@ -41,7 +33,7 @@ function pricing(row: CallRecord) {
 
 export function CallDetails({ row, customer }: { row: CallRecord; customer: boolean }) {
   return <dl className="call-details" id={"call-" + row.id}>
-    <div><dt>账户</dt><dd>{row.account}</dd></div>
+    <div><dt>账户</dt><dd>{row.account || "—"}</dd></div>
     {!customer && <div><dt>{row.direction === "inbound" ? "来源中继" : "运营商"}</dt><dd>{row.carrier || "—"}</dd></div>}
     {!customer && <div><dt>中继 IP</dt><dd>{row.trunkIp || "—"}</dd></div>}
     {!customer && row.direction === "outbound" && <>
@@ -50,9 +42,9 @@ export function CallDetails({ row, customer }: { row: CallRecord; customer: bool
     {!customer && <>
       <div><dt>原始主叫 / 被叫</dt><dd>{row.caller || "—"} / {row.called}</dd></div>
       <div><dt>路由主叫 / 被叫</dt><dd>{row.routeCaller || "—"} / {row.routeCalled || "—"}</dd></div>
-      <div><dt>送出主叫 / 被叫</dt><dd>{row.sentCaller || "—"} / {row.sentCalled || "—"}</dd></div>
+      <div><dt>出口主叫 / 被叫</dt><dd>{row.sentCaller || "—"} / {row.sentCalled || "—"}</dd></div>
     </>}
-    {!customer && <div><dt>路由目标</dt><dd>{row.target}</dd></div>}
+    {!customer && <div><dt>路由目标</dt><dd>{row.target || "—"}</dd></div>}
     <div><dt>接听时间</dt><dd>{date(row.answeredAt, callTimeZone)}</dd></div>
     <div><dt>结束时间</dt><dd>{date(row.endedAt, callTimeZone)}</dd></div>
     <div><dt>INVITE 响应</dt><dd>{row.sipCode || "—"}{row.failureReason && " · " + outcome(row)}</dd></div>
@@ -80,7 +72,7 @@ function DebitDetails({ label, debit }: { label: string; debit: NonNullable<Call
 }
 
 function settlementLabel(row: CallRecord) {
-  if (row.direction === "inbound") return "—";
+  if (row.direction === "inbound" || !row.carrier && row.rejected) return "—";
   return row.carrierAccountId ? row.carrierAccountName + " · " + row.carrierAccountNumber : "未归属";
 }
 
@@ -93,22 +85,18 @@ function cells(row: CallRecord | Recharge, customer: boolean): ReactNode[] {
       money(row.balanceBefore), money(row.balanceAfter), row.operator, row.reference, row.note || "—"];
   }
   const incoming = row.direction === "inbound";
-  const charge = (value?: string) => value == null ? (incoming ? "0.00" : "—") : money(value);
-  let duration = "—";
-  if (row.answeredAt && row.endedAt) {
-    const ms = Date.parse(row.endedAt) - Date.parse(row.answeredAt);
-    duration = ms < 0 ? "待核对" : ms < 1000 ? "不足 1 秒" : Math.floor(ms / 1000) + " 秒";
-  }
+  const charge = (value?: string) => value == null ? (incoming && !row.rejected ? "0.00" : "—") : money(value);
+  const length = duration(row);
   const trunk = row.carrier || "—";
   const trunkCell = incoming && row.target
-    ? <span className="call-stack" key="trunk"><span>{trunk}</span><small>转接至 {row.target}</small></span>
+    ? <span className="call-stack" key="trunk"><span>{trunk}</span><small>目标 {row.target}</small></span>
     : trunk;
   const values = [date(row.createdAt, callTimeZone), <span key="direction" className={incoming ? "online" : "offline"}>{incoming ? "呼入" : "呼出"}</span>,
-    <span className="call-stack" key="numbers"><span>{row.caller || "—"}</span><span>{row.called}</span></span>,
-    row.account, settlementLabel(row), trunkCell, row.trunkIp || "—",
+    <span className="call-stack" key="numbers"><span>{row.caller || "—"}</span><span>{row.called || "—"}</span></span>,
+    row.account || "—", settlementLabel(row), trunkCell, row.trunkIp || "—",
     charge(row.charges?.sale), charge(row.charges?.cost), charge(row.charges?.profit),
-    <span className="call-stack" key="outcome"><span className={row.failureReason === "over_limit" ? "debt" : undefined}>
-      {outcome(row)}{duration !== "—" && " · " + duration}</span><small>{pricing(row)}</small></span>];
+    <span className="call-stack" key="outcome"><span className={row.endedBy === "failed" ? "debt" : undefined}>
+      {outcome(row)}{length && " · " + length}</span><small>{pricing(row)}</small></span>];
   return customer ? values.filter((_, i) => !internalColumns.includes(i)) : values;
 }
 
@@ -145,6 +133,8 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const [data, setData] = useState<HistoryPage<CallRecord | Recharge> & { totals?: CallTotals }>();
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState("");
+  const [analysisId, setAnalysisId] = useState("");
+  const [resultFilter, setResultFilter] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [totalsRequested, setTotalsRequested] = useState(false);
   const results = useRef<HTMLDivElement>(null);
@@ -153,6 +143,11 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const live = section === "calls" && page === 1 && !reconcile;
   const query = new URLSearchParams(callSearch);
   query.set("direction", filter);
+  const diagnostics = section === "calls" && !customer && !carrierAccount;
+  if (diagnostics) {
+    query.set("includeRejected", "1");
+    if (resultFilter) query.set("outcome", resultFilter);
+  }
   if (carrierAccount) query.set("carrierAccount", carrierAccount);
   if (customer) query.set("accountId", customer);
   if (period && "month" in period) query.set("month", period.month);
@@ -198,7 +193,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
     };
   }, [section, filter, reference, access, live, callQuery, page, pageSize, totalsRequested, revision]);
   const columns = customer ? headings.calls.filter((_, i) => !internalColumns.includes(i)) : headings[section];
-  const filterCount = [filter, carrierAccount, customer, pageSize !== defaultPageSize, query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
+  const filterCount = [filter, resultFilter, carrierAccount, customer, pageSize !== defaultPageSize, query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
   return <section className={"records record-list calls" + (filtersOpen ? " filters-open" : "")}>
     <div className={section === "calls" ? "tools call-filter-toolbar" : "tools"}>
       {section === "calls" && <CallTimeRange period={period} onApply={value => { setPeriod(value); resetPage(); }} />}
@@ -224,8 +219,19 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
         </>}
       </select>
       {section === "calls" && <>
+        {diagnostics && <select aria-label="呼叫结果" value={resultFilter} onChange={e => { setResultFilter(e.target.value); resetPage(); }}>
+          <option value="">全部结果</option>
+          <option value="answered">已接通</option>
+          <option value="failed">全部失败</option>
+          <option value="rejected">接入或选路被拒</option>
+          <option value="cancelled">已取消</option>
+          <option value="486">忙线</option><option value="408">请求超时</option>
+          <optgroup label="具体失败原因">{Object.entries(reasons).map(([key, [label]]) =>
+            <option key={key} value={key}>{label}</option>)}</optgroup>
+        </select>}
         <select aria-label="筛选运营商结算账户" value={carrierAccount} onChange={e => {
           setCarrierAccount(e.target.value);
+          setResultFilter("");
           if (e.target.value) { setFilter("outbound"); setCustomer(""); }
           resetPage();
         }}>
@@ -235,6 +241,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
         </select>
         <select aria-label="筛选客户账户" value={customer} onChange={e => {
           setCustomer(e.target.value);
+          setResultFilter("");
           if (e.target.value && carrierAccount) { setCarrierAccount(""); setFilter(""); }
           resetPage();
         }}>
@@ -242,9 +249,10 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
         </select>
         <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />
-        {reconcile && <button type="button" className="row-edit" disabled={dirty || totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
+        {reconcile && resultFilter !== "rejected" && <button type="button" className="row-edit" disabled={dirty || totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
         <CallExports query={callQuery} dirty={dirty} scope={customer ? "customer" : carrierAccount && carrierAccount !== "unassigned" ? "carrier" : ""} access={access} />
         {live && !error && <span>今日话单 · 每 3 秒刷新</span>}
+        {diagnostics && <span>标注「仅供排查」的记录不计入汇总和对账</span>}
         {customer && <span className="basis-full" role="status">客户对账仅显示原始号码。选回「全部客户账户」后，可在详情查看路由和送出号码。</span>}
       </>}
       {section === "recharges" && <label className="search"><input type="search" aria-label="查询充值单号"
@@ -277,7 +285,10 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       <table className={section === "calls" ? "call-list" : "recharge-list"} aria-label={titles[section]}><thead><tr>{columns.map(h => <th key={h} data-label={h}>{h}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => <Fragment key={row.id}>
           <tr>{cells(row, !!customer).map((cell, i) => <td key={columns[i]} data-label={columns[i]}>{cell}</td>)}
-            {"direction" in row && <td data-label="操作"><button type="button" className="row-edit"
+            {"direction" in row && <td data-label="操作">
+              {!customer && <button type="button" className="row-edit" aria-haspopup="dialog"
+                onClick={() => setAnalysisId(row.id)}>分析结果</button>}
+              <button type="button" className="row-edit"
               aria-expanded={expanded === row.id} aria-controls={expanded === row.id ? "call-" + row.id : undefined}
               onClick={() => setExpanded(expanded === row.id ? "" : row.id)}>{expanded === row.id ? "收起" : "详情"}</button></td>}
           </tr>
@@ -289,5 +300,6 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "暂无符合条件的" + titles[section] : "正在加载…"}</div>}
     </RecordScroll>
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label={section === "calls" ? "话单分页" : "充值流水分页"} />}
+    {analysisId && !customer && <CallAnalysisDialog key={analysisId} id={analysisId} onClose={() => setAnalysisId("")} />}
   </section>;
 }

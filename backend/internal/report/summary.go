@@ -118,7 +118,7 @@ func readSource(tx *gorm.DB, ranges []span, compact bool) ([]Bucket, error) {
    `+rawMetrics+` FROM `+table+` AS r
    LEFT JOIN call_debits AS cd ON cd.call_record_id=r.id
    LEFT JOIN carrier_debits AS od ON od.call_record_id=r.id
-   WHERE `+strings.Join(filters, " OR ")+" GROUP BY period,"+dimensions)
+   WHERE r.rejected=0 AND (`+strings.Join(filters, " OR ")+") GROUP BY period,"+dimensions)
 		for _, s := range ranges {
 			args = append(args, s.from, s.until)
 		}

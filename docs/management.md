@@ -196,7 +196,21 @@ Reason: SIP;cause=480;text="over limit"
 
 手机端通过「筛选」展开方向、账户、时长、IP 和每页条数，点击「详情」可查看收起的中继及核算信息。
 
-「呼叫记录」默认显示北京时间当天的呼叫。点击时间范围可选择同月内的起始和结束时间（含首尾秒），也可选整月。今天、本周、近 7 天、近 30 天和本月可快捷填入，跨月的快捷范围从本月 1 日起算。每页默认 20 条，可切换为 10、20、50 或 100 条。表格内滚动时，筛选区和分页在表格外。未设置账期、账户或明细筛选时，今日第一页在页面可见期间每 3 秒刷新。运营商呼入、注册话机或客户中继呼出的初始 INVITE 命中有效路由后写入一行。未命中路由、路由预览和费率试算均不生成记录。
+「呼叫记录」默认显示北京时间当天的呼叫。点击时间范围可选择同月内的起始和结束时间（含首尾秒），也可选整月。今天、本周、近 7 天、近 30 天和本月可快捷填入，跨月的快捷范围从本月 1 日起算。每页默认 20 条，可切换为 10、20、50 或 100 条。表格内滚动时，筛选区和分页在表格外。未设置账期、账户或明细筛选时，今日第一页在页面可见期间每 3 秒刷新。
+
+#### 排查呼叫失败
+
+1. 在「计费管理 → 呼叫记录」保留「全部客户账户」和「全部结算账户」。在「全部结果」中选择「全部失败」「接入或选路被拒」或具体原因。可叠加方向、时间和原始主被叫筛选。
+2. 点击该行「分析结果」。顶部给出结论和排查建议，相关配置链接在新标签页打开。下方按实际业务顺序逐行显示来源、拨号规则及行号、号码映射、路由、目标、费率和额度检查，以及已收到的转发、接听、结束和扣费记录。只显示实际经过的步骤。未结束时可点击「刷新结果」。
+3. 例如话机拨出 `9010123`，接收规则 `9:` 将被叫改为 `010123`。若显示「未匹配呼出路由」，点击「查看呼出路由」，核对该计费账户下能匹配 `010123` 的启用前缀和运营商中继。呼入未匹配则核对来源中继与接收处理后的 DID。修正后重新试呼，查看新记录。
+
+**记录范围**包括已识别的固定中继、通过本次鉴权的动态中继和话机。缺少路由、费率、额度、未开放客户中继主动呼出等导致未获准选路的呼叫标注「仅供排查」。这类记录不产生扣费，不进入账期汇总、客户或运营商对账、导出、运营总览和报表。已获准选路后发生的并发超限、话机离线、忙线等仍沿用原话单统计口径。选择客户账户后隐藏分析入口和内部号码。
+
+**判断依据**为呼叫发生时的规则和事件。选中目标不代表已经转发，提交转发不保证对端收到，接听应答也不能证明双向通音。事件时间为管理端收到回执的时间，异步回执可能延迟或缺失。旧话单只展示已有字段，不使用当前配置倒推。未知来源、鉴权挑战和失败、路由预览、费率试算不生成诊断记录。服务或数据库不可用时可能无法落库，需结合节点日志核查。
+
+**升级与回退**先启动新版 `openvos`，由 GORM 自动补齐当前表和归档月表的 `rejected`、`flow`、`relayed_at` 等字段。再成套同步 OpenSIPS 的 `routes/inbound.cfg` 和 `routes/outbound.cfg`，保留本机监听、通告和数据库参数。先用 `opensips -V` 确认 4.x，再执行 `opensips -C -f "/etc/opensips/opensips.cfg"`，通过后在维护窗口重启。需要回退路由时，成套恢复这两个文件，重新检查后重启，保留新版管理端以维持统计范围。旧脚本缺少部分拒绝原因和转发回执。
+
+#### 话单明细与计费
 
 支持组合查询方向、账户、主叫、被叫、最低接通秒数和中继 IP。号码默认精确匹配，`*` 可代替任意字符，例如 `135*` 匹配前缀，`*135*` 匹配包含 `135` 的号码。接通时长由接听到结束的时间计算，未结束或未接听的话单不会匹配最低时长。中继 IP 支持 IPv4 和 IPv6 精确匹配，呼入显示运营商来话地址，呼出显示落地目标地址，已有话单没有地址时显示为空。客户视图和客户导出文件保留客户字段。修改明细条件后点击「查询」应用，应用前暂停汇总和新建导出任务。导出对话框列出账户、时段和筛选条件。「清空明细条件」保留时间、方向和账户。
 
@@ -466,7 +480,8 @@ proxy_ip_header = "X-Forwarded-For"
 | `PUT /api/rateGroups/{id}`、`PUT /api/rates/{id}` | 修改费率组或费率。金额通过十进制字符串传递，数据库使用整数微元 |
 | `PUT /api/rate-bindings/{id}` | `target` 为 `account`、`customer` 或 `carrier`。传入 `groupId` 绑定，或传入 `clear: true` 解除 |
 | `POST /api/quote` | 按 `accountId`、可选 `customerId`、`carrierId`、`caller`、`called` 和 `durationMs` 试算，返回两侧匹配与毛利 |
-| `GET /api/calls` | 默认查询北京时间今日。可选 `month=YYYY-MM`，或同时指定同月的 `startTime` 与 `endTime`（北京时间 `YYYY-MM-DDTHH:mm:ss`，含首尾秒）。筛选支持 `direction`、`accountId` 或 `carrierAccount`（可取 `unassigned`），以及 `caller`、`called`、`minSeconds`、`trunkIp`。`page` 从 1 开始并返回总条数和页数，旧 `before` 游标仍可单独使用。`size` 可设为 10、20、50、100，`summary=1` 汇总所有匹配记录 |
+| `GET /api/calls` | 默认查询北京时间今日。可选 `month=YYYY-MM`，或同时指定同月的 `startTime` 与 `endTime`（北京时间 `YYYY-MM-DDTHH:mm:ss`，含首尾秒）。筛选支持 `direction`、`accountId` 或 `carrierAccount`（可取 `unassigned`），以及 `caller`、`called`、`minSeconds`、`trunkIp`。`page` 从 1 开始并返回总条数和页数，旧 `before` 游标仍可单独使用。`size` 可设为 10、20、50、100。未指定账户时可用 `includeRejected=1` 包含诊断记录，`outcome` 可取 `answered`、`failed`、`cancelled`、`rejected`、`408`、`486` 或具体 `failureReason`。默认查询和 `summary=1` 汇总均排除仅供排查的记录 |
+| `GET /api/calls/{id}/analysis` | 管理员按话单 ID 读取当前或归档记录，返回 `record`、`flow`、`relayedAt`，呼入可带 `sourceTrunkId`。流程含有序 `steps` 和可选的 `problem`。无流程快照或转发回执时对应字段为 `null` |
 | `POST /api/calls/exports` | 接受相同的账期和筛选条件。请求体的 `format` 为 `csv` 或 `pdf`，可同时传入同月的 `startDate` 和 `endDate`（`YYYY-MM-DD`，含首尾）。成功返回 202 和任务 ID |
 | `GET /api/calls/exports`、`GET /api/calls/exports/{id}/download` | 查询导出进度，或下载已生成的文件。下载支持 HTTP Range |
 | `GET /api/reports/calls` | 管理员按 `startDate` 和 `endDate`（YYYY-MM-DD）查询。必传 `group`，可取 `hour`、`day`、`month`、`customer`、`carrier`、`trunk`、`pair`、`failure`。可组合 `direction`、`customer`（客户编码）、`carrierAccount`（ID 或 `unassigned`）和 `trunk`（中继编码） |
@@ -497,7 +512,8 @@ proxy_ip_header = "X-Forwarded-For"
 | `POST /internal/trunks/inbound/{proto}/{ip}/{port}/{did}` | 同机 OpenSIPS 以两行纯文本提交 Call-ID 和主叫号码，查询可用目标并记录命中的呼入请求。兼容旧版只查询的 GET |
 | `POST /internal/trunks/outbound/phone/{domain}/{number}/{called}` | 分机 INVITE 通过代理鉴权后由同机 OpenSIPS 提交 Call-ID，选择该账户的运营商出口并写入呼出记录 |
 | `POST /internal/trunks/outbound/customer/{proto}/{ip}/{port}/{called}` | 来源检查加 `?customer=1` 后，获准的客户中继返回 200。以两行提交 Call-ID 和主叫，重新校验来源及方向。呼入呼出使用 `?limits=1&rewrite=1` 时，在七段响应后追加送出主叫、送出被叫、映射话机标识和上限。号码不变传 `-`，无映射并发传 `e0` 和 `0` |
-| `POST /internal/trunks/calls/{id}/{event}` | 新版呼入、呼出路由加 `?limits=1`，响应依次为目标类型、URI、话单 ID、运营商标识及上限、话机或客户中继标识及上限，用竖线分隔。话单 ID 为 0 时跳过事件上报。旧版呼入仍支持 `?events=1`。事件取 INVITE 最终状态码、`cancelled`、`caller` 或 `callee`，正文为原 Call-ID |
+| `POST /internal/trunks/rejected/{kind}/{proto}/{ip}/{port}` | 仅供同机 OpenSIPS 异步上报号码格式错误或未开放方向的固定中继。复核来源后只记录拒绝，不能据此获取路由。静默丢弃的固定中继请求按中继、Call-ID 和 CSeq 在当前进程内去重一分钟 |
+| `POST /internal/trunks/calls/{id}/{event}` | 新版呼入、呼出路由加 `?limits=1`，响应依次为目标类型、URI、话单 ID、运营商标识及上限、话机或客户中继标识及上限，用竖线分隔。话单 ID 为 0 时跳过事件上报。旧版呼入仍支持 `?events=1`。事件取 INVITE 最终状态码、`relayed`、`cancelled`、`caller` 或 `callee`，正文为原 Call-ID。仅本机明确上报且与响应码一致时才记录对应失败原因 |
 | `POST /internal/trunks/options/inbound/{proto}/{ip}/{port}`、`POST /internal/trunks/options/outbound/{state}` | 同机 OpenSIPS 上报入站应答及主动探测结果 |
 
 管理端写请求使用 JSON，携带 `X-OpenVOS: 1` 请求头。ID、话机号码、DID 和前缀均用字符串，端口和优先级用整数。创建成功返回 201，状态更新成功返回 204。表单错误返回 400，唯一键冲突返回 409。

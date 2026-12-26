@@ -36,7 +36,8 @@ func (s server) outboundCall(c *gin.Context) {
 	var uri string
 	kind := "trunk"
 	var limits telephony.CallLimits
-	var record telephony.CallRecord
+	record := telephony.CallRecord{CreatedAt: time.Now().UTC(), Direction: "outbound",
+		Caller: original.Caller, Called: original.Called, CallID: callID}
 	db := s.db.WithContext(c.Request.Context())
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var target telephony.OutboundTarget
@@ -47,30 +48,43 @@ func (s server) outboundCall(c *gin.Context) {
 		} else {
 			target, err = telephony.PhoneOutbound(tx, c.Param("domain"), original)
 		}
+		record.Flow = target.Flow
+		record.Account, record.Carrier, record.Target = target.Account, target.Code, target.Code
+		if target.AccountID != 0 {
+			record.AccountID = &target.AccountID
+		}
+		if target.CarrierID != 0 {
+			record.CarrierID = &target.CarrierID
+		}
+		record.RouteCaller, record.RouteCalled = target.Route.Caller, target.Route.Called
+		record.CarrierAccountID, record.CarrierAccountName = target.CarrierAccountID, target.CarrierAccountName
+		record.CarrierAccountNumber = target.CarrierAccountNumber
 		if err != nil {
 			return err
 		}
 		if target.CarrierKey != "" {
 			reg, err := telephony.RegisteredTarget(tx, s.opensipsDatabase, target.CarrierID, target.CarrierKey)
 			if err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					record.Flow.Stop("trunk_offline", "运营商中继 "+target.Code+" 缺少有效注册位置")
+				}
 				return err
 			}
+			record.Flow.Add("注册检查", "运营商中继 "+target.Code+" 已找到有效注册位置")
 			target.GatewayIP, target.GatewayPort, target.GatewayProto = reg.IP, reg.Port, reg.Proto
 			kind = "dynamic"
 		}
 		uri = target.URI()
 		limits = target.CallLimits
 		if uri == "" {
+			record.Flow.Stop("bad_target", "运营商中继 "+target.Code+" 送话地址无效")
 			return errors.New("无效运营商目标地址")
 		}
-		record = telephony.CallRecord{CreatedAt: time.Now().UTC(), Direction: "outbound",
-			Account: target.Account, AccountID: &target.AccountID, Carrier: target.Code, CarrierID: &target.CarrierID, TrunkIP: &target.GatewayIP,
-			Caller: original.Caller, Called: original.Called, Target: target.Code, CallID: callID,
-			RouteCaller: target.Route.Caller, RouteCalled: target.Route.Called,
-			SentCaller: target.Sent.Caller, SentCalled: target.Sent.Called,
-			CarrierAccountID: target.CarrierAccountID, CarrierAccountName: target.CarrierAccountName,
-			CarrierAccountNumber: target.CarrierAccountNumber}
+		record.TrunkIP = &target.GatewayIP
+		record.Flow.Gateway(target.Code, target.GatewayIP, target.GatewayPort, target.GatewayProto)
+		record.SentCaller, record.SentCalled = target.Sent.Caller, target.Sent.Called
 		if !supportsRoute(c, kind, limits, record) {
+			record.Flow.Stop("node_version", "当前信令节点不支持所需的号码改写或动态中继")
 			return errors.New("当前信令节点未启用号码变换协议")
 		}
 		rates, err := target.Rates(tx)
@@ -81,9 +95,17 @@ func (s server) outboundCall(c *gin.Context) {
 			}
 			return err
 		}
-		if !rates.Sale.CanStart(target.Balance, target.CreditLimit) ||
-			(target.CarrierCheckBalance && !rates.Cost.CanStart(target.CarrierBalance, target.CarrierCreditLimit)) {
+		if !rates.Sale.CanStart(target.Balance, target.CreditLimit) {
+			record.Flow.Stop("sale_credit", "客户账户 "+target.Account+" 可用额度不足")
 			return errInsufficientBalance
+		}
+		record.Flow.Add("客户额度", "账户 "+target.Account+" 通过呼出额度校验")
+		if target.CarrierCheckBalance {
+			if !rates.Cost.CanStart(target.CarrierBalance, target.CarrierCreditLimit) {
+				record.Flow.Stop("cost_credit", "运营商结算账户 "+target.CarrierAccountNumber+" 可用额度不足")
+				return errInsufficientBalance
+			}
+			record.Flow.Add("运营商额度", "结算账户 "+target.CarrierAccountNumber+" 通过额度校验")
 		}
 		rates.DebitCarrier = target.CarrierAccountID != nil
 		record.RateSnapshot = &rates
@@ -95,16 +117,16 @@ func (s server) outboundCall(c *gin.Context) {
 	var invalid validation.Error
 	switch {
 	case errors.Is(err, errInsufficientBalance), errors.Is(err, telephony.ErrMonthlyMinimum):
-		c.Status(http.StatusPaymentRequired)
+		s.rejectCall(c, record, http.StatusPaymentRequired)
 	case errors.Is(err, errOutboundRate):
-		c.Status(http.StatusForbidden)
+		s.rejectCall(c, record, http.StatusForbidden)
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		c.Status(http.StatusNotFound)
+		s.rejectCall(c, record, http.StatusNotFound)
 	case errors.As(err, &invalid):
-		c.Status(484)
+		s.rejectCall(c, record, 484)
 	case err != nil:
 		s.log.Warn("呼出路由或话单写入失败")
-		c.Status(http.StatusServiceUnavailable)
+		s.rejectCall(c, record, http.StatusServiceUnavailable)
 	case c.Query("limits") == "1":
 		writeNumberRoute(c, kind, uri, record.ID, limits, record)
 	default:
