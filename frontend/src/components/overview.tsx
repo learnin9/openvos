@@ -1,11 +1,11 @@
 import { Cable, ChevronRight, CircleCheckBig, Clock3, ListChecks, LogOut, Maximize,
-  Minimize, Moon, RefreshCw, Sun, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
+  Minimize, Moon, Network, Phone, RadioTower, RefreshCw, Sun, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DashboardData } from "../lib/dashboard";
 import { failureName, micros, type ReportRow } from "../lib/reports";
 import { ReportRecords } from "./call-reports";
 import { reportWarning } from "./report-management";
-import { count, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
+import { count, readAccess, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
 import { CustomerTree, FailureRing, FinanceCard } from "./overview-distribution";
 import { OverviewTrend } from "./overview-trend";
 
@@ -73,6 +73,32 @@ function Metrics({ totals }: { totals?: OverviewTotals }) {
       <span className="meta"><span>毛利率 {totals?.margin ?? "—"}</span>
         <Change until={totals?.until} change={totals?.profitChange}/></span>
     </a>
+  </section>;
+}
+
+function AccessCards() {
+  const { data, error, retry, retrying } = useSnapshot(readAccess, 15);
+  const breakdown = (total: number, dynamic: number) => `固定 IP ${count(total - dynamic)} · 动态 ${count(dynamic)}`;
+  const cards = [
+    { label: "已注册分机", href: "#extensions?view=registered", icon: Phone, value: data?.registeredExtensions,
+      detail: data && `共配置 ${count(data.extensions)} 部分机` },
+    { label: "已注册中继", href: "#trunks?view=registered", icon: Cable, value: data?.registeredTrunks,
+      detail: data && `共配置 ${count(data.dynamicCustomers + data.dynamicCarriers)} 条动态中继` },
+    { label: "下级客户中继", href: "#trunks?view=customer", icon: Network, value: data?.customerTrunks,
+      detail: data && breakdown(data.customerTrunks, data.dynamicCustomers) },
+    { label: "运营商中继", href: "#trunks?view=carrier", icon: RadioTower, value: data?.carrierTrunks,
+      detail: data && breakdown(data.carrierTrunks, data.dynamicCarriers) },
+  ];
+  return <section className="access-cards" aria-label="分机与中继，每 15 秒刷新">
+    {cards.map(({ label, href, icon: Icon, value, detail }) =>
+      <a className="ov-card access-card" href={href} key={href}>
+        <span className="inline"><Icon size={17} aria-hidden />{label}</span>
+        <b>{value == null ? "—" : count(value)}</b>
+        <small>{value != null ? detail : error ? "读取失败" : data ? "注册状态暂不可用" : "正在读取…"}</small>
+        <ChevronRight size={16} aria-hidden />
+      </a>)}
+    {error && <div className="ov-warning" role="status"><TriangleAlert size={16} />分机与中继数据读取失败，{error}
+      <button onClick={retry} aria-disabled={retrying}>{retrying ? "正在重试…" : "重试"}</button></div>}
   </section>;
 }
 
@@ -189,13 +215,14 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
           <a href="#reportManagement">查看汇总进度</a>}</div>}
       <div className="ov-grid">
         <Metrics totals={totals}/>
+        <AccessCards/>
         <OverviewTrend totals={totals} empty={empty}/>
         <Alerts {...{data,totals,warning}} review={() => records()}/>
         <CustomerTree {...{data,totals,empty}}/>
         <FailureRing {...{data,totals,empty}} drill={records}/>
         <FinanceCard {...{totals,empty}}/>
       </div>
-      <footer><span>按北京时间发起日统计 · 当前并发每 3 秒刷新 · 报表每分钟更新</span>
+      <footer><span>按北京时间发起日统计 · 并发每 3 秒刷新 · 分机与中继每 15 秒刷新 · 报表每分钟更新</span>
         <span>较昨日变化按相同完整小时计算 · 金额单位为元</span></footer>
     </div>
     {drill && <ReportRecords {...drill} onClose={() => setDrill(undefined)}/>}

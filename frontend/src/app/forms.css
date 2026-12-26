@@ -43,7 +43,6 @@ dialog { --pad: 20px; margin: auto; border: none; padding: 0; color: var(--ink);
 .rule-test button { flex: none; background: white; }
 .rule-error { color: #9d3028; }
 .number-dialog .number-warning { background: #fff6e5; color: #8c4004; border-radius: 8px; padding: 8px 10px; }
-.number-dialog [aria-invalid=true] { border-color: #ad3625; }
 .number-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; align-items: end; }
 .number-pair > p { grid-column: 1 / -1; order: 1; }
 .map-section { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
@@ -134,18 +133,23 @@ select option:enabled:checked { background-color: var(--accent); color: var(--ac
 }
 input::placeholder { color: #586c81; opacity: 1; }
 form input:disabled { color: var(--muted); }
-:is(input:not(:where([type=checkbox], [type=radio], [type=hidden], .search input)), textarea:not(:where(.sip-config-editor textarea)), select, .call-time-trigger):enabled:is(:hover, :focus),
-:is(.search, .sip-config-editor):has(:enabled):is(:hover, :focus-within) {
+:is(input:not(:where([type=checkbox], [type=radio], [type=hidden], [type=range], .search input, .nav-search input)), textarea:not(:where(.sip-config-editor textarea)), select, .call-time-trigger):enabled:is(:hover, :focus),
+:is(.search, .sip-config-editor):has(:enabled):is(:hover, :focus-within),
+.nav-search:focus-within {
   border-color: var(--field-active-border, var(--accent));
-  outline: none;
+  /* 轮廓覆盖原有的 1px 边框，聚焦时保持单圈且不挤动布局。 */
+  &:focus-within {
+    outline: 2px solid var(--field-active-border, var(--accent));
+    outline-offset: -1px;
+  }
 }
-:is(form input:not([type=checkbox]), textarea:not(.sip-config-editor textarea), select, .call-time-trigger):enabled:focus-visible,
-:is(.search, .sip-config-editor):has(:focus-visible) { outline: 2px solid var(--field-active-border, var(--accent)); outline-offset: 2px; }
-:is(form input:not([type=checkbox]), .call-time-field input, .call-time-actions input):user-invalid,
-:is(input, textarea, select):enabled:is(:hover, :focus):user-invalid,
-.search:has([aria-invalid=true]):is(:hover, :focus-within) { border-color: #ad3625; }
+:is(input, textarea, select):enabled:is(:user-invalid, [aria-invalid=true]),
+.search:has([aria-invalid=true]) {
+  --field-active-border: #ad3625;
+  border-color: var(--field-active-border);
+}
 @media (forced-colors: active) {
-  :root { --field-active-border: Highlight; }
+  :is(input, textarea, select, .call-time-trigger, .search, .sip-config-editor, .nav-search):focus-within { --field-active-border: Highlight; }
   :is(input[type=checkbox], input[type=radio], button:not(.call-time-trigger)):focus-visible { outline-color: Highlight; }
 }
 form fieldset, form label { min-width: 0; }

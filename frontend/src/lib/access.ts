@@ -157,6 +157,7 @@ export function request(path: "system/status"): Promise<ServiceStatus>;
 export function request(path: "system/status", method: "GET", body: undefined, signal: AbortSignal): Promise<ServiceStatus>;
 export function request(path: "dashboard", method: "GET", body: undefined, signal: AbortSignal): Promise<import("./dashboard").DashboardData>;
 export function request(path: "dashboard/alerts", method: "GET", body: undefined, signal: AbortSignal): Promise<import("./dashboard").DashboardAlerts>;
+export function request(path: "dashboard/access", method: "GET", body: undefined, signal: AbortSignal): Promise<import("./dashboard").DashboardAccess>;
 export function request(path: "dashboard/live", method: "GET", body: undefined, signal: AbortSignal): Promise<Pick<LiveCalls, "connected" | "early">>;
 export function request(path: "system/sngrep"): Promise<SngrepStatus>;
 export function request(path: ServiceConfigPath): Promise<ServiceConfig>;

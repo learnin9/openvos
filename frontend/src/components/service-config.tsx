@@ -1,4 +1,5 @@
 import { Button } from "@heroui/react";
+import { TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ConfigurableService, request, ServiceConfig } from "../lib/access";
@@ -53,7 +54,7 @@ function RestartConfirm({ label, current, draft, cancel, publish }: {
     <form onSubmit={event => { event.preventDefault(); if (calls && !dialog.current?.inert) publish(); }}>
       <header><h2 id="sip-restart-title">应用配置并重启 {label}？</h2></header>
       <div className="dialog-body">
-        <p id="sip-restart-impact">重启可能中断当前通话。确认后将应用本次测试通过的配置。</p>
+        <p id="sip-restart-impact">重启可能中断当前通话。即使测试通过，配置不当仍可能导致 {label} 无法启动。请核对以下变更。</p>
         <div role={calls?.risk ? "alert" : "status"}>
           {calls ? calls.text : "正在读取当前通话数…"}
           {calls && <button type="button" className="row-edit" onClick={() => {
@@ -135,10 +136,18 @@ export function ServiceConfigPanel({ service }: { service: ConfigurableService }
   return <section className="records settings-card">
     <header><h2>{label} 配置</h2><small>{filename}</small></header>
     {current && <>
-      <p>{media ? "编辑媒体地址、RTP 端口范围和转发参数。" : "编辑节点监听、通告地址或日志参数。"}测试期间线上配置继续生效。</p>
+      <div className="sip-config-guide" id={service + "-guide"}>
+        <p>{media ? <>
+          <strong>通常只需修改 <code>interface</code>。</strong> <code>127.0.0.1</code> 仅供本机测试。直连时填本机媒体网卡 IP，云主机使用 NAT 时填 <code>本机内网IP!公网IP</code>，半角 <code>!</code> 两侧不加空格。
+        </> : <>
+          <strong>通常只需核对 UDP 和 TCP 的 <code>socket</code>。</strong> <code>as</code> 前是本机监听地址和端口。使用 NAT 时，在 <code>as</code> 后填写本节点的公网 IP 和映射端口。
+        </>}</p>
+        <p className="sip-config-risk"><TriangleAlert size={16} aria-hidden />
+          其他参数建议保持原值，配置错误可能导致 {label} 无法启动。测试配置不会影响当前服务。</p>
+      </div>
       <div className="sip-config-editor">
         <pre ref={highlight} aria-hidden="true"><Highlight content={draft} /></pre>
-        <textarea aria-label={label + " 配置草稿"} value={draft} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off"
+        <textarea aria-label={label + " 配置草稿"} aria-describedby={service + "-guide"} value={draft} wrap="off" spellCheck={false} autoCapitalize="off" autoComplete="off"
           maxLength={media ? 32768 : 4096}
           readOnly={Boolean(busy)}
           onScroll={({ currentTarget }) => {

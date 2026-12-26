@@ -99,6 +99,20 @@ func (s server) dashboardLive(c *gin.Context) {
 	c.JSON(http.StatusOK, counts)
 }
 
+func (s server) dashboardAccess(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	var counts telephony.AccessCounts
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return counts.Load(tx, s.opensipsDatabase)
+	}, &callReadOnly)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, counts)
+}
+
 type balanceAlert struct {
 	Name      string        `json:"name"`
 	Code      string        `json:"code"`

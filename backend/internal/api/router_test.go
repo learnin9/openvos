@@ -101,6 +101,7 @@ func TestManagementBoundary(t *testing.T) {
 		{"GET", "/api/calls/live", "", false, false, 401},
 		{"GET", "/api/dashboard", "", false, false, 401},
 		{"GET", "/api/dashboard/live", "", false, false, 401},
+		{"GET", "/api/dashboard/access", "", false, false, 401},
 		{"GET", "/api/dashboard/alerts", "", false, false, 401},
 		{"PUT", "/api/accounts/1", "{}", true, false, 400},
 		{"PUT", "/api/accounts/1/credit-limit", `{"creditLimit":"2"}`, false, false, 401},

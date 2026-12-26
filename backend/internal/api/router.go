@@ -153,6 +153,7 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.GET("/calls/live", s.liveCalls)
 	g.GET("/dashboard", s.dashboard)
 	g.GET("/dashboard/live", s.dashboardLive)
+	g.GET("/dashboard/access", s.dashboardAccess)
 	g.GET("/dashboard/alerts", s.dashboardAlerts)
 	g.GET("/reports/calls", s.callStatistics)
 	g.GET("/reports/calls/records", s.reportRecords)

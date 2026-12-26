@@ -8,6 +8,7 @@ export const readOverview = (signal: AbortSignal) => request("dashboard", "GET",
 export const readLive = (signal: AbortSignal) => request("dashboard/live", "GET", undefined, signal);
 export const readServices = (signal: AbortSignal) => request("system/status", "GET", undefined, signal);
 export const readAlerts = (signal: AbortSignal) => request("dashboard/alerts", "GET", undefined, signal);
+export const readAccess = (signal: AbortSignal) => request("dashboard/access", "GET", undefined, signal);
 
 // 每个来源独立重试。隐藏窗口暂停，切回前台立即检查，不重叠发起同一请求。
 export function useSnapshot<T>(read: Reader<T>, seconds: number) {

@@ -56,7 +56,8 @@ function usesAccess(section: Section) {
 
 function Dashboard({ logout }: { logout: () => void }) {
   const [{ section, query }, setPage] = useState(currentPage);
-  const related = new URLSearchParams(query).get("related");
+  const params = new URLSearchParams(query);
+  const related = params.get("related");
   const taskLogs = query === "reports";
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -266,7 +267,7 @@ function Dashboard({ logout }: { logout: () => void }) {
          section === "sngrep" ? loaded && <SignalConsole access={data} refresh={refresh} busy={busy} /> :
          section === "settings" ? <SystemSettings key={query} initialTab={query === "tab=sngrep" ? "sngrep" : undefined} /> : section === "callMonitor" ? <CallMonitor /> : section === "auditLogs" ? <AuditLogs key={String(taskLogs)} tasks={taskLogs} /> :
          history ? loaded && <HistoryRecords key={section} section={section} access={data} /> : loaded && (section !== "rates" || group) && <Records key={section === "rates" ? group.id : section + query}
-          related={view.label} remove={setRemoval} statusFailed={statusFailed}
+          related={view.label} overviewView={related ? null : params.get("view")} remove={setRemoval} statusFailed={statusFailed}
           recharge={id => setRecharge({ id, carrier: section === "carrierAccounts" })}
           section={section} data={view.data} pending={busy} change={change} trunkOptions={trunkOptions} groupId={group?.id}
           editRate={rate => setRateEditor({mode: "rate", rate})}

@@ -145,6 +145,8 @@ def provision():
                        sourceIp="127.0.0.6", gatewayIp="127.0.0.6", gatewayPort=5090), 201)
     customer = api("access")["trunks"][0]
     assert customer["accountId"] == aid and customer["maxCalls"] == 1
+    assert api("dashboard/access") == dict(extensions=1, registeredExtensions=0, registeredTrunks=0,
+        customerTrunks=1, dynamicCustomers=0, carrierTrunks=2, dynamicCarriers=0)
     api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010123",
                         extensionId=extension["id"], enabled=True), 201)
     api("inbound", dict(accountId=aid, sourceTrunkId=first["id"], did="010124",
@@ -1414,6 +1416,7 @@ if __name__ == "__main__":
         seq += 4
         assert api("access")["extensions"][0]["online"]
         assert api("extensions/online") == [extension_id]
+        assert api("dashboard/access")["registeredExtensions"] == 1
 
         first_contact = "<sip:1001@127.0.0.2:5064>"
         second_contact = "<sip:1001@127.0.0.2:5065>"
@@ -1426,9 +1429,11 @@ if __name__ == "__main__":
         reply, _ = register(client, seq, 200, 0)
         assert first_contact not in reply and second_contact in reply, reply
         assert api("access")["extensions"][0]["online"]
+        assert api("dashboard/access")["registeredExtensions"] == 1
         register(second_client, 5, 200, 0)
         assert not api("access")["extensions"][0]["online"]
         assert api("extensions/online") == []
+        assert api("dashboard/access")["registeredExtensions"] == 0
         seq += 2
 
         if "SHA-256" in algorithms:

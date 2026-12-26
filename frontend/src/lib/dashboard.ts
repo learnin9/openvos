@@ -19,6 +19,16 @@ export type DashboardAlerts = {
   failed: number; trunks: string[]; unknown: number;
 };
 
+export type DashboardAccess = {
+  extensions: number;
+  registeredExtensions: number | null;
+  registeredTrunks: number | null;
+  customerTrunks: number;
+  dynamicCustomers: number;
+  carrierTrunks: number;
+  dynamicCarriers: number;
+};
+
 // 由服务端的北京时间日期及检查边界决定横轴，不把尚未到来的小时补成零。
 export function dayHours(day: string, checkedAt: string) {
   const start = Date.parse(day + "T00:00:00+08:00");

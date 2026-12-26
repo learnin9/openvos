@@ -17,7 +17,6 @@
 .report-dates strong { font-weight: 500; color: var(--muted); margin-right: 8px; }
 .report-dates div { margin-left: 8px; flex-wrap: nowrap; min-width: 0; color: var(--muted); }
 .report-dates input[type=date] { width: 145px; color: var(--ink); height: 40px; }
-.report-dates input[aria-invalid=true] { border-color: #ad3625; }
 .report-dates [role=alert] { flex-basis: 100%; background: none; padding: 4px 0 0; }
 .reports [aria-pressed] { border-radius: 7px; color: var(--muted); font-weight: 500; min-height: 34px; padding-inline: 11px; }
 .reports [aria-pressed=false]:enabled:hover { background: #e8eff3; }

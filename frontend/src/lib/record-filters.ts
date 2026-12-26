@@ -1,4 +1,4 @@
-import type { Access, Section } from "./access";
+import type { Access, Section, TrunkOptionsStatus } from "./access";
 
 export type AmountComparison = "gt" | "lt";
 
@@ -39,6 +39,28 @@ export function normalizeIP(value: string): string | null {
 }
 
 export type RecordDefaults = { accountId?: string; customerId?: string; extensionId?: string };
+
+// 运营总览联查只限制明细。未取得注册状态时保留范围，避免把未知显示为零条。
+export function overviewRecords(data: Access, section: Section, view: string | null,
+  options?: TrunkOptionsStatus | null, statusFailed = false): { label: string; data?: Access } | undefined {
+  if (section === "extensions" && view === "registered") {
+    const label = "已注册分机";
+    if (statusFailed) return { label };
+    return { label, data: { ...data, extensions: data.extensions.filter(e => e.online) } };
+  }
+  if (section !== "trunks") return;
+  if (view === "registered") {
+    const label = "已注册中继";
+    if (!options || statusFailed) return { label };
+    const trunks = data.trunks.filter(t => t.accessMode === "dynamic" &&
+      (t.allowSend || t.allowReceive) && options[t.id]?.registration);
+    return { label, data: { ...data, trunks } };
+  }
+  if (view === "customer" || view === "carrier") {
+    return { label: view === "customer" ? "下级客户中继" : "运营商中继",
+      data: { ...data, trunks: data.trunks.filter(t => t.kind === view) } };
+  }
+}
 
 // 列表和计数使用同一关联范围。编辑器始终拿全量数据，避免遗漏跨账户冲突。
 export function relatedRecords(data: Access, section: Section, relation: string | null): {

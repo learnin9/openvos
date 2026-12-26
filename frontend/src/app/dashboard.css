@@ -76,6 +76,18 @@
 .ov-page .metric:hover { background: var(--soft); }
 .ov-page .metric:hover .label { color: var(--teal); }
 .ov-page .metric .delta { font-size: 12px; font-weight: 550; }
+.ov-page .access-cards { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--g); }
+.ov-page .access-cards .ov-warning { grid-column: 1 / -1; margin-bottom: 0; }
+.ov-page .ov-card.access-card {
+  display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto auto;
+  gap: 4px 12px; padding: 13px 20px;
+}
+.ov-page .access-card .inline { font-weight: 600; }
+.ov-page .access-card .inline svg { color: var(--teal); }
+.ov-page .access-card b { grid-area: 1 / 2 / 3; font-size: 26px; line-height: 1.25; font-weight: 650; }
+.ov-page .access-card small { grid-area: 2 / 1; }
+.ov-page .access-card > svg { grid-area: 1 / 3 / 3; color: var(--dim); }
+.ov-page .access-card:hover { border-color: var(--teal); background: var(--highlight); }
 .ov-page .trend { grid-column: span 8; display: flex; flex-direction: column; }
 .ov-page .alerts, .ov-page .lower { grid-column: span 4; }
 .ov-page .trend .heading { flex-wrap: wrap; }
@@ -173,7 +185,7 @@
 @media (min-width:1600px) and (min-height:980px) {
   .ov-page { padding-bottom: 14px; }
   .ov-page .metric { padding: 20px 24px; font-size: 2.25rem; }
-  .ov-page .chart { min-height: 270px; }
+  .ov-page .chart { min-height: 240px; }
   .ov-page .issues { max-height: 280px; }
   .ov-page .issues:has(.issue:nth-child(4)) .issue { min-height: 60px; padding-block: 8px; }
   .ov-page .issues:has(.issue:nth-child(5)) .issue { min-height: 50px; padding-block: 3px; }
@@ -193,6 +205,7 @@
   .ov-page { --g: 13px; }
 }
 @media (max-width:1230px) {
+  .ov-page .access-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .ov-page .alerts { grid-column: span 5; }
   .ov-page .trend { grid-column: span 7; }
   .ov-page .lower { grid-column: span 6; }
@@ -220,6 +233,11 @@
   .ov-page .legend b { margin-left: 3px; }
 }
 @media (max-width:620px) {
+  .ov-page .ov-card.access-card { grid-template-columns: minmax(0,1fr) auto; padding: 12px; gap: 4px; }
+  .ov-page .access-card .inline { gap: 5px; font-size: 13px; }
+  .ov-page .access-card b { grid-area: 2 / 1 / 3 / -1; font-size: 22px; }
+  .ov-page .access-card small { grid-area: 3 / 1 / 4 / -1; }
+  .ov-page .access-card > svg { grid-area: 1 / 2; }
   .ov-page .toolbar { gap: 6px; }
   .ov-page .themes { gap: 5px; }
   .ov-page .square { width: 36px; height: 40px; }

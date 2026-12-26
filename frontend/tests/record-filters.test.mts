@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { amountInMicros, matchesAmount, normalizeIP, relatedRecords } from "../src/lib/record-filters.ts";
+import { amountInMicros, matchesAmount, normalizeIP, overviewRecords, relatedRecords } from "../src/lib/record-filters.ts";
 import type { Access } from "../src/lib/access.ts";
 
 const data = {
@@ -15,6 +15,34 @@ const data = {
     { id: "9", accountId: "9", customerId: "8", extensionId: "9" },
   ],
 } as Access;
+
+test("总览按有效注册筛选分机，状态未知和零注册分别处理", () => {
+  const phones = { ...data, extensions: [
+    { ...data.extensions[0], online: true, enabled: false }, { ...data.extensions[0], id: "6", online: false },
+  ] };
+  assert.deepEqual(overviewRecords(phones, "extensions", "registered")?.data?.extensions.map(e => e.id), ["5"]);
+  assert.deepEqual(overviewRecords(phones, "extensions", "registered", undefined, true), { label: "已注册分机" });
+  assert.deepEqual(overviewRecords(data, "extensions", "registered")?.data?.extensions, []);
+  assert.equal(overviewRecords(phones, "extensions", "carrier"), undefined);
+  assert.equal(phones.extensions.length, 2);
+});
+
+test("总览注册中继仅包含有方向开启且已注册的动态中继，角色联查包含全部配置", () => {
+  const customer = { ...data.trunks[0], accessMode: "dynamic" as const, allowReceive: true, allowSend: false };
+  const carrier = { ...data.trunks[1], accessMode: "dynamic" as const, allowReceive: false, allowSend: true };
+  const trunks = { ...data, trunks: [customer, carrier, { ...customer, id: "5", allowReceive: false },
+    { ...carrier, id: "6", accessMode: "fixed" as const }, { ...carrier, id: "7" }] };
+  const location = { registration: { ip: "192.0.2.1", port: 5060, proto: "udp", registeredAt: 0, expiresAt: 100 } };
+  const status = { "3": location, "4": location, "5": location, "6": location };
+  assert.deepEqual(overviewRecords(trunks, "trunks", "registered", status)?.data?.trunks.map(t => t.id), ["3", "4"]);
+  assert.deepEqual(overviewRecords(trunks, "trunks", "registered", {})?.data?.trunks, []);
+  assert.deepEqual(overviewRecords(trunks, "trunks", "registered"), { label: "已注册中继" });
+  assert.deepEqual(overviewRecords(trunks, "trunks", "registered", null, true), { label: "已注册中继" });
+  assert.deepEqual(overviewRecords(trunks, "trunks", "customer", null, true)?.data?.trunks.map(t => t.id), ["3", "5"]);
+  assert.deepEqual(overviewRecords(trunks, "trunks", "carrier")?.data?.trunks.map(t => t.id), ["4", "6", "7"]);
+  assert.equal(overviewRecords(trunks, "trunks", "unknown"), undefined);
+  assert.equal(overviewRecords(trunks, "accounts", "registered"), undefined);
+});
 
 test("关联视图包含跨账户和待核对映射，保留全量数据供编辑器查重", () => {
   const account = relatedRecords(data, "mappings", "accounts/1");

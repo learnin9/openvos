@@ -38,9 +38,14 @@ def check_dynamic_trunks(api, account, register, digest_header, password, replac
     api(temp_path, status=204, method="DELETE")
     api("trunks", dict(temp, registerUser="test-renamed"), 201)
     api("trunks/" + api("access")["trunks"][0]["id"], status=204, method="DELETE")
+    before = api("dashboard/access")
     carrier = create(fxo)
+    assert api("dashboard/access") == dict(before, carrierTrunks=before["carrierTrunks"] + 1, dynamicCarriers=1)
     api("trunks", dict(fxo, code="重复账号"), 409)
     customer = create(pbx)
+    configured = dict(before, customerTrunks=before["customerTrunks"] + 1, dynamicCustomers=1,
+                      carrierTrunks=before["carrierTrunks"] + 1, dynamicCarriers=1)
+    assert api("dashboard/access") == configured
     path = "trunks/" + customer
     cost = next(g["id"] for g in api("access")["rateGroups"] if g["name"] == "落地价")
     api("rate-bindings/" + carrier, dict(target="carrier", groupId=cost), 204, "PUT")
@@ -103,6 +108,12 @@ def check_dynamic_trunks(api, account, register, digest_header, password, replac
         loc = status(customer)
         assert loc["ip"] == "127.0.0.1" and loc["port"] == client.getsockname()[1] and loc["proto"] == "udp", loc
         assert abs(loc["registeredAt"] - time.time()) < 5 and loc["expiresAt"] > time.time(), loc
+        assert api("dashboard/access") == dict(configured, registeredTrunks=2)
+        # 位置尚有效时，关闭两个方向的中继仍算配置，列表和总览均不再显示已注册。
+        api(path, dict(allowSend=False, allowReceive=False), 204, "PATCH")
+        assert status(customer) and api("dashboard/access") == dict(configured, registeredTrunks=1)
+        api(path, dict(allowSend=True), 204, "PATCH")
+        assert api("dashboard/access") == dict(configured, registeredTrunks=2)
         api(path, dict(pbx, password=""), 204, "PUT")
         invite(client, "6001", replacement, "777123", "bad", 407)
         invite(client, "fxo01", password, "777123", "mismatch", 403)
@@ -118,6 +129,7 @@ def check_dynamic_trunks(api, account, register, digest_header, password, replac
         connect(client, gateway, req)
         api(path, dict(pbx, password=replacement), 204, "PUT")
         assert not status(customer)
+        assert api("dashboard/access")["registeredTrunks"] == 1
         invite(gateway, "fxo01", password, "999123", "offline", 404)
         register(client, 5, 401, user="6001")
         register(client, 7, 200, user="6001", password=replacement, contact="192.168.1.51:5060")
@@ -157,6 +169,7 @@ def check_dynamic_trunks(api, account, register, digest_header, password, replac
         assert expires - time.time() < 4
         time.sleep(max(0, expires - time.time()) + 0.1)
         assert not status(customer)
+        assert api("dashboard/access")["registeredTrunks"] == 0
     print("动态中继注册、地址更新、双向鉴权、改密、路由、并发、双向媒体、TCP 复用、保活、注销及过期通过")
 
 

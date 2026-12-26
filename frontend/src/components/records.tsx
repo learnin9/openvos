@@ -2,7 +2,7 @@ import { Dropdown } from "@heroui/react";
 import { ChevronDown, Inbox, RotateCcw, Search } from "lucide-react";
 import { ReactNode, useId, useRef, useState } from "react";
 import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
-import { AmountComparison, amountInMicros, matchesAmount, normalizeIP } from "../lib/record-filters";
+import { AmountComparison, amountInMicros, matchesAmount, normalizeIP, overviewRecords } from "../lib/record-filters";
 import { callerSetup } from "../lib/dial";
 import type { EditItem } from "./editor";
 import type { RemovalTarget } from "./removal-dialog";
@@ -19,6 +19,7 @@ type Props = {
   edit: (item: EditItem) => void;
   remove: (target: RemovalTarget) => void;
   related?: string;
+  overviewView: string | null;
   statusFailed: boolean;
   trunkOptions?: TrunkOptionsStatus | null;
 };
@@ -325,7 +326,9 @@ export function Records(props: Props) {
     setPeerIP("");
     goToPage(1);
   }
-  let { data } = props;
+  const scope = overviewRecords(props.data, section, props.overviewView, props.trunkOptions, props.statusFailed);
+  const awaitingStatus = scope && !scope.data;
+  let data = scope?.data ?? props.data;
   if (section === "accounts") {
     data = { ...data, accounts: data.accounts.filter(a => Boolean(a.closed) === (filter === "closed")) };
   }
@@ -341,7 +344,7 @@ export function Records(props: Props) {
     data = { ...data, trunks: data.trunks.filter(trunk => trunk.accessMode === "dynamic"
       ? props.trunkOptions?.[trunk.id]?.registration?.ip === ip : trunk.sourceIp === ip || trunk.gatewayIp === ip) };
   }
-  const rows = invalid ? [] : rowsFor({ ...props, data }).filter(row =>
+  const rows = invalid || awaitingStatus ? [] : rowsFor({ ...props, data }).filter(row =>
     (filter === "review" ? row.needsReview :
       !filter || filter === "closed" || String(row.enabled) === filter) &&
     row.values.join(" ").toLowerCase().includes(keyword));
@@ -350,8 +353,8 @@ export function Records(props: Props) {
   const controlsHeading = "操作";
   const columns = headings[section];
   return <section className="records record-list access-records">
-    {related && <div className="related-filter">
-      <span>仅看关联 · {related}</span>
+    {(scope || related) && <div className="related-filter">
+      <span>{scope ? "运营总览 · " + scope.label : "仅看关联 · " + related}</span>
       <a className="row-edit" href={"#" + section}>查看全部{titles[section]}</a>
     </div>}
     <div className={"tools record-filters" + (filtersOpen ? " filters-open" : "")}>
@@ -405,11 +408,13 @@ export function Records(props: Props) {
           </tr>)}</tbody>
       </table>
       {!rows.length && <div className="empty" role="status"><Inbox size={32} strokeWidth={1.5} />
-        {invalid ? "请修正或清空筛选条件后查看记录" : isFiltered ? "没有符合条件的记录" : related ? "当前对象没有关联记录" :
+        {awaitingStatus ? (props.statusFailed ? "注册状态暂不可用" : "正在读取注册状态…") :
+          invalid ? "请修正或清空筛选条件后查看记录" : isFiltered ? "没有符合条件的记录" :
+          scope ? "当前暂无" + scope.label : related ? "当前对象没有关联记录" :
           "暂无" + (section === "rates" ? "费率" : section === "mappings" ? "号码映射" : titles[section]) + "，请使用上方的新增按钮"}
       </div>}
     </RecordScroll>
-    {!invalid && <PageControls pagination={{ page: current, pages, total: rows.length }} go={goToPage} label={titles[section] + "分页"}
+    {!invalid && !awaitingStatus && <PageControls pagination={{ page: current, pages, total: rows.length }} go={goToPage} label={titles[section] + "分页"}
       sizeSelect={<PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); goToPage(1); }} />} />}
   </section>;
 }
