@@ -146,6 +146,7 @@ func (s server) router(cfg config.Config) http.Handler {
 		sipConfig.editor, sipConfig.err = serviceconfig.NewOpenSIPS(s.monitor.OpenSIPSReady)
 	}
 	sipConfig.routes(g, "/system/opensips-config")
+	sipConfig.memoryRoutes(g)
 	mediaConfig := serviceConfigAPI{label: "RTPengine", setting: "[rtpengine_config]", log: s.log}
 	if cfg.RTPengineConfig.Enabled {
 		mediaConfig.editor, mediaConfig.err = serviceconfig.NewRTPengine(s.monitor.MediaReady, cfg.Monitor.RTPengineNG)

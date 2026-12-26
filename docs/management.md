@@ -359,6 +359,14 @@ Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enab
 
 上一版节点文件保存在 `/etc/opensips/.openvos-node.cfg.previous`。启动或健康检查失败时，系统尝试恢复上一版再重启，并将结果写入系统日志。若需人工恢复，可用该备份和服务日志排查。
 
+### 调整 OpenSIPS 启动内存
+
+在「系统运维 → 系统设置 → OpenSIPS 配置」的「OpenSIPS 启动内存」卡片，可读取并手动修改 `/etc/default/opensips` 中的 `S_MEMORY` 和 `P_MEMORY`。共享内存由各进程共用，私有内存按进程分配，单位均为 MiB。页面按服务器文件显示当前值。其他参数和注释保留原样。
+
+点击「核对并保存」后，确认窗口会并排列出当前值与新值，并提示参数不当可能导致 OpenSIPS 无法启动、进程异常退出或通话异常。确认保存后，系统写入文件并记录操作日志。新值在下次重启 OpenSIPS 时生效，请根据话务情况安排维护窗口。应用同页的节点配置并重启时，服务也会读取已保存的内存参数。
+
+此功能沿用 `[opensips_config]` 开关。保存时检查 `opensips.service` 从 `/etc/default/opensips` 读取内存参数，并防止覆盖编辑期间在服务器上做的其他修改。上一版文件备份在 `/etc/default/.openvos-opensips.previous`。如果启动异常，可在维护窗口核对服务日志和备份，将原值写回后再启动服务。
+
 ### 在网页测试和发布 RTPengine 配置
 
 使用 Debian 13 的 RTPengine 12.5 软件包。在 `openvos.toml` 的 `[rtpengine_config]` 中设置 `enabled = true`，再重启 OpenVOS 管理端。在「系统运维 → 系统设置 → RTPengine 配置」编辑 `/etc/rtpengine/rtpengine.conf`。网页支持项目媒体模板和 Debian 软件包示例中的参数，也可调整媒体接口与通告地址、RTP 端口、内核表号和常用日志参数。

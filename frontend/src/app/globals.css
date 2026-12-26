@@ -309,6 +309,10 @@ header p { margin-top: 4px; color: var(--muted); }
 .sip-config-value { color: var(--accent-text); }
 .sip-config-actions { margin-top: 14px; }
 .sip-restart-dialog { width: min(680px, 94vw); }
+.sip-memory-card { margin-bottom: 16px; }
+.sip-memory-card label small { color: var(--muted); }
+.sip-memory-changes :is(th, td) { padding: 8px 10px; font-variant-numeric: tabular-nums; }
+.sip-memory-changes tbody th { font-weight: 500; }
 .sip-config-changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px; }
 .sip-config-changes div { min-width: 0; }
 .sip-config-changes pre { margin-top: 4px; padding: 8px; max-height: 145px; overflow: auto; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--soft); font-size: 13px; line-height: 1.6; }

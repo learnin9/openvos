@@ -102,6 +102,8 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Detail = "test", "测试 OpenSIPS 节点配置"
 	case "/api/system/opensips-config/restart":
 		entry.Action, entry.Detail = "restart", "应用节点配置并重启 OpenSIPS"
+	case "/api/system/opensips-memory":
+		entry.Detail = "保存 OpenSIPS 启动内存"
 	case "/api/system/rtpengine-config/test":
 		entry.Action, entry.Detail = "test", "测试 RTPengine 配置"
 	case "/api/system/rtpengine-config/restart":

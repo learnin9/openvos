@@ -3,6 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NotificationSettings, request, ServiceStatus, SngrepStatus } from "../lib/access";
 import { retentionCutoff } from "../lib/reports";
+import { OpenSIPSMemoryPanel } from "./opensips-memory";
 import { ServiceConfigPanel } from "./service-config";
 import { useDialog } from "./use-dialog";
 
@@ -274,7 +275,10 @@ export function SystemSettings({ initialTab }: { initialTab?: "sngrep" }) {
     </Tabs.ListContainer>
     <Tabs.Panel id="status"><StatusPanel /></Tabs.Panel>
     <Tabs.Panel id="sngrep"><SignalSettings /></Tabs.Panel>
-    <Tabs.Panel id="opensips-config" shouldForceMount>{configVisited.includes("opensips-config") && <ServiceConfigPanel service="opensips" />}</Tabs.Panel>
+    <Tabs.Panel id="opensips-config" shouldForceMount>{configVisited.includes("opensips-config") && <>
+      <OpenSIPSMemoryPanel />
+      <ServiceConfigPanel service="opensips" />
+    </>}</Tabs.Panel>
     <Tabs.Panel id="rtpengine-config" shouldForceMount>{configVisited.includes("rtpengine-config") && <ServiceConfigPanel service="rtpengine" />}</Tabs.Panel>
     <Tabs.Panel id="password"><AdminPassword /></Tabs.Panel>
     <Tabs.Panel id="parameters"><LogSettings /></Tabs.Panel>

@@ -151,12 +151,7 @@ func (e *ConfigEditor) Publish(ctx context.Context, session, token string) (File
 	if err != nil {
 		return File{}, err
 	}
-	backup, err := e.saveTemp("backup", current.Content, 0600, -1)
-	if err != nil {
-		return File{}, err
-	}
-	defer os.Remove(backup)
-	if err := os.Rename(backup, filepath.Join(e.dir, e.backupName())); err != nil {
+	if err := e.backup(current.Content); err != nil {
 		return File{}, err
 	}
 	if err := e.replace(tested.content, mode); err != nil {
@@ -179,6 +174,15 @@ func (e *ConfigEditor) Publish(ctx context.Context, session, token string) (File
 
 func (e *ConfigEditor) backupName() string {
 	return ".openvos-" + e.file + ".previous"
+}
+
+func (e *ConfigEditor) backup(content string) error {
+	path, err := e.saveTemp("backup", content, 0600, -1)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(path)
+	return os.Rename(path, filepath.Join(e.dir, e.backupName()))
 }
 
 func (e *ConfigEditor) loadEntry() ([]byte, error) {

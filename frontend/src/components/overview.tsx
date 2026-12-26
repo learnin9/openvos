@@ -1,6 +1,6 @@
 import { Cable, ChevronRight, CircleCheckBig, Clock3, ListChecks, LogOut, Maximize,
   Minimize, Network, Phone, RadioTower, RefreshCw, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DashboardData } from "../lib/dashboard";
 import { failureLabel, micros, type ReportRow } from "../lib/reports";
 import { ReportRecords } from "./call-reports";
@@ -182,11 +182,36 @@ function Tools({ logout }: { logout: () => void }) {
 }
 
 export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void }) {
+  const page = useRef<HTMLDivElement>(null);
   const { data, error, retry, retrying } = useSnapshot(readOverview,60);
   const totals = useMemo(() => data && summarize(data),[data]);
   const [drill, setDrill] = useState<{ title: string; query: string }>();
   const warning = error ? "报表读取失败，" + error : data ? reportWarning(data.status) : "";
   const empty = error ? "报表暂时不可用" : data ? "等待可用汇总" : "正在加载…";
+  useEffect(() => {
+    if (!page.current || typeof IntersectionObserver === "undefined") return;
+    const cards = page.current.querySelectorAll<HTMLElement>(
+      ".ov-grid > :is(.trend, .alerts, .lower), .sys-heading, .sys-grid > .sys-card",
+    );
+    const viewportBottom = document.documentElement.clientHeight;
+    // 首屏直接显示。下方的区块首次进入视口时淡入，刷新数据时不重播。
+    const upcoming = [...cards].filter(card => card.getBoundingClientRect().top >= viewportBottom);
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        (target as HTMLElement).dataset.overviewEntry = "shown";
+        observer.unobserve(target);
+      }
+    });
+    for (const card of upcoming) {
+      card.dataset.overviewEntry = "pending";
+      observer.observe(card);
+    }
+    return () => {
+      observer.disconnect();
+      for (const card of upcoming) delete card.dataset.overviewEntry;
+    };
+  }, []);
   function records(row?: ReportRow) {
     if (!data) return;
     const params = new URLSearchParams({ startDate:data.day, endDate:data.day, group:row ? "failure" : "day" });
@@ -195,7 +220,7 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
     setDrill({ title:row ? failureLabel(row) : "待核对", query:params.toString() });
   }
   return <div className="overview">
-    <div className="ov-page">
+    <div className="ov-page" ref={page}>
       <header className="spread">
         <div className="heading">{menu}<h1>运营总览</h1></div>
         <div className="toolbar">

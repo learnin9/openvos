@@ -304,6 +304,16 @@
 @media (prefers-reduced-motion:no-preference) {
   .ov-page .donut circle { transition: stroke-width .15s; }
   .ov-page .metric, .ov-page .tree-cell, .ov-page .issue { transition: filter .15s, background-color .15s; }
+  .ov-page [data-overview-entry="pending"]:not(:focus-within) { opacity: 0; transform: translateY(8px); }
+  .ov-page [data-overview-entry="shown"]:not(:focus-within) {
+    transition-property: opacity, transform;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(.23, 1, .32, 1);
+    transition-delay: var(--entry-delay, 0ms);
+  }
+  .ov-page .sys-card:nth-child(2) { --entry-delay: 25ms; }
+  .ov-page .sys-card:nth-child(3), .ov-page .sys-card:nth-child(6) { --entry-delay: 50ms; }
+  .ov-page .sys-card:nth-child(4), .ov-page .sys-card:nth-child(7) { --entry-delay: 75ms; }
 }
 @media (min-width:1231px) and (max-height:940px) {
   .ov-page { padding-block: 16px 12px; }

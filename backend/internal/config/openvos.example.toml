@@ -14,7 +14,7 @@ opensips_socket = "/run/opensips/openvos-mi.sock"
 rtpengine_ng = "127.0.0.1:2223"
 
 [opensips_config]
-# 启用 Debian 节点上的 OpenSIPS 配置编辑、测试和重启。
+# 启用 Debian 节点上的 OpenSIPS 节点配置和启动内存管理。
 enabled = false
 
 [rtpengine_config]

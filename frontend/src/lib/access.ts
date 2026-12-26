@@ -141,6 +141,7 @@ export type Captcha = { id: string; image: string };
 export type ServiceStatus = { opensips: boolean; rtpengine: boolean; database: boolean };
 export type SngrepStatus = { enabled: boolean; available: boolean; busy: boolean };
 export type ServiceConfig = { content: string; revision: string };
+export type OpenSIPSMemory = { sharedMB: number; packageMB: number; revision: string };
 export type ConfigurableService = "opensips" | "rtpengine";
 type ServiceConfigPath = `system/${ConfigurableService}-config`;
 export type NotificationSettings = {
@@ -172,6 +173,8 @@ export function request(path: "system/sngrep"): Promise<SngrepStatus>;
 export function request(path: ServiceConfigPath): Promise<ServiceConfig>;
 export function request(path: `${ServiceConfigPath}/test`, method: "POST", body: ServiceConfig): Promise<{ token: string }>;
 export function request(path: `${ServiceConfigPath}/restart`, method: "POST", body: { token: string }): Promise<ServiceConfig>;
+export function request(path: "system/opensips-memory"): Promise<OpenSIPSMemory>;
+export function request(path: "system/opensips-memory", method: "PUT", body: OpenSIPSMemory & { confirmed: true }): Promise<OpenSIPSMemory>;
 export function request(path: "system/notifications"): Promise<NotificationSettings>;
 export function request(path: "system/log-settings"): Promise<{ retentionDays: number }>;
 export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;

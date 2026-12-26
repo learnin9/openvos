@@ -104,11 +104,8 @@ func checkUnit(ctx context.Context) error {
 	if err != nil {
 		return errors.New("无法读取 opensips.service 的启动配置")
 	}
-	// 核对官方服务的单一入口及其配置文件参数。
-	_, argv, found := strings.Cut(string(output), "argv[]=")
-	args, _, terminated := strings.Cut(argv, " ;")
-	fields := strings.Fields(args)
-	if !found || !terminated || strings.Count(string(output), "argv[]=") != 1 || len(fields) == 0 || fields[0] != binaryPath {
+	fields := openSIPSExecArgs(string(output))
+	if fields == nil {
 		return errors.New("opensips.service 未使用受支持的 OpenSIPS 启动方式")
 	}
 	configArgs := 0
@@ -137,8 +134,18 @@ func checkUnit(ctx context.Context) error {
 	return nil
 }
 
+func openSIPSExecArgs(value string) []string {
+	_, argv, found := strings.Cut(value, "argv[]=")
+	args, _, terminated := strings.Cut(argv, " ;")
+	fields := strings.Fields(args)
+	if !found || !terminated || strings.Count(value, "argv[]=") != 1 || len(fields) == 0 || fields[0] != binaryPath {
+		return nil
+	}
+	return fields
+}
+
 func checkDefaultOptions() error {
-	data, err := os.ReadFile("/etc/default/opensips")
+	data, err := os.ReadFile(opensipsDefaults)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
