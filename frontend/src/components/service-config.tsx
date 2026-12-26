@@ -30,27 +30,43 @@ function RestartConfirm({ label, current, draft, cancel, publish }: {
   label: string; current: string; draft: string; cancel: () => void; publish: () => void;
 }) {
   const { dialog, close } = useDialog(cancel);
-  const [calls, setCalls] = useState("正在读取当前通话数…");
+  const [calls, setCalls] = useState<{ text: string; risk: boolean }>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
+    function unavailable() {
+      if (!controller.signal.aborted) setCalls({ text: "无法确认当前通话数，请先核实线路情况。", risk: true });
+    }
     void request("calls/live?size=10", "GET", undefined, controller.signal).then(result => {
-      setCalls(result.connected === null || result.early === null ? "当前通话数不可用" :
-        "当前接通 " + result.connected + " 路，振铃 " + result.early + " 路");
-    }).catch(() => { if (!controller.signal.aborted) setCalls("当前通话数不可用"); });
+      if (controller.signal.aborted) return;
+      if (result.connected === null || result.early === null) return unavailable();
+      const risk = result.connected + result.early > 0;
+      const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      setCalls({ text: `${time} 检测到接通 ${result.connected} 路，振铃 ${result.early} 路。` +
+        (risk ? "建议等待通话结束后再重启。" : ""), risk });
+    }).catch(unavailable);
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
   return createPortal(<dialog ref={dialog} className="sip-restart-dialog" aria-labelledby="sip-restart-title"
+    aria-describedby="sip-restart-impact"
     onCancel={event => { event.preventDefault(); close(); }}>
-    <form onSubmit={event => { event.preventDefault(); if (!dialog.current?.inert) publish(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (calls && !dialog.current?.inert) publish(); }}>
       <header><h2 id="sip-restart-title">应用配置并重启 {label}？</h2></header>
       <div className="dialog-body">
-        <p>重启可能中断当前通话。确认后将应用本次测试通过的配置。</p>
-        <p role="status">{calls}</p>
+        <p id="sip-restart-impact">重启可能中断当前通话。确认后将应用本次测试通过的配置。</p>
+        <div role={calls?.risk ? "alert" : "status"}>
+          {calls ? calls.text : "正在读取当前通话数…"}
+          {calls && <button type="button" className="row-edit" onClick={() => {
+            setCalls(undefined); setAttempt(n => n + 1);
+          }}>重新检测</button>}
+        </div>
         <ConfigChanges current={current} draft={draft} />
       </div>
       <footer>
         <Button type="button" variant="tertiary" onPress={close}>取消</Button>
-        <Button type="submit">确认重启</Button>
+        <Button type="submit" isDisabled={!calls} variant={calls?.risk ? "danger" : "primary"}>
+          {calls?.risk ? "仍要重启" : "确认重启"}
+        </Button>
       </footer>
     </form>
   </dialog>, document.body);

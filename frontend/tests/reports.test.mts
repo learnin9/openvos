@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { failureName, metrics, money, percent, reportCSV, reportDates, totalRows } from "../src/lib/reports.ts";
+import { failureName, metrics, money, percent, reportCSV, reportDates, retentionCutoff, totalRows } from "../src/lib/reports.ts";
 
 test("北京时间跨年、跨月、闰日选取完整日期", () => {
   const midnight = new Date("2024-12-31T16:00:00Z");
@@ -8,6 +8,14 @@ test("北京时间跨年、跨月、闰日选取完整日期", () => {
   assert.deepEqual(reportDates("昨天", midnight), { startDate: "2024-12-31", endDate: "2024-12-31" });
   assert.deepEqual(reportDates("近 7 天", midnight), { startDate: "2024-12-26", endDate: "2025-01-01" });
   assert.deepEqual(reportDates("上月", new Date("2024-03-30")), { startDate: "2024-02-01", endDate: "2024-02-29" });
+});
+
+test("日志保留期含北京时间当天，跨年和闰日不多减一天", () => {
+  const midnight = new Date("2024-12-31T16:00:00Z");
+  assert.equal(retentionCutoff(1, midnight), "2025-01-01");
+  assert.equal(retentionCutoff(2, midnight), "2024-12-31");
+  assert.equal(retentionCutoff(2, new Date("2024-02-29T16:00:00Z")), "2024-02-29");
+  assert.equal(retentionCutoff(90, new Date("2024-03-30T15:59:59Z")), "2024-01-01");
 });
 
 test("精确加总六位小数、超过 int64 的金额和单独的实扣流水", () => {

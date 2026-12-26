@@ -4,12 +4,12 @@ import { customerSlices, failureSlices, treeColumns, type DashboardData, type Sl
 import { failureName, micros, percent, type ReportRow } from "../lib/reports";
 import { count, yuan, type OverviewTotals } from "./overview-data";
 
-const palette = ["#315be4","#007d7b","#5a48b3","#506683","#216399","#5371b4"];
+const palette = ["#255779","#11695f","#4b567b","#516477","#28687b","#586a85"];
 const colors = ["var(--sky)", "var(--violet)", "var(--orange)", "var(--mint)"];
 
 function Title({ title, href }: { title: string; href: string }) {
-  return <div className="heading"><h2>{title}</h2>
-    <a className="arrow" href={href} aria-label={"查看" + title + "报表"}><ArrowUpRight size={18}/></a></div>;
+  return <h2><a className="heading" href={href} aria-label={"查看" + title + "报表"}>
+    {title}<ArrowUpRight size={18}/></a></h2>;
 }
 
 function share(n: number, total: number) {
@@ -26,7 +26,7 @@ export function CustomerTree({ data, totals, empty }: Props) {
   function tile(item: Slice) {
     const label = item.name + (item.code && item.code !== item.name ? " · " + item.code : "") + " · " + count(item.count) + " 通";
     return <a className="tree-cell" key={item.code == null ? "other" : "account-" + item.code} title={item.code ? label + " · 查看呼出分布" : label}
-      aria-label={label + "，占比 " + share(item.count,total)}
+      aria-label={label + "，占比 " + share(item.count,total) + (item.code ? "，查看呼出分布" : "，查看客户报表")}
       href={item.code ? "#carrierReport?" + new URLSearchParams({ customer: item.code }) : "#customerReport"}
       style={{ flexGrow:columns.length ? item.count : 1, background:palette[items.indexOf(item)] }}>
       <span>{item.name}</span><b>{share(item.count,total)}</b>
@@ -60,11 +60,11 @@ export function FailureRing({ data, totals, empty, drill }: Props & { drill: (ro
           })}
         </svg><div className="center"><strong>{count(active?.count ?? total)}</strong><small>{active?.name ?? "失败及取消"}</small></div></div>
         <div className="reasons">{items.map(({name,count:n,row},i) => {
-          const label = (row ? row.key+" · " : "")+name+" · "+count(n)+" 通 · "+share(n,total);
+          const label = (row ? "SIP "+row.key+" · " : "")+name+" · "+count(n)+" 通 · "+share(n,total);
           const props = {title:label,"aria-label":label,className:"reason",onMouseEnter:()=>setFocus(i),onMouseLeave:()=>setFocus(undefined),
             onFocus:()=>setFocus(i),onBlur:()=>setFocus(undefined)};
           const content = <><i className="dot" style={{background:colors[i]}}/><span>{name === "其他失败" && row ? "SIP "+row.key : name}</span><b>{share(n,total)}</b></>;
-          return row ? <button key={i} {...props} onClick={() => drill(row)}>{content}</button> :
+          return row ? <button key={i} {...props} aria-haspopup="dialog" onClick={() => drill(row)}>{content}</button> :
             <a key={i} {...props} href="#failures">{content}</a>;
         })}</div>
       </div>}

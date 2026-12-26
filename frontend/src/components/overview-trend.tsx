@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { count, yuan, type OverviewTotals } from "./overview-data";
 
 const tabs = ["话务量", "应答率", "收支"] as const;
@@ -16,18 +16,9 @@ function line(points: Point[]) {
 
 function Gradient({ id, color }: { id: string; color: string }) {
   return <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-    <stop stopColor={color} stopOpacity=".24" /><stop offset="1" stopColor={color} stopOpacity=".01" />
+    <stop stopColor={color} stopOpacity=".12" /><stop offset="1" stopColor={color} stopOpacity=".01" />
   </linearGradient>;
 }
-
-export const Wave = memo(function Wave() {
-  return <svg className="wave" viewBox="0 0 320 150" preserveAspectRatio="none" aria-hidden="true">
-    <defs><linearGradient id="voice-wave"><stop stopColor="#26c8f5" stopOpacity="0"/>
-      <stop offset=".55" stopColor="#39efd5"/><stop offset="1" stopColor="#75a2ff"/></linearGradient></defs>
-    {Array.from({ length: 42 }, (_,i) => <path key={i} fill="none" stroke="url(#voice-wave)" strokeWidth=".86" opacity=".64"
-      d={`M95 90 C165 ${150-i*3} 183 ${35+i*3} 227 ${68+i} S280 ${4-i*.6} 330 ${52+i*1.8}`} />)}
-  </svg>;
-});
 
 function segments(data: number[], x: (i: number) => number, y: (v: number) => number) {
   const result: Point[][] = [];
@@ -37,23 +28,6 @@ function segments(data: number[], x: (i: number) => number, y: (v: number) => nu
     result[result.length-1].push({ x: x(i), y: y(v) });
   });
   return result;
-}
-
-export function Spark({ totals, field }: { totals?: OverviewTotals; field: "calls" | "rate" | "profit" }) {
-  if (!totals || !(field === "profit" ? totals.finance.calls : totals.traffic.calls)) return null;
-  const values = totals.hours.slice(-12).map(item => parseFloat(String(item[field])));
-  const finite = values.filter(Number.isFinite);
-  if (finite.length < 2) return null;
-  const min = Math.min(...finite), max = Math.max(...finite);
-  const paths = segments(values, i => i * 100 / (values.length-1), v => min === max ? 18 : 32 - 29*(v-min)/(max-min));
-  const id = "mini-" + field;
-  return <svg viewBox="0 0 100 40" className="spark" aria-hidden="true">
-    <defs><Gradient color="currentColor" id={id}/></defs>
-    {paths.map((points,i) => <g key={i}>
-      <path d={line(points) + ` V40 H${points[0].x}Z`} fill={`url(#${id})`} />
-      <path d={line(points)} fill="none" stroke="currentColor" strokeWidth="2.1" />
-    </g>)}
-  </svg>;
 }
 
 export function OverviewTrend({ totals, empty }: { totals?: OverviewTotals; empty: string }) {
@@ -78,30 +52,34 @@ export function OverviewTrend({ totals, empty }: { totals?: OverviewTotals; empt
   ];
   // 浮点数仅用于图形坐标，提示框和合计始终使用原始精度。
   const max = Math.max(...series.flatMap(s => s.values).filter(Number.isFinite), funds ? 0.000001 : 4);
-  const unit = 10 ** Math.floor(Math.log10(max/4));
+  // 呼叫量最小刻度为 1 通。小额收支用微元标注，避免科学记数或四舍五入成零。
+  const micro = funds && max < .01;
+  const unit = 10 ** Math.max(funds ? -6 : 0, Math.floor(Math.log10(max/4)));
   const top = rate ? 100 : Math.ceil(max / (4*unit))*4*unit;
   const compact = (v: number) => v >= 1e12 ? count(v/1e12)+"万亿" : v >= 1e8 ? count(v/1e8)+"亿" :
-    v >= 10000 ? count(v/10000)+"万" : v > 0 && v < .01 ? Number(v.toPrecision(2)).toString() : count(v);
-  const width = Math.max(1, box.width - 84), height = Math.max(1, box.height - 36);
-  const x = (i: number) => 60 + width * (rows.length > 1 ? i/(rows.length-1) : .5);
+    v >= 10000 ? count(v/10000)+"万" : micro && v ? count(Math.round(v*1e6))+"微元" : count(v);
+  const left = micro ? 72 : 60;
+  const width = Math.max(1, box.width - left - 24), height = Math.max(1, box.height - 36);
+  const x = (i: number) => left + width * (rows.length > 1 ? i/(rows.length-1) : .5);
   const y = (v: number) => 7+height*(1-v/top);
   const step = Math.max(1, Math.ceil((rows.length-1)*56/width));
   const active = Math.min(hover ?? (rows.length-1), rows.length-1);
   const legend = (i: number) => series.map(s => s.name + " " + s.labels[i]).join("，");
+  const interval = rows[active] && rows[active].time + " – " + rows[active].until;
   return <section className="ov-card trend">
     <div className="heading"><h2>{rate ? "今日应答率" : funds ? "今日呼出收支" : "今日话务趋势"}</h2>
       <div className="seg" aria-label="趋势指标" role="group">{tabs.map(t =>
         <button key={t} aria-pressed={t === tab} onClick={() => { setTab(t); setHover(undefined); }}>{t}</button>)}</div>
     </div>
     <div className="legend">{series.map((s,i) =>
-      <span key={s.name}><i className="dot" style={{ background: paints[i] }}/>{s.name}<b>{s.total}</b></span>)}</div>
+      <span key={s.name}><i className="line-key" style={{ borderColor: paints[i] }}/>{s.name}<b>{s.total}</b></span>)}</div>
     <div className="chart" ref={ref}>
       {!totals || !(funds ? totals.finance.calls : totals.traffic.calls) ? <div className="ov-empty">{totals ? (funds ? "今日暂无呼出" : "今日暂无话单") : empty}</div> :
         <div className="plot">
           <svg aria-hidden="true">
             {[4,3,2,1,0].map(k => <g key={k}>
-              <path d={`M60 ${y(k*top/4)}h${width}`} stroke="var(--grid)" strokeDasharray="4 4" />
-              <text x="52" y={y(k*top/4)+4} textAnchor="end">{compact(k*top/4)}{rate && "%"}</text>
+              <path d={`M${left} ${y(k*top/4)}h${width}`} stroke="var(--grid)" strokeDasharray="4 4" />
+              <text x={left-8} y={y(k*top/4)+4} textAnchor="end">{compact(k*top/4)}{rate && "%"}</text>
             </g>)}
             {rows.map(({ time },i) => (i === rows.length-1 || (i%step === 0 && i < rows.length-1-step*.65)) &&
               <text x={x(i)} key={time} y={height+32} textAnchor="middle">{time}</text>)}
@@ -110,7 +88,8 @@ export function OverviewTrend({ totals, empty }: { totals?: OverviewTotals; empt
               {segments(values,x,y).map((points,i) => points.length === 1 ?
                 <circle key={i} cx={points[0].x} cy={points[0].y} r="4" fill={paints[j]}/> :
                 <g key={i}><path d={line(points)+` V${height+7} H${points[0].x}Z`} fill={`url(#overview-curve-${j})`}/>
-                  <path d={line(points)} stroke={paints[j]} strokeWidth="2.8" strokeLinecap="round" fill="none"/></g>)}
+                  <path d={line(points)} stroke={paints[j]} strokeWidth="2.5" strokeDasharray={j ? "6 4" : undefined}
+                    strokeLinecap="round" fill="none"/></g>)}
             </g>)}
             {hover != null && <g>
               <path d={`M${x(active)} 7v${height}`} stroke="var(--dim)" strokeDasharray="4 4"/>
@@ -119,13 +98,13 @@ export function OverviewTrend({ totals, empty }: { totals?: OverviewTotals; empt
             </g>}
           </svg>
           <input type="range" aria-label="查看小时数据" min={0} max={rows.length-1} value={active}
-            aria-valuetext={rows[active].time + " " + legend(active)}
+            style={{ left, width }} aria-valuetext={interval + "，" + legend(active)}
             onChange={e => setHover(Number(e.target.value))} onFocus={() => setHover(active)}
             onPointerMove={e => setHover(Math.round(Math.max(0,Math.min(1,(e.clientX-e.currentTarget.getBoundingClientRect().left)/width))*(rows.length-1)))}
-            onPointerLeave={e => { if (e.pointerType === "mouse") setHover(undefined); }}
+            onPointerLeave={e => { if (e.pointerType === "mouse" && !e.currentTarget.matches(":focus-visible")) setHover(undefined); }}
             onBlur={() => setHover(undefined)} onKeyDown={e => { if (e.key === "Escape") setHover(undefined); }} />
           {hover != null && <div className="ov-tip" style={x(active) < box.width/2 ? {left:x(active)+8} : {right:box.width-x(active)+8}}>
-            {rows[active].time} – {rows[active].until}
+            {interval}
             {series.map((s,i) => <div key={s.name}><i className="dot" style={{ background: paints[i] }}/>{s.name}<b>{s.labels[active]}</b></div>)}
           </div>}
         </div>}

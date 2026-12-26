@@ -20,6 +20,13 @@ export function reportDates(preset: string, now = new Date()) {
   return { startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) };
 }
 
+// 日志保留天数包含北京时间当天，返回仍可查询的第一天。
+export function retentionCutoff(days: number, now = new Date()) {
+  const cutoff = new Date(reportDates("今天", now).startDate);
+  cutoff.setUTCDate(cutoff.getUTCDate() + 1 - days);
+  return cutoff.toISOString().slice(0, 10);
+}
+
 // 所有金额的合计、排序和毛利率都按整数微元处理，支持合计超过 int64。
 export function micros(value: string) {
   const [whole, fraction = ""] = value.split(".");

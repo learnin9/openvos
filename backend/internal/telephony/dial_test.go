@@ -51,3 +51,41 @@ func TestRejectInvalidDialRules(t *testing.T) {
 		t.Error("运营商不可发起客户呼出")
 	}
 }
+
+func TestPreviewDial(t *testing.T) {
+	for _, tc := range []struct {
+		rules, number string
+		want          DialResult
+	}{
+		{"*:0086*\r\n\r\n  010:025  \r\n0:0", "010123", DialResult{"025123", 3, "010:025"}},
+		{"1?:4\n12:9", "1234", DialResult{"434", 1, "1?:4"}},
+		{"9:\n8:", "98001", DialResult{"8001", 1, "9:"}},
+		{"0:0", "012", DialResult{"012", 1, "0:0"}},
+		{"9:", "001", DialResult{Number: "001"}},
+		{"", "001", DialResult{Number: "001"}},
+		{"*:0086*", "", DialResult{}},
+	} {
+		got, err := PreviewDial(tc.rules, tc.number)
+		if err != nil || got != tc.want {
+			t.Errorf("规则 %q 试验 %q 得到 %+v，期望 %+v，错误 %v", tc.rules, tc.number, got, tc.want, err)
+		}
+	}
+}
+
+func TestDialRuleErrors(t *testing.T) {
+	for _, tc := range []struct{ rules, number, message string }{
+		{"", "12a", "1 至 64 位数字"},
+		{"\n9：", "", "第 2 行格式无效"},
+		{"9:\n\n9:1", "", "第 3 行与第 1 行的匹配条件重复"},
+		{"*:1*\n9:", "9", "第 2 行会删空号码"},
+		{"*:8*", strings.Repeat("1", 64), "超过 64 位"},
+		{strings.Repeat(" ", 1537), "", "1536 字节"},
+	} {
+		if _, err := PreviewDial(tc.rules, tc.number); err == nil || !strings.Contains(err.Error(), tc.message) {
+			t.Errorf("期望错误包含 %q，得到 %v", tc.message, err)
+		}
+	}
+	if err := (&DialPlan{OutCalled: "\n9"}).validate("carrier"); err == nil || !strings.Contains(err.Error(), "送出被叫 · 第 2 行") {
+		t.Errorf("应指明规则组和行号，得到 %v", err)
+	}
+}

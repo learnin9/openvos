@@ -77,7 +77,7 @@ export function CallMonitor() {
         </button>
       </div>
     </header>
-    {error && <p className="live-error" role="alert">{error}</p>}
+    {error && <p className="live-error" role="alert">{error}。{snapshot && "上次成功读取时间为 " + timeFormatter.format(snapshot.observedAt) + "（北京时间）。"}正在自动重试。</p>}
     <RecordScroll ref={results} label="实时呼叫列表滚动区">
       <table aria-label="实时呼叫列表">
         <thead><tr>{["主叫", "被叫", "方向", "状态", "发起时间", "接通时长"].map(label => <th key={label}>{label}</th>)}</tr></thead>

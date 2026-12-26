@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { X } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { useDialog } from "./use-dialog";
 import { Access, Recharge, request } from "../lib/access";
 
@@ -23,20 +23,29 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<{ entry: Recharge; replayed: boolean }>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const amountInput = useRef<HTMLInputElement>(null);
   const accounts = carrier ? access.carrierAccounts : access.accounts;
   const account = accounts.find(a => a.id === accountId);
   const title = carrier ? "运营商充值" : "客户充值";
   const label = (a: typeof accounts[number]) => ("number" in a ? a.number : a.code) + " · " + a.name;
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
+  useLayoutEffect(() => {
+    if (review) heading.current?.focus();
+    else if (amountInput.current?.value) amountInput.current.focus();
+  }, [review, receipt]);
+
+  function check(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || !account || receipt || dialog.current?.inert) return;
+    if (review || !account || dialog.current?.inert) return;
+    if (!/[1-9]/.test(amount)) { setError("充值金额必须大于 0 元"); return; }
     setError("");
-    if (!review) {
-      if (!/[1-9]/.test(amount)) { setError("充值金额必须大于 0 元"); return; }
-      setReview(true);
-      return;
-    }
+    setReview(true);
+  }
+
+  async function confirm() {
+    if (!review || busy || !account || receipt || dialog.current?.inert) return;
+    setError("");
     setBusy(true);
     try {
       const target = "number" in account
@@ -49,8 +58,9 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
     } finally { setBusy(false); }
   }
   return <dialog ref={dialog} aria-labelledby="credit-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={submit}>
-      <header><h2 id="credit-title">{receipt ? title + "回执" : review ? "确认" + title : title}</h2>
+    <form onSubmit={check}>
+      <header><h2 id="credit-title" ref={heading} tabIndex={-1} aria-describedby={review && !receipt ? "credit-review" : undefined}>
+        {receipt ? title + "回执" : review ? "确认" + title : title}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
       {receipt ? <>
@@ -68,7 +78,7 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
       </> : <>
         <div className="dialog-body" key={review ? "review" : "entry"}>
           {review ? <>
-            <div className="receipt">
+            <div className="receipt" id="credit-review">
               <div>{carrier ? "结算账户" : "客户账户"} <b>{account && label(account)}</b></div>
               <div>充值金额 <b className="credit">+{amount} 元</b></div>
               <div>充值单号 <b>{reference}</b></div>
@@ -81,7 +91,7 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
               {accounts.map(a => <option key={a.id} value={a.id}>{label(a)}{a.enabled ? "" : "（已停用）"}</option>)}
             </select></label>
             {account && <p>{account.billingMode === "prepaid" ? "预付费" : "后付费"} · 当前余额 {account.balance} 元</p>}
-            <label>充值金额（元）<input inputMode="decimal" required pattern="[0-9]{1,6}([.][0-9]{1,6})?" placeholder="0.00"
+            <label>充值金额（元）<input ref={amountInput} inputMode="decimal" required pattern="[0-9]{1,6}([.][0-9]{1,6})?" placeholder="0.00"
               value={amount} onChange={e => { setAmount(e.target.value); setError(""); }} /></label>
             <p>单笔小于 100 万元，最多 6 位小数。</p>
             <label>充值单号<input required autoComplete="off" maxLength={64} pattern="[A-Za-z0-9_.\-]+"
@@ -95,7 +105,9 @@ export function RechargeDialog({ access, carrier, initialId, close: onClose, sav
           <Button type="button" variant="tertiary" isDisabled={busy} onPress={() => {
             if (review) { setReview(false); setError(""); } else close();
           }}>{review ? "返回修改" : "取消"}</Button>
-          <Button type="submit" isDisabled={busy}>{busy ? "正在入账…" : review ? "确认入账" : "核对充值"}</Button>
+          {review ? <button type="button" className="button button--primary" disabled={busy}
+            onClick={event => { if (event.detail < 2) void confirm(); }}>{busy ? "正在入账…" : "确认入账"}</button>
+            : <Button type="submit">核对充值</Button>}
         </footer>
       </>}
     </form>

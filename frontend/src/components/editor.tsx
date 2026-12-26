@@ -1,24 +1,33 @@
 import { Button } from "@heroui/react";
-import { CallSource, DialFields, MappingFields, PreviewResult, sourceFields } from "./number-fields";
+import { DialFields } from "./dial-plan";
+import { MappingFields, PreviewFields, PreviewResult, sourceFields } from "./number-fields";
 import { X } from "lucide-react";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useDialog } from "./use-dialog";
+import type { QuotePreset } from "./rate-editor";
+import type { RecordDefaults } from "../lib/record-filters";
 import { Access, AccessSection, Account, CarrierAccount, Extension, Inbound, Mapping, Match, MonthlyMinimumSettlement, Outbound, Trunk, groupLabel, request, titles } from "../lib/access";
 
 type Mode = Exclude<AccessSection, "rates"> | "preview" | "carrierBinding";
 export type EditItem =
   | { mode: "mappings"; mapping: Mapping }
+  | { mode: "preview"; previewMapping: Mapping }
   | { mode: "accounts"; creditAccount: Account }
   | { mode: "carrierAccounts"; creditAccount: CarrierAccount }
   | { mode: "accounts"; accountProfile: Account }
   | { mode: "accounts"; minimumAccount: Account }
-  | { mode: "extensions"; extension: Extension }
-  | { mode: "trunks"; trunk: Trunk }
+  | { mode: "extensions"; extension: Extension; openPlan?: boolean }
+  | { mode: "trunks"; trunk: Trunk; openPlan?: boolean }
   | { mode: "inbound"; inbound: Inbound }
   | { mode: "outbound"; outbound: Outbound }
   | { mode: "carrierAccounts"; carrierAccount: CarrierAccount }
   | { mode: "carrierBinding"; trunk: Trunk };
-type FieldsProps = { mapping?: Mapping; mode: Mode; data: Access; extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound; creditAccount?: Account | CarrierAccount; accountProfile?: Account; carrierAccount?: CarrierAccount; minimumAccount?: Account };
+type FieldsProps = {
+  mode: Mode; data: Access; defaults?: RecordDefaults;
+  extension?: Extension; trunk?: Trunk; inbound?: Inbound; outbound?: Outbound;
+  creditAccount?: Account | CarrierAccount; accountProfile?: Account; carrierAccount?: CarrierAccount; minimumAccount?: Account;
+  mapping?: Mapping; previewMapping?: Mapping; openPlan?: boolean;
+};
 
 function randomSIPPassword() {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -174,15 +183,16 @@ function MonthlyMinimumFields({ account }: { account: Account }) {
   </>;
 }
 
-function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount, minimumAccount }: FieldsProps) {
-  const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? "");
-  const [customer, setCustomer] = useState(trunk?.kind === "customer");
+function Fields({ mode, data, defaults, mapping, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount, minimumAccount, openPlan, previewMapping }: FieldsProps) {
+  const [account, setAccount] = useState(extension?.accountId ?? trunk?.accountId ?? inbound?.accountId ?? outbound?.accountId ?? defaults?.accountId ?? "");
+  const [customer, setCustomer] = useState(trunk ? trunk.kind === "customer" : !!defaults?.accountId);
   const trunkChanged = trunk && ((trunk.kind === "customer") !== customer || (customer && trunk.accountId !== account));
   const [phone, setPhone] = useState(!inbound?.targetTrunkId);
   const [target, setTarget] = useState(inbound?.extensionId ?? inbound?.targetTrunkId ?? "");
   const carriers = data.trunks.filter(t => t.kind === "carrier");
   const digits = { pattern: "[0-9]+", maxLength: 64, inputMode: "numeric" as const, required: true };
-  if (mode === "mappings") return <MappingFields data={data} mapping={mapping} />;
+  if (mode === "mappings") return <MappingFields data={data} mapping={mapping} defaults={defaults} />;
+  if (mode === "preview") return <PreviewFields data={data} mapping={previewMapping} />;
   if (minimumAccount) return <MonthlyMinimumFields account={minimumAccount} />;
   if (creditAccount) return <>
     <p>{"number" in creditAccount ? "运营商 " + creditAccount.number : "客户 " + creditAccount.code} · {creditAccount.name} · 当前余额 {creditAccount.balance} 元</p>
@@ -221,7 +231,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
     </label>
     <p>{data.carrierAccounts.length ? "绑定变更会应用于下一通呼出。" : "可以先在「运营商结算账户」创建上家账单账号。"}</p>
   </>;
-  return <>
+  const basics = <>
     {mode === "accounts" && <>
       <label>账户编码<input name="code" placeholder="汉字、字母、数字、点、横线或下划线" required
         pattern="[\p{Script=Han}a-zA-Z0-9_.\-]{1,64}" title="请输入 1 至 64 个汉字、英文字母、数字、点、横线或下划线"
@@ -236,7 +246,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
     {mode === "trunks" && <>
       <label>中继编码<input name="code" required defaultValue={trunk?.code} placeholder="例如 上海电信-GW1"
         pattern="[\p{Script=Han}a-zA-Z0-9_.\-]{1,32}" title="请输入 1 至 32 个汉字、英文字母、数字、点、横线或下划线" /></label>
-      <label>中继角色<select name="kind" defaultValue={trunk?.kind ?? "carrier"}
+      <label>中继角色<select name="kind" value={customer ? "customer" : "carrier"}
         onChange={e => setCustomer(e.target.value === "customer")}>
         <option value="carrier">运营商中继</option><option value="customer">客户中继</option>
       </select></label>
@@ -256,7 +266,6 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       <SIPPassword editing={Boolean(extension)} />
       {extension ? <p>仅修改号码或域名时需要填写注册密码，其他修改可留空。</p> :
         <p>保存后无法查看密码原文，注册需要账户和话机均已启用。</p>}
-      <DialFields kind="phone" plan={extension?.plan} />
     </>}
     {mode === "trunks" && <>
       <TrunkEndpoints trunk={trunk} changed={!!trunkChanged} />
@@ -266,9 +275,16 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       <label><input type="checkbox" name="allowSend" defaultChecked={trunk?.allowSend} />允许送话</label></div>
       <CallLimit value={trunk?.maxCalls} />
       {callLimitHelp}
-      <DialFields key={customer ? "customer:" + (trunk ? account : "") : "carrier"} kind={customer ? "customer" : "carrier"}
-        plan={trunkChanged ? undefined : trunk?.plan} />
     </>}
+  </>;
+  return <>
+    {openPlan ? <details className="device-basics">
+      <summary>基本设置 · {trunk?.code ?? extension?.username + "@" + extension?.domain}</summary>
+      <div>{basics}</div>
+    </details> : basics}
+    {mode === "extensions" && <DialFields kind="phone" plan={extension?.plan} expanded={openPlan} />}
+    {mode === "trunks" && <DialFields key={customer ? "customer:" + (trunk ? account : "") : "carrier"}
+      kind={customer ? "customer" : "carrier"} plan={trunkChanged ? undefined : trunk?.plan} expanded={openPlan} />}
     {(mode === "inbound" || mode === "outbound") &&
       <label>{mode === "inbound" ? "来源运营商" : "出口运营商"}
         <select required name={mode === "inbound" ? "sourceTrunkId" : "targetTrunkId"}
@@ -279,6 +295,7 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
       </label>}
     {mode === "inbound" && <>
       <label>完整 DID<input name="did" defaultValue={inbound?.did} {...digits} /></label>
+      <p>填写来源运营商接收规则处理后的完整被叫。运营商呼入不查主被叫映射表。</p>
       <label>目标类型<select value={phone ? "phone" : "trunk"} onChange={e => { setPhone(e.target.value === "phone"); setTarget(""); }}>
         <option value="phone">话机</option><option value="trunk">客户中继</option>
       </select></label>
@@ -292,28 +309,37 @@ function Fields({ mode, data, mapping, extension, trunk, inbound, outbound, cred
     {mode === "outbound" && <>
       <label>号码前缀<input name="prefix" defaultValue={outbound?.prefix} {...digits} /></label>
       <label>优先级<input name="priority" required type="number" min={0} max={4294967295} defaultValue={outbound?.priority ?? 0} /></label>
-      <p>先匹配最长前缀，相同前缀优先选择数值更大的规则。</p>
+      <p>按接入规则处理后的路由被叫匹配最长前缀。相同前缀优先选择数值更大的规则。</p>
     </>}
-    {mode === "preview" && <>
-      <CallSource key={account} account={account} data={data} />
-      <label>被叫号码<input name="number" {...digits} /></label>
-    </>}
-    {!accountProfile && mode !== "trunks" && mode !== "preview" &&
+    {!accountProfile && mode !== "trunks" &&
       <label className="check"><input type="checkbox" name="enabled" defaultChecked={extension?.enabled ?? inbound?.enabled ?? outbound?.enabled} />保存后启用</label>}
   </>;
 }
 
-type Props = FieldsProps & { close: () => void; saved: (button: HTMLElement | null) => void };
-export function Editor({ close: onClose, saved, ...fields }: Props) {
+type Props = FieldsProps & { close: () => void; saved: (button: HTMLElement | null) => void; quote: (preset: QuotePreset) => void };
+
+function revealDetails(field: Element) {
+  for (let panel = field.closest("details"); panel; panel = panel.parentElement?.closest("details") ?? null) {
+    panel.open = true;
+  }
+}
+
+export function Editor({ close: onClose, saved, quote, ...fields }: Props) {
   const { mode, extension, trunk, inbound, outbound, creditAccount, accountProfile, carrierAccount, minimumAccount } = fields;
   const editing = fields.mapping ?? extension ?? inbound ?? outbound;
   const { dialog, close, finish } = useDialog(onClose);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [match, setMatch] = useState<Match>();
+  const [preview, setPreview] = useState<{ match: Match; preset?: QuotePreset }>();
+  const preset = preview?.preset;
+  const numbers = ["trunks", "extensions", "mappings", "preview"].includes(mode);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || dialog.current?.inert || minimumAccount?.closed) return;
+    if (mode === "mappings") {
+      const conflict = e.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]');
+      if (conflict) { conflict.focus(); return; }
+    }
     const body: Record<string, unknown> = Object.fromEntries(Array.from(new FormData(e.currentTarget), ([k, v]) =>
       [k, ["sourcePort", "gatewayPort", "priority", "maxCalls"].includes(k) ? Number(v) :
         ["enabled", "allowReceive", "allowSend"].includes(k) ? true : v]));
@@ -335,8 +361,15 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
     setError("");
     try {
       if (mode === "preview") {
-        const { source, ...values } = body;
-        setMatch(await request("preview?numbers=1", "POST", { ...values, ...sourceFields(String(source)) }));
+        setPreview(undefined);
+        const { source = "", ...values } = body;
+        const match = await request("preview?numbers=1", "POST", { ...values, ...sourceFields(String(source)) });
+        const carrier = fields.data.trunks.find(t => t.kind === "carrier" && t.code === match.code);
+        // 试算重新执行接入和映射，必须带原始账户、来源和号码，避免二次改写或跳过跨账户计费。
+        setPreview({ match, preset: carrier && {
+          accountId: String(values.accountId), source: String(source), carrierId: carrier.id,
+          caller: match.original.caller, called: match.original.called,
+        } });
       } else {
         if (mode === "carrierBinding" && trunk) {
           const carrierAccountId = body.carrierAccountId;
@@ -357,20 +390,34 @@ export function Editor({ close: onClose, saved, ...fields }: Props) {
         else await request(mode, "POST", body);
         finish(saved);
       }
-    } catch (err) { setError((err as Error).message); }
+    } catch (err) {
+      const message = (err as Error).message;
+      setError(message);
+      const groups = dialog.current?.querySelectorAll<HTMLDetailsElement>(".rule-group") ?? [];
+      const group = Array.from(groups).find(item => item.dataset.group === message.split(" · ")[0]);
+      if (group) {
+        revealDetails(group);
+        requestAnimationFrame(() => group.querySelector("summary")?.focus());
+      }
+    }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className={creditAccount || mode === "carrierBinding" ? "compact-dialog" : undefined}
+  return <dialog ref={dialog} className={creditAccount || mode === "carrierBinding" ? "compact-dialog" : numbers ? "number-dialog" : undefined}
     aria-labelledby="editor-title" onCancel={e => { e.preventDefault(); if (!busy) close(); }}>
-    <form onSubmit={submit} onChange={() => { setMatch(undefined); setError(""); }}>
+    <form onSubmit={submit} onChange={() => { setPreview(undefined); setError(""); }}
+      onInvalidCapture={e => revealDetails(e.target as Element)}>
       <header><h2 id="editor-title">{minimumAccount ? "月最低消费" : mode === "carrierBinding" ? "绑定运营商结算账户" : creditAccount ? "调整欠费额度" :
-        mode === "preview" ? "呼出匹配预览" : (editing || trunk || carrierAccount || accountProfile ? "编辑" : "新增") + titles[mode]}</h2>
+        mode === "preview" ? "呼出匹配预览" : (editing || trunk || carrierAccount || accountProfile ? "编辑" : "新增") +
+        (mode === "mappings" ? "号码映射" : titles[mode])}</h2>
         <button type="button" aria-label="关闭" onClick={close} disabled={busy}><X size={20} /></button>
       </header>
-      <div className="dialog-body"><Fields {...fields} /></div>
-      {match && <PreviewResult match={match} />}
+      <div className="dialog-body" inert={busy}>
+        <Fields {...fields} />
+        {preview && <PreviewResult match={preview.match} />}
+      </div>
       {error && <div role="alert">{error}</div>}
       <footer><Button type="button" variant="tertiary" isDisabled={busy} onPress={close}>{minimumAccount?.closed ? "关闭" : "取消"}</Button>
+        {preset && <Button type="button" variant="tertiary" isDisabled={busy} onPress={() => quote(preset)}>试算费用</Button>}
         {!minimumAccount?.closed && <Button type="submit" isDisabled={busy}>{busy ? "处理中…" : mode === "preview" ? "查询匹配" : "保存"}</Button>}</footer>
     </form>
   </dialog>;

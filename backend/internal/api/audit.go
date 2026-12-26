@@ -67,7 +67,7 @@ func auditOperation(c *gin.Context) (entry audit.Entry) {
 		entry.Action, entry.Operator = "login", ""
 	case "/api/auth/password":
 		entry.Action, entry.Detail = "update", "修改管理员密码"
-	case "/api/preview", "/api/quote":
+	case "/api/preview", "/api/preview/dial", "/api/quote":
 		entry.Action = ""
 	case "/api/reports/rebuild":
 		entry.Action, entry.Detail = "rebuild", "申请重建呼叫报表"

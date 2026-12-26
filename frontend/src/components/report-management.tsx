@@ -1,4 +1,4 @@
-import { CalendarClock, ClipboardList } from "lucide-react";
+import { CalendarClock, ClipboardList, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Access, type ReportStatus, request } from "../lib/access";
 import { reportDates } from "../lib/reports";
@@ -18,6 +18,13 @@ export function reportWarning(status: ReportStatus) {
   if (!status.checkedAt) return "正在等待首次汇总检查";
   if (status.delayed) return "超过 3 分钟未完成检查，汇总可能延迟";
   return "";
+}
+
+export function ReportError({ message, retry }: { message: string; retry: () => void }) {
+  return <div className="report-error" role="alert">
+    <span>{message}</span>
+    <button type="button" onClick={retry}><RefreshCw size={15} />重试</button>
+  </div>;
 }
 
 export function ReportFreshness({ status }: { status: ReportStatus }) {
@@ -48,7 +55,7 @@ export function ReportManagement({ access }: { access: Access }) {
         const data = await request("reports/status", "GET", undefined, controller.signal);
         if (!controller.signal.aborted) { setStatus(data); setError(""); }
       } catch (err) {
-        if (!controller.signal.aborted) setError((err as Error).message);
+        if (!controller.signal.aborted) { setStatus(undefined); setError((err as Error).message); }
       } finally {
         if (!controller.signal.aborted) timer = window.setTimeout(refresh, 10000);
       }
@@ -75,7 +82,8 @@ export function ReportManagement({ access }: { access: Access }) {
       <header><h2><CalendarClock size={18}/>汇总进度</h2>
         <a href="#auditLogs?reports"><ClipboardList size={16}/>定时任务日志</a></header>
       <p>每分钟汇总上一分钟及更早发生变化的话单。每天北京时间 01:00 起核对前一天的话单。此页每 10 秒刷新。</p>
-      {error ? <div role="alert">{error}</div> : !status ? <p>正在读取进度…</p> :
+      {error ? <ReportError message={error} retry={() => { setError(""); setRevision(v => v + 1); }} /> :
+        !status ? <p role="status">正在读取进度…</p> :
         <>{warning && <p className="report-warning" role="status">{warning}</p>}
           <dl className="report-kpis">
             <div><dt>最近检查截止（不含）</dt><dd>{reportTime(status.checkedAt)}</dd><small>北京时间</small></div>

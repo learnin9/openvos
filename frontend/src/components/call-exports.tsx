@@ -3,27 +3,34 @@ import { useEffect, useState } from "react";
 import { useDialog } from "./use-dialog";
 import { Access, CallExport, request } from "../lib/access";
 
-export function CallExports({ query, scope, access }: { query: string; scope: "" | "customer" | "carrier"; access: Access }) {
+export function CallExports({ query, scope, access, dirty }: {
+  query: string; scope: "" | "customer" | "carrier"; access: Access; dirty: boolean;
+}) {
   const [jobs, setJobs] = useState<CallExport[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [listError, setListError] = useState("");
+  const [loadingJobs, setLoadingJobs] = useState(false);
   const { dialog, close } = useDialog(() => setOpen(false), open);
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     let loading = false;
+    setLoadingJobs(true);
+    setListError("");
     async function refresh() {
       if (document.hidden || loading) return;
       loading = true;
       try {
         const items = await request("calls/exports", "GET", undefined, controller.signal);
-        if (!controller.signal.aborted) setJobs(items);
+        if (!controller.signal.aborted) { setJobs(items); setListError(""); }
       } catch (err) {
-        if (!controller.signal.aborted) setError((err as Error).message);
+        if (!controller.signal.aborted) setListError((err as Error).message);
       } finally {
         loading = false;
+        if (!controller.signal.aborted) setLoadingJobs(false);
       }
     }
     void refresh();
@@ -35,6 +42,7 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
   }, [open]);
 
   async function submit(format: "csv" | "pdf") {
+    if (busy || dirty || !scope) return;
     setBusy(true);
     setError("");
     try {
@@ -48,7 +56,13 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
   }
 
   const kind = scope === "customer" ? "客户话单" : "运营商对账单";
-  function label(job: CallExport) {
+  const applied = new URLSearchParams(query);
+  const period = applied.get("month") || (applied.has("startTime")
+    ? [applied.get("startTime"), applied.get("endTime")].join(" 至 ").replaceAll("T", " ") : "今天");
+  const selection = [period + "（北京时间）", applied.get("direction") === "inbound" ? "呼入" : applied.get("direction") === "outbound" ? "呼出" : "全部方向",
+    applied.has("caller") && "主叫 " + applied.get("caller"), applied.has("called") && "被叫 " + applied.get("called"),
+    applied.has("minSeconds") && "接通 ≥ " + applied.get("minSeconds") + " 秒", applied.has("trunkIp") && "中继 IP " + applied.get("trunkIp")].filter(Boolean).join(" · ");
+  function label(job: Pick<CallExport, "scope" | "accountId">) {
     if (job.scope === "customer") {
       const account = access.accounts.find(a => a.id === job.accountId);
       return account ? `${account.code} ${account.name}` : job.accountId;
@@ -65,8 +79,9 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
       <header><h2 id="call-export-title">话单导出</h2>
         <button type="button" className="row-edit" aria-label="关闭导出" onClick={close}><X size={18} /></button>
       </header>
-      {scope ? <>
-        <p>按当前查询条件导出{kind}。</p>
+      {dirty ? <p role="status">明细条件尚未应用，请返回点击「查询」后再导出。</p> : scope ? <>
+        <strong>{kind} · {label({ scope, accountId: applied.get(scope === "customer" ? "accountId" : "carrierAccount")! })}</strong>
+        <p>{selection} · 全部匹配记录</p>
         <div className="actions">
           <button type="button" className="row-edit" disabled={busy} onClick={() => void submit("csv")}>导出 CSV</button>
           <button type="button" className="row-edit" disabled={busy} onClick={() => void submit("pdf")}>导出 PDF</button>
@@ -74,8 +89,9 @@ export function CallExports({ query, scope, access }: { query: string; scope: ""
       </> : <p>选择一个客户账户或运营商结算账户后可导出。</p>}
       {error && <p role="alert">{error}</p>}
       <h3>导出任务</h3>
+      {listError && <p role="alert">{listError}。正在重试读取导出任务。</p>}
       <ul className="export-jobs">
-        {jobs.length === 0 && <li>暂无导出任务</li>}
+        {!jobs.length && !listError && <li>{loadingJobs ? "正在读取导出任务…" : "暂无导出任务"}</li>}
         {jobs.map(job => <li key={job.id}>
           <b>{job.scope === "customer" ? "客户话单" : "运营商对账"} · {label(job)} · {job.period.replace("~", " 至 ")} · {job.format.toUpperCase()}</b>
           <span>{job.state === "queued" ? "排队中" : job.state === "failed" ? job.error :

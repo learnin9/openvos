@@ -7,7 +7,7 @@ import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 import { RecordScroll } from "./record-scroll";
 
 const headings = {
-  calls: ["呼叫时间", "方向", "主叫 / 被叫", "客户账户", "运营商结算账户", "来源 / 落地中继", "中继 IP", "客户应收（元）", "核算成本（元）", "毛利（元）", "呼叫结果", "操作"],
+  calls: ["呼叫时间", "方向", "原始主叫 / 被叫", "客户账户", "运营商结算账户", "来源 / 落地中继", "中继 IP", "客户应收（元）", "核算成本（元）", "毛利（元）", "呼叫结果", "操作"],
   recharges: ["入账时间", "账户", "充值（元）", "原余额（元）", "入账后（元）", "操作员", "充值单号", "备注"],
 };
 function date(value?: string | null, timeZone?: string) {
@@ -120,6 +120,15 @@ function ReportTotals({ totals }: { totals: CallTotals }) {
   </dl>;
 }
 
+function searchFields(form: HTMLFormElement) {
+  const search = new URLSearchParams();
+  for (const [field, value] of new FormData(form)) {
+    const term = String(value).trim();
+    if (term) search.set(field, term);
+  }
+  return search.toString();
+}
+
 export function HistoryRecords({ section, access }: { section: "calls" | "recharges"; access: Access }) {
   const [filter, setFilter] = useState("");
   const [reference, setReference] = useState("");
@@ -127,6 +136,9 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
   const [customer, setCustomer] = useState("");
   const [period, setPeriod] = useState<CallPeriod>(null);
   const [callSearch, setCallSearch] = useState("");
+  const [draft, setDraft] = useState("");
+  const [revision, setRevision] = useState(0);
+  const dirty = draft !== callSearch;
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<HistoryPage<CallRecord | Recharge> & { totals?: CallTotals }>();
@@ -183,7 +195,7 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [section, filter, reference, access, live, callQuery, page, pageSize, totalsRequested]);
+  }, [section, filter, reference, access, live, callQuery, page, pageSize, totalsRequested, revision]);
   const columns = customer ? headings.calls.filter((_, i) => !internalColumns.includes(i)) : headings[section];
   const filterCount = [filter, carrierAccount, customer, pageSize !== defaultPageSize, query.get("trunkIp"), query.get("minSeconds")].filter(Boolean).length;
   return <section className={"records record-list calls" + (filtersOpen ? " filters-open" : "")}>
@@ -229,34 +241,37 @@ export function HistoryRecords({ section, access }: { section: "calls" | "rechar
           {access.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}{a.closed && "（已注销）"}</option>)}
         </select>
         <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />
-        {reconcile && <button type="button" className="row-edit" disabled={totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
-        <CallExports query={callQuery} scope={customer ? "customer" : carrierAccount && carrierAccount !== "unassigned" ? "carrier" : ""} access={access} />
+        {reconcile && <button type="button" className="row-edit" disabled={dirty || totalsRequested} onClick={() => setTotalsRequested(true)}>汇总</button>}
+        <CallExports query={callQuery} dirty={dirty} scope={customer ? "customer" : carrierAccount && carrierAccount !== "unassigned" ? "carrier" : ""} access={access} />
+        {live && !error && <span>今日话单 · 每 3 秒刷新</span>}
+        {customer && <span className="basis-full" role="status">客户对账仅显示原始号码。选回「全部客户账户」后，可在详情查看路由和送出号码。</span>}
       </>}
       {section === "recharges" && <label className="search"><input type="search" aria-label="查询充值单号"
         placeholder="输入完整充值单号" maxLength={64} value={reference}
         onChange={e => { setReference(e.target.value.trim()); resetPage(); }} /></label>}
+      {section === "recharges" && (reference || filter) && <button type="button" className="row-edit"
+        onClick={() => { setReference(""); setFilter(""); resetPage(); }}>清空筛选</button>}
       {section === "recharges" && <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); resetPage(); }} />}
     </div>
     {section === "calls" &&
-      <form className="tools call-search" aria-label="话单筛选" onSubmit={event => {
+      <form className="tools call-search" aria-label="话单筛选" onInput={event => setDraft(searchFields(event.currentTarget))} onSubmit={event => {
         event.preventDefault();
-        const search = new URLSearchParams();
-        for (const [field, value] of new FormData(event.currentTarget)) {
-          const term = String(value).trim();
-          if (term) search.set(field, term);
-        }
-        setCallSearch(search.toString());
+        const search = searchFields(event.currentTarget);
+        setCallSearch(search);
+        setDraft(search);
+        setRevision(v => v + 1);
         resetPage();
-      }} onReset={() => { setCallSearch(""); resetPage(); }}>
-        <label><span>主叫</span><input type="search" name="caller" placeholder="如 *30*" maxLength={128} /></label>
-        <label><span>被叫</span><input type="search" name="called" placeholder="如 *135*" maxLength={64} /></label>
+      }} onReset={() => { setDraft(""); setCallSearch(""); resetPage(); }}>
+        <label><span>原始主叫</span><input type="search" name="caller" placeholder="*30*" maxLength={128} /></label>
+        <label><span>原始被叫</span><input type="search" name="called" placeholder="*135*" maxLength={64} /></label>
         <label className="advanced-filter"><span>接通时长 ≥</span><input ref={minSeconds} type="number" name="minSeconds" min="0" max="4294967295" step="1" placeholder="秒" aria-label="最低接通时长（秒）" onInvalid={() => setFiltersOpen(true)} /></label>
         <label className="advanced-filter"><span>中继 IP</span><input type="search" name="trunkIp" placeholder="IPv4 或 IPv6" maxLength={45} /></label>
         <button type="submit" className="button button--primary">查询</button>
-        <button type="reset" className="row-edit">清空</button>
+        <button type="reset" className="row-edit" title="保留时间、账户和方向">清空明细条件</button>
+        {dirty && <p className="basis-full" role="status">明细条件尚未应用。点击「查询」更新话单、汇总和导出范围。</p>}
       </form>}
     {data?.totals && <ReportTotals totals={data.totals} />}
-    {error && <div role="alert">{error}</div>}
+    {error && <div role="alert">{error}{data && "。当前显示上次读取的结果。"} <button type="button" onClick={() => setRevision(v => v + 1)}>重试</button></div>}
     <RecordScroll ref={results} label={section === "calls" ? "话单列表滚动区" : "充值流水滚动区"}>
       <table className={section === "calls" ? "call-list" : "recharge-list"} aria-label={titles[section]}><thead><tr>{columns.map(h => <th key={h} data-label={h}>{h}</th>)}</tr></thead>
         <tbody>{data?.rows.map(row => <Fragment key={row.id}>

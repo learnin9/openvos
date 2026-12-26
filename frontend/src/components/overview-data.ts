@@ -11,7 +11,7 @@ export const readAlerts = (signal: AbortSignal) => request("dashboard/alerts", "
 
 // 每个来源独立重试。隐藏窗口暂停，切回前台立即检查，不重叠发起同一请求。
 export function useSnapshot<T>(read: Reader<T>, seconds: number) {
-  const [result, setResult] = useState<{ data?: T; error?: string }>({});
+  const [result, setResult] = useState<{ data?: T; error?: string; retrying?: boolean }>({});
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -46,7 +46,12 @@ export function useSnapshot<T>(read: Reader<T>, seconds: number) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [read, seconds, revision]);
-  return { ...result, retry: () => setRevision(n => n+1) };
+  function retry() {
+    if (result.retrying) return;
+    setResult({ ...result, retrying: true });
+    setRevision(n => n+1);
+  }
+  return { ...result, retry };
 }
 
 export function yuan(value: string) {

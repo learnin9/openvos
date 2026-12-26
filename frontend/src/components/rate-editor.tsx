@@ -5,11 +5,12 @@ import { FormEvent, useEffect, useState } from "react";
 import { useDialog } from "./use-dialog";
 import { Access, Binding, Quote, Rate, RateGroup, groupLabel, request } from "../lib/access";
 
+export type QuotePreset = { accountId: string; carrierId: string; source: string; caller: string; called: string };
 export type RateMode =
   | { mode: "group"; group?: RateGroup }
   | { mode: "rate"; rate?: Rate }
   | { mode: "binding"; target?: Binding }
-  | { mode: "quote" };
+  | { mode: "quote"; preset?: QuotePreset };
 
 type Props = {
   editor: RateMode; data: Access; active?: RateGroup;
@@ -65,21 +66,28 @@ function BindingFields({ data, target, active }: { data: Access; target?: Bindin
   </>;
 }
 
-function QuoteFields({ data }: { data: Access }) {
-  const [account, setAccount] = useState("");
+function QuoteFields({ data, preset }: { data: Access; preset?: QuotePreset }) {
+  const [account, setAccount] = useState(preset?.accountId ?? "");
+  const [carrierId, setCarrierId] = useState(preset?.carrierId ?? "");
+  const carriers = data.trunks.filter(t => t.kind === "carrier");
+  const carrier = carriers.find(t => t.id === carrierId);
   return <>
-    <label>客户账户<select required name="accountId" value={account} onChange={e => setAccount(e.target.value)}>
+    <label>来源账户<select required name="accountId" value={account} onChange={e => setAccount(e.target.value)}>
       <option value="">请选择账户</option>
       {data.accounts.map(a => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}
     </select></label>
-    <CallSource key={account} data={data} account={account} quote />
-    <label>落地中继<select required name="carrierId">
+    <CallSource key={account} data={data} account={account} quote initial={preset?.accountId === account ? preset : undefined} />
+    <label>落地中继<select required name="carrierId" value={carrierId} onChange={e => setCarrierId(e.target.value)}
+      aria-describedby="quote-carrier-help">
       <option value="">请选择运营商中继</option>
-      {data.trunks.filter(t => t.kind === "carrier").map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
+      {carriers.map(t => <option key={t.id} value={t.id}>{t.code}</option>)}
     </select></label>
-    <label>被叫号码<input {...digits} name="called" required /></label>
+    <p id="quote-carrier-help" aria-live="polite">按所选中继试算，不检查路由和在线状态。
+      {carrier && <>该中继已{carrier.plan?.mapCalled ? "开启" : "关闭"}被叫映射。销售费率按路由号码，成本费率按{carrier.plan?.costAfter ? "送出" : "路由"}号码匹配。</>}
+    </p>
+    <label>原始被叫<input {...digits} name="called" required defaultValue={preset?.called} /></label>
     <label>接通时长（秒）<input name="duration" required type="number" min="0" max="4294967.295" step="0.001" defaultValue="61" /></label>
-    <p>只试算所选路径的费用，不检查路由和在线状态。未接通填 0。</p>
+    <p>未接通填 0。</p>
   </>;
 }
 
@@ -150,7 +158,7 @@ export function RateEditor({ editor, data, active, close: onClose, saved }: Prop
           </>}
           {editor.mode === "rate" && <RateFields rate={editor.rate} group={active!} />}
           {editor.mode === "binding" && <BindingFields data={data} target={editor.target} active={active} />}
-          {editor.mode === "quote" && <QuoteFields data={data} />}
+          {editor.mode === "quote" && <QuoteFields data={data} preset={editor.preset} />}
         </fieldset>
         {quote && <Result quote={quote} />}
       </div>

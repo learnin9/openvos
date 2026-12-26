@@ -1,9 +1,10 @@
 import { Inbox } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AuditEntry, HistoryPage, request } from "../lib/access";
-import { reportDates } from "../lib/reports";
+import { reportDates, retentionCutoff } from "../lib/reports";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
 import { RecordScroll } from "./record-scroll";
+import { ReportError } from "./report-management";
 
 const resources: Record<string, string> = {
   mappings: "号码变换",
@@ -16,6 +17,8 @@ const actions: Record<string, string> = {
   schedule: "定时任务", rebuild: "申请重建",
 };
 const columns = ["时间（北京时间）", "操作人", "来源 IP", "模块", "操作", "操作对象", "结果", "详情"];
+const outcomes: Record<string, string> = { success: "成功", failure: "失败", pending: "运行中 / 结果待确认" };
+type Filters = { resource: string; action: string; result: string; ip: string; dates: ReturnType<typeof reportDates> | null };
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "medium", hourCycle: "h23",
 });
@@ -32,8 +35,15 @@ function TaskTime({ row }: { row: AuditEntry }) {
 }
 
 export function AuditLogs({ tasks }: { tasks: boolean }) {
-  const [query, setQuery] = useState(() => new URLSearchParams(tasks ? "resource=reports&action=schedule" : ""));
-  const [historical, setHistorical] = useState(false);
+  const [query, setQuery] = useState<Filters>(() => ({
+    resource: tasks ? "reports" : "", action: tasks ? "schedule" : "", result: "", ip: "", dates: null,
+  }));
+  const [draft, setDraft] = useState(query);
+  const { dates } = draft;
+  const historical = !!dates;
+  const [retentionDays, setRetentionDays] = useState<number>();
+  const [retentionError, setRetentionError] = useState("");
+  const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [data, setData] = useState<HistoryPage<AuditEntry>>();
@@ -41,15 +51,30 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
   const results = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!historical) return;
+    let active = true;
+    setRetentionError("");
+    setRetentionDays(undefined);
+    request("system/log-settings")
+      .then(settings => { if (active) setRetentionDays(settings.retentionDays); })
+      .catch(err => { if (active) setRetentionError(err.message); });
+    return () => { active = false; };
+  }, [historical, retry]);
+
+  useEffect(() => {
     const controller = new AbortController();
-    const search = new URLSearchParams(query);
+    const { dates, ...filters } = query;
+    const search = new URLSearchParams();
+    for (const [field, value] of Object.entries({ ...filters, ...dates })) {
+      if (value) search.set(field, value);
+    }
     search.set("page", String(page));
     search.set("size", String(pageSize));
     if (results.current) results.current.scrollTop = 0;
     setData(undefined);
     setError("");
     let timer: number;
-    const watch = page === 1 && !query.has("endDate") && query.get("action") === "schedule";
+    const watch = page === 1 && !dates && query.action === "schedule";
     async function load(initial = false) {
       let refresh = watch;
       try {
@@ -69,44 +94,66 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [query, page, pageSize]);
 
-  const today = historical ? reportDates("今天").endDate : "";
+  const today = reportDates("今天").endDate;
+  const cutoff = retentionDays && retentionCutoff(retentionDays);
+  const checking = historical && !retentionDays && !retentionError;
+  const dateError = !dates ? "" :
+    !dates.startDate || !dates.endDate ? "请选择开始日期和结束日期" :
+    dates.startDate > dates.endDate ? "结束日期不能早于开始日期" :
+    dates.endDate > today ? "结束日期最晚为北京时间今天" :
+    cutoff && dates.startDate < cutoff ? "所选日期超出日志保留期限，请调整开始日期" : "";
+  const dirty = draft.resource !== query.resource || draft.action !== query.action || draft.result !== query.result ||
+    draft.ip.trim() !== query.ip || dates?.startDate !== query.dates?.startDate || dates?.endDate !== query.dates?.endDate;
+  const applied = [query.dates ? query.dates.startDate + " 至 " + query.dates.endDate : "今天",
+    resources[query.resource], actions[query.action], outcomes[query.result], query.ip].filter(Boolean).join(" · ");
   return <section className="records record-list audit-logs">
     <form className="tools audit-filters" aria-label="日志筛选" onSubmit={event => {
       event.preventDefault();
-      const search = new URLSearchParams();
-      for (const [field, value] of new FormData(event.currentTarget)) {
-        const term = String(value).trim();
-        if (term) search.set(field, term);
-      }
-      setQuery(search);
+      if (checking || dateError) return;
+      const next = { ...draft, ip: draft.ip.trim() };
+      setDraft(next);
+      setQuery(next);
       setPage(1);
     }}>
       <select aria-label="日志日期范围（北京时间）" value={historical ? "history" : "today"}
-        onChange={event => setHistorical(event.target.value === "history")}>
+        onChange={event => setDraft({ ...draft, dates: event.target.value === "history" ? query.dates ?? reportDates("今天") : null })}>
         <option value="today">今天</option>
         <option value="history">历史查询</option>
       </select>
-      <select name="resource" aria-label="模块" defaultValue={query.get("resource") ?? ""}>
+      <select name="resource" aria-label="模块" value={draft.resource} onChange={e => setDraft({ ...draft, resource: e.target.value })}>
         <option value="">全部模块</option>
         {Object.entries(resources).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <select name="action" aria-label="操作类型" defaultValue={query.get("action") ?? ""}>
+      <select name="action" aria-label="操作类型" value={draft.action} onChange={e => setDraft({ ...draft, action: e.target.value })}>
         <option value="">全部操作</option>
         {Object.entries(actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <select name="result" aria-label="执行结果">
-        <option value="">全部结果</option><option value="success">成功</option>
-        <option value="failure">失败</option><option value="pending">运行中 / 结果待确认</option>
+      <select name="result" aria-label="执行结果" value={draft.result} onChange={e => setDraft({ ...draft, result: e.target.value })}>
+        <option value="">全部结果</option>
+        {Object.entries(outcomes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <input type="search" name="ip" aria-label="来源 IP" placeholder="来源 IP" spellCheck={false} />
-      {historical && <div className="audit-dates">
-        <label>开始日期<input type="date" name="startDate" defaultValue={query.get("startDate") ?? today} max={today} required /></label>
-        <label>结束日期<input type="date" name="endDate" defaultValue={query.get("endDate") ?? today} max={today} required /></label>
+      <input type="search" name="ip" aria-label="来源 IP" placeholder="来源 IP" spellCheck={false}
+        value={draft.ip} onChange={e => setDraft({ ...draft, ip: e.target.value })} />
+      {dates && <div className="audit-dates">
+        <label>开始日期<input type="date" name="startDate" value={dates.startDate} min={cutoff || "1000-01-02"} max={today} required
+          aria-describedby="log-range" onChange={e => setDraft({ ...draft, dates: { ...dates, startDate: e.target.value } })} /></label>
+        <label>结束日期<input type="date" name="endDate" value={dates.endDate} min={dates.startDate || cutoff || "1000-01-02"} max={today} required
+          aria-describedby="log-range" onChange={e => setDraft({ ...draft, dates: { ...dates, endDate: e.target.value } })} /></label>
       </div>}
       <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); setPage(1); }} />
-      <button type="submit" className="button button--primary">查询</button>
+      <button type="submit" className="button button--primary" disabled={checking || !!dateError}>查询</button>
+      {dates && <p id="log-range" className="basis-full col-span-full" role="status">
+        {checking ? "正在读取日志保留期限…" : cutoff ? `日志保留 ${retentionDays} 天，按北京时间可查询 ${cutoff} 至 ${today}（含首尾两天）。` :
+          "暂时无法确认保留期限，查询结果不含已过期的日志。"}
+        {dateError && <strong className="debt">{dateError}</strong>}
+        {retentionError && <button type="button" className="row-edit" onClick={() => setRetry(v => v + 1)}>重新读取保留期限</button>}
+      </p>}
+      {dirty && <div className="report-pending basis-full col-span-full" role="status">
+        <span><strong>筛选尚未应用，请点击查询。</strong>上次查询范围为 {applied}</span>
+        <button className="row-edit" type="button" onClick={() => setDraft(query)}>撤销修改</button>
+      </div>}
     </form>
-    {error && <div role="alert">{error}</div>}
+    {error && <ReportError message={error + (data ? "。当前显示上次读取的结果。" : "")} retry={() => setQuery({ ...query })} />}
     <RecordScroll ref={results} label="系统日志列表滚动区">
       <table className="audit-list" aria-label="系统日志列表">
         <thead><tr>{columns.map(label => <th key={label}>{label}</th>)}</tr></thead>
@@ -127,7 +174,9 @@ export function AuditLogs({ tasks }: { tasks: boolean }) {
             <td key={columns[index]} data-label={columns[index]}>{value}</td>)}</tr>;
         })}</tbody>
       </table>
-      {!error && !data?.rows.length && <div className="empty"><Inbox size={36} />{data ? "没有符合条件的日志" : "正在加载…"}</div>}
+      {!error && !data?.rows.length && <div className="empty" role="status"><Inbox size={36} />
+        {!data ? "正在加载…" : dirty ? "上次查询没有匹配的日志" : query.dates ? "所选日期内未查到匹配的保留日志" : "今天没有符合条件的日志"}
+      </div>}
     </RecordScroll>
     {data?.pagination && <PageControls pagination={data.pagination} go={setPage} label="系统日志分页" />}
   </section>;

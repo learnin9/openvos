@@ -9,13 +9,14 @@ const series: Record<string, Metric[]> = {
 };
 const colors = ["#126cba", "#087766", "#a7540c"];
 
-function timeline(rows: ReportRow[], group: ReportGroup, start: string, end: string) {
+function timeline(rows: ReportRow[], group: ReportGroup, start: string, end: string, checkedAt: string) {
   const buckets = new Map(rows.map(row => [row.key, row]));
   const points = [];
   const time = new Date(start + "T00:00Z");
   if (group === "month") time.setUTCDate(1);
-  const until = Math.min(Date.parse(end + "T23:59:59Z"), Date.now() + 8 * 3600000);
-  while (time.getTime() <= until) {
+  // 检查截止时刻不含当前分钟，避免把尚未检查的时段画成零话务。
+  const until = Math.min(Date.parse(end) + 86400000, Date.parse(checkedAt) + 8 * 3600000);
+  while (time.getTime() < until) {
     const key = time.toISOString().slice(0, group === "month" ? 7 : group === "day" ? 10 : 16).replace("T", " ");
     const row = buckets.get(key);
     points.push({ key, values: row ? metrics(row, 0) : null });
@@ -25,12 +26,12 @@ function timeline(rows: ReportRow[], group: ReportGroup, start: string, end: str
   return points;
 }
 
-export function ReportTrend({ rows, group, start, end }: {
-  rows: ReportRow[]; group: ReportGroup; start: string; end: string;
+export function ReportTrend({ rows, group, start, end, checkedAt }: {
+  rows: ReportRow[]; group: ReportGroup; start: string; end: string; checkedAt: string;
 }) {
   const [tab, setTab] = useState("呼叫与应答");
   const [hover, setHover] = useState<number>();
-  const points = useMemo(() => timeline(rows, group, start, end), [rows, group, start, end]);
+  const points = useMemo(() => timeline(rows, group, start, end, checkedAt), [rows, group, start, end, checkedAt]);
   const lines = series[tab];
   const n = points.length;
   const index = Math.min(hover ?? n - 1, n - 1);
@@ -53,7 +54,7 @@ export function ReportTrend({ rows, group, start, end }: {
   const axis = (v: number) => v.toLocaleString("zh-CN", { maximumSignificantDigits: 4 }) + (lines[0] === "asr" ? "%" : "");
   const suffix = group === "hour" && start === end ? 11 : group === "month" ? 0 : 5;
   return <section className="records report-trend" aria-label="话务趋势">
-    <header><h2>话务趋势</h2><div>{Object.keys(series).map(name =>
+    <header><h2>话务趋势</h2><div role="group" aria-label="趋势指标">{Object.keys(series).map(name =>
       <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>{name}</button>)}</div></header>
     <div className="trend-values"><span>{points[index].key}</span>{lines.map((field, i) =>
       <span key={field}><i style={{ background: colors[i] }} />{labels[field]} <b>{value(index, field)}</b></span>)}</div>

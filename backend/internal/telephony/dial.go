@@ -34,19 +34,28 @@ func (p *DialPlan) validate(kind string) error {
 	if (p.BillExtension || p.UseExtension) && !p.MapCaller {
 		return validation.Error("使用映射话机计费或配置前请开启主叫号码变换")
 	}
-	for _, raw := range []string{p.InCaller, p.InCalled, p.OutCaller, p.OutCalled} {
-		if _, err := parseRules(raw); err != nil {
-			return err
+	for _, group := range []struct{ name, rules string }{
+		{"接收主叫", p.InCaller}, {"接收被叫", p.InCalled},
+		{"送出主叫", p.OutCaller}, {"送出被叫", p.OutCalled},
+	} {
+		if _, err := parseRules(group.rules); err != nil {
+			return validation.Error(group.name + " · " + err.Error())
 		}
 	}
 	return nil
 }
 
 type dialRule struct {
+	line                int
+	raw                 string
 	prefix, replacement string
 	whole               bool
 	op                  string
 	length              int
+}
+
+func ruleError(line int, message string) error {
+	return validation.Error("第 " + strconv.Itoa(line) + " 行" + message)
 }
 
 var dialPattern = regexp.MustCompile(`^([0-9?]{0,64})(\*|[LEG][0-9]{1,2})?:([0-9$]{0,64})(\*?)$`)
@@ -56,33 +65,35 @@ func parseRules(raw string) ([]dialRule, error) {
 		return nil, validation.Error("每组拨号规则最多 1536 字节")
 	}
 	var rules []dialRule
-	seen := make(map[string]bool)
+	seen := make(map[string]int)
 	for i, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		invalid := validation.Error("第" + strconv.Itoa(i+1) + "行拨号规则无效或重复，请使用 原始前缀:目标前缀")
 		m := dialPattern.FindStringSubmatch(line)
 		if m == nil || m[1] == "" && m[2] != "*" {
-			return nil, invalid
+			return nil, ruleError(i+1, "格式无效，请按「原始前缀:目标前缀」填写，使用英文冒号")
 		}
 		key, _, _ := strings.Cut(line, ":")
-		if seen[key] {
-			return nil, invalid
+		if first := seen[key]; first != 0 {
+			return nil, ruleError(i+1, "与第 "+strconv.Itoa(first)+" 行的匹配条件重复")
 		}
-		seen[key] = true
-		r := dialRule{prefix: m[1], replacement: m[3]}
+		seen[key] = i + 1
+		r := dialRule{line: i + 1, raw: line, prefix: m[1], replacement: m[3]}
 		// 来源末尾的 * 消耗整个号码，目标末尾的 * 保留匹配前缀后的剩余部分。
 		r.whole = m[2] == "*" && m[4] == ""
-		if r.whole && r.replacement == "" || strings.LastIndexByte(r.replacement, '$') >= len(r.prefix) {
-			return nil, invalid
+		if r.whole && r.replacement == "" {
+			return nil, ruleError(r.line, "替换整个号码时，目标号码不能为空")
+		}
+		if strings.LastIndexByte(r.replacement, '$') >= len(r.prefix) {
+			return nil, ruleError(r.line, "的 $ 超出原始前缀位数，请检查保留位置")
 		}
 		if len(m[2]) > 1 {
 			r.op = m[2][:1]
 			r.length, _ = strconv.Atoi(m[2][1:])
 			if r.length > 64 || r.op == "L" && r.length == 0 || r.op == "E" && len(r.prefix)+r.length > 64 || r.op == "G" && len(r.prefix)+r.length >= 64 {
-				return nil, invalid
+				return nil, ruleError(r.line, "的剩余位数条件无效，请检查前缀和位数限制")
 			}
 		}
 		rules = append(rules, r)
@@ -103,18 +114,30 @@ func (r dialRule) matches(number string) bool {
 	return true
 }
 
-// 最长前缀优先，等长按填写顺序。每组只执行一次，结果不再回送本组。
 func rewrite(raw, number string) (string, error) {
 	if raw == "" || number == "" {
 		return number, nil
 	}
-	if !digits.MatchString(number) {
-		return "", validation.Error("拨号规则仅支持 1 至 64 位数字号码")
+	result, err := PreviewDial(raw, number)
+	return result.Number, err
+}
+
+type DialResult struct {
+	Number string `json:"number"`
+	Line   int    `json:"line"`
+	Rule   string `json:"rule"`
+}
+
+// PreviewDial 与实呼共用单组规整逻辑，空号码只校验规则。未命中时行号为 0。
+func PreviewDial(raw, number string) (DialResult, error) {
+	if number != "" && !digits.MatchString(number) {
+		return DialResult{}, validation.Error("拨号规则仅支持 1 至 64 位数字号码")
 	}
 	rules, err := parseRules(raw)
-	if err != nil {
-		return "", err
+	if err != nil || number == "" {
+		return DialResult{}, err
 	}
+	// 最长前缀优先，等长按填写顺序。每组只执行一次，结果不再回送本组。
 	best := -1
 	for i, r := range rules {
 		if (best < 0 || len(r.prefix) > len(rules[best].prefix)) && r.matches(number) {
@@ -122,7 +145,7 @@ func rewrite(raw, number string) (string, error) {
 		}
 	}
 	if best < 0 {
-		return number, nil
+		return DialResult{Number: number}, nil
 	}
 	r := rules[best]
 	out := []byte(r.replacement)
@@ -134,10 +157,13 @@ func rewrite(raw, number string) (string, error) {
 	if !r.whole {
 		out = append(out, number[len(r.prefix):]...)
 	}
-	if !digits.Match(out) {
-		return "", validation.Error("规整后的号码必须为 1 至 64 位数字")
+	if len(out) == 0 {
+		return DialResult{}, ruleError(r.line, "会删空号码，请保留至少一位数字")
 	}
-	return string(out), nil
+	if !digits.Match(out) {
+		return DialResult{}, ruleError(r.line, "处理后的号码超过 64 位")
+	}
+	return DialResult{Number: string(out), Line: r.line, Rule: r.raw}, nil
 }
 
 type Numbers struct {

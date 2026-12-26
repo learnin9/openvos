@@ -10,26 +10,34 @@ const minPasswordLength = 8;
 export function AuthGate({ children }: GateProps) {
   const [session, setSession] = useState<Session | null>();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    const expire = () => { setConfirmLogout(false); setSession(null); };
+    const expire = () => { setConfirmLogout(false); setExpired(true); setSession(null); };
     window.addEventListener("session-expired", expire);
     request("auth/session").then(s => { if (active) setSession(s); })
-      .catch(() => { if (active) expire(); });
+      .catch(err => { if (active) setError(err.message); });
     return () => { active = false; window.removeEventListener("session-expired", expire); };
-  }, []);
+  }, [attempt]);
   async function logout() {
     await request("auth/logout", "POST", {});
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     setConfirmLogout(false);
+    setExpired(false);
     setSession(null);
   }
+  if (session === undefined && error) return <main className="boot">
+    <div className="boot-error" role="alert"><h1>无法检查登录状态</h1><p>{error}</p>
+      <Button onPress={() => { setError(""); setAttempt(n => n + 1); }}>重新连接</Button></div>
+  </main>;
   if (session === undefined) return <div className="boot" role="status">正在检查登录状态…</div>;
   const askLogout = () => setConfirmLogout(true);
   return <>
     {session && !session.mustChange ? children(askLogout) :
       <Login key={session ? "password" : "login"} change={Boolean(session)}
-        success={setSession} logout={askLogout} />}
+        expired={expired} success={s => { setExpired(false); setSession(s); }} logout={askLogout} />}
     {confirmLogout && <LogoutConfirm cancel={() => setConfirmLogout(false)} logout={logout} />}
   </>;
 }
@@ -59,8 +67,8 @@ function LogoutConfirm({ cancel, logout }: { cancel: () => void; logout: () => P
   </dialog>;
 }
 
-function Login({ change, success, logout }: {
-  change: boolean; success: (value: Session) => void; logout: () => void;
+function Login({ change, expired, success, logout }: {
+  change: boolean; expired: boolean; success: (value: Session) => void; logout: () => void;
 }) {
   const [captcha, setCaptcha] = useState<Captcha>();
   const [error, setError] = useState("");
@@ -126,7 +134,8 @@ function Login({ change, success, logout }: {
       <form onSubmit={submit} aria-labelledby="login-title">
         <div>
           <h1 id="login-title">{change ? "设置新密码" : "管理员登录"}</h1>
-          <p>{change ? `首次登录须修改初始密码。请设置至少 ${minPasswordLength} 个字符的独立密码。` : "请输入管理账号、密码和图片验证码。"}</p>
+          <p role="status">{change ? `首次登录须修改初始密码。请设置至少 ${minPasswordLength} 个字符的独立密码。` :
+            expired ? "登录已失效，请重新登录后核对未完成的操作。" : "请输入管理账号、密码和图片验证码。"}</p>
         </div>
         {!change && <label>账号<input name="username" autoComplete="username" required maxLength={64} /></label>}
         <div className="secret-field">

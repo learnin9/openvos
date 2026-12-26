@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import type { Pagination } from "../lib/access";
+import type { ReactNode } from "react";
 
 export const defaultPageSize = 20;
 
@@ -9,7 +10,9 @@ export function PageSizeSelect({ size, onChange }: { size: number; onChange: (si
   </select>;
 }
 
-export function PageControls({ pagination, go, label }: { pagination: Pagination; go: (page: number) => void; label: string }) {
+export function PageControls({ pagination, go, label, sizeSelect }: {
+  pagination: Pagination; go: (page: number) => void; label: string; sizeSelect?: ReactNode;
+}) {
   const { page, pages, total } = pagination;
   let numbers: number[];
   if (pages <= 7) numbers = Array.from({ length: pages }, (_, i) => i + 1);
@@ -19,6 +22,7 @@ export function PageControls({ pagination, go, label }: { pagination: Pagination
 
   return <footer className="pagination">
     <span>共 {total.toLocaleString("zh-CN")} 条</span>
+    {sizeSelect}
     <nav aria-label={label}>
       <button type="button" disabled={page === 1} onClick={() => go(1)} aria-label="首页"><ChevronsLeft size={17} /></button>
       <button type="button" disabled={page === 1} onClick={() => go(page - 1)} aria-label="上一页"><ChevronLeft size={17} /></button>

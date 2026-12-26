@@ -678,6 +678,8 @@ def check_removal(account_id):
 
 
 def check_number_transforms(account_id, extension_id):
+    assert api("preview/dial", dict(rules="9:", number="9001")) == dict(number="001", line=1, rule="9:")
+    assert "第 2 行" in api("preview/dial", dict(rules="9:\n9:0", number=""), 400)["error"]
     snapshot = api("access")
     gw = next(t for t in snapshot["trunks"] if t["code"] == "GW1-EDIT")
     original_code = gw["code"]
@@ -716,18 +718,26 @@ def check_number_transforms(account_id, extension_id):
     assert result["code"] == gw["code"], result
     assert result["route"] == phone_match["route"] == dict(caller="81001", called="1001"), result
     assert result["sent"] == dict(caller="02188880001", called="008613800000001"), result
+    assert result["details"] == dict(received=dict(caller=caller, called="91001"), mapCaller=True,
+                                     callerMappingId=item["id"], mappedCaller="1001", billExtension=True, useExtension=True,
+                                     mapCalled=True, calledMappingId=item["id"], mappedCalled="13800000001"), result
+    assert phone_match["details"] == dict(mapCalled=True, calledMappingId=item["id"], mappedCalled="13800000001"), phone_match
     # 命中停用话机时，入口与出口均须拒绝。未命中时仍可按原号码选路。
     direct = dict(accountId=account_id, number="1001")
     api(phone_path, dict(enabled=False), 204, "PATCH")
-    api("preview", dict(preview, number="91002"), 404)
-    api("preview?numbers=1", direct, 404)
+    assert "主叫映射" in api("preview", dict(preview, number="91002"), 404)["error"]
+    assert "被叫映射" in api("preview?numbers=1", direct, 404)["error"]
+    assert "来源话机" in api("preview", dict(direct, extensionId=extension_id), 404)["error"]
     through = api("preview", dict(preview, caller="88002", number="91002"))
     assert through["sent"] == dict(caller="88002", called="00861002"), through
+    assert through["details"] == dict(received=dict(caller="88002", called="1002"),
+                                      mapCaller=True, mapCalled=True), through
     api(phone_path, dict(enabled=True), 204, "PATCH")
     assert api("preview?numbers=1", direct)["sent"]["called"] == "008613800000001"
     api(path, dict(enabled=False), 204, "PATCH")
     assert api("preview?numbers=1", direct)["sent"]["called"] == "00861001"
-    api("preview", preview, 404)
+    reason = api("preview", preview, 404)["error"]
+    assert "主叫 88001 未命中映射" in reason and "路由被叫 91001" in reason, reason
     api(path, dict(enabled=True), 204, "PATCH")
     cost = next(g["id"] for g in snapshot["rateGroups"] if g["name"] == "落地价")
     api("rates", dict(groupId=cost, calledPrefix="0086", callerPrefix="021", firstSeconds=60,
@@ -776,7 +786,7 @@ def check_number_transforms(account_id, extension_id):
     assert api("preview", shared)["account"] == "A01"
     api("preview", dict(shared, caller="1001"), 404)
     api("accounts/" + other, dict(enabled=False), 204, "PATCH")
-    api("preview", shared, 404)
+    assert "客户中继所属账户" in api("preview", shared, 404)["error"]
     api("accounts/" + other, dict(enabled=True), 204, "PATCH")
     api(gw_path, dict(gw, maxCalls=0, plan=dict(gw_plan, costAfter=True)), 204, "PUT")
     with (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as customer,

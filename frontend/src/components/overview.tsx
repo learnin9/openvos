@@ -1,38 +1,44 @@
-import { Activity, Cable, ChevronRight, CircleCheckBig, CircleDollarSign, Clock3,
-  ListChecks, LogOut, Maximize, Minimize, Moon, PhoneCall, RefreshCw, Sun, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
+import { Cable, ChevronRight, CircleCheckBig, Clock3, ListChecks, LogOut, Maximize,
+  Minimize, Moon, RefreshCw, Sun, TriangleAlert, UserRoundMinus, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DashboardData } from "../lib/dashboard";
 import { failureName, micros, type ReportRow } from "../lib/reports";
 import { ReportRecords } from "./call-reports";
 import { reportWarning } from "./report-management";
-import { clock, count, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
+import { count, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
 import { CustomerTree, FailureRing, FinanceCard } from "./overview-distribution";
-import { OverviewTrend, Spark, Wave } from "./overview-trend";
+import { OverviewTrend } from "./overview-trend";
+
+const timestamp = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 
 function Health() {
   const { data, error } = useSnapshot(readServices,15);
   const labels = { opensips: "OpenSIPS", rtpengine: "RTPengine", database: "MariaDB" };
-  return <a className="service" href="#settings" title={error ?? "查看服务状态"}>
-    {(Object.keys(labels) as (keyof typeof labels)[]).map(key => {
+  return <a className="service" href="#settings" title={error ?? "查看服务状态，每 15 秒刷新"}>
+    {error ? <span className="inline negative"><TriangleAlert size={16}/>服务状态读取失败</span> :
+      (Object.keys(labels) as (keyof typeof labels)[]).map(key => {
       const ready = data?.[key];
       return <span key={key} className={ready === false ? "negative" : undefined}>
         <i className="dot" style={{ background: ready == null ? "var(--dim)" : ready ? "var(--mint)" : "var(--red)" }}/>
-        {labels[key]}{ready == null ? (error ? " 未知" : " …") : ready ? <span className="sr-only">正常</span> : " 异常"}
+        {labels[key]}{ready == null ? " …" : ready ? <span className="sr-only">正常</span> : " 异常"}
       </span>;
     })}
+    <ChevronRight size={14}/>
   </a>;
 }
 
 function LiveMetric() {
   const { data, error } = useSnapshot(readLive,3);
   const total = data?.connected != null && data.early != null ? data.connected + data.early : null;
-  return <a className="ov-card metric live" href="#callMonitor" title={error ?? "每 3 秒刷新，点击查看呼叫监控"}>
-    <Wave/>
-    <span className="label"><i className="dot" data-unavailable={total == null}/>当前并发</span>
-    <b key={total} className="num">{total == null ? "—" : count(total)}</b>
-    <span className="meta">{!data ? (error ? "实时计数不可用" : "连接中…") :
+  return <a className="metric live" href="#callMonitor" title={error ?? "每 3 秒刷新，点击查看呼叫监控"}>
+    <span className="label"><i className="dot" data-unavailable={total == null}/>当前并发<ChevronRight size={15}/></span>
+    <b className="num">{total == null ? "—" : count(total)}</b>
+    <span className="meta">{!data ? (error ? "读取失败，自动重试中" : "连接中…") :
       <><span>接通 <b>{data.connected == null ? "—" : count(data.connected)}</b></span>
-        <span>振铃 <b>{data.early == null ? "—" : count(data.early)}</b></span></>}</span>
+        <span>振铃 <b>{data.early == null ? "—" : count(data.early)}</b></span>
+        {total == null && <span className="unavailable">计数不全</span>}</>}</span>
   </a>;
 }
 
@@ -45,30 +51,29 @@ function Change({ until, change }: { until?: string; change?: string | false }) 
 function Metrics({ totals }: { totals?: OverviewTotals }) {
   const f = totals?.finance;
   const profit = f && yuan(f.profit);
-  return <>
+  return <section className="ov-card metrics" aria-label="当前并发和今日运营指标">
     <LiveMetric/>
-    <a className="ov-card metric volume" href="#traffic">
-      <span className="label"><PhoneCall size={18}/>今日呼叫量<Change until={totals?.until} change={totals?.callsChange}/></span>
-      <b className="num" key={totals?.traffic.calls}>{totals ? count(totals.traffic.calls) : "—"}</b>
-      <span className="meta">应答 {totals ? count(totals.traffic.answered) : "—"} 通</span>
-      <Spark totals={totals} field="calls"/>
+    <a className="metric" href="#traffic">
+      <span className="label">今日呼叫量<ChevronRight size={15}/></span>
+      <b className="num">{totals ? count(totals.traffic.calls) : "—"}</b>
+      <span className="meta"><span>应答 {totals ? count(totals.traffic.answered) : "—"} 通</span>
+        <Change until={totals?.until} change={totals?.callsChange}/></span>
     </a>
-    <a className="ov-card metric quality" href="#traffic">
-      <span className="label"><Activity size={18}/>应答率 ASR</span>
-      <b className="num" key={totals?.asr}>{totals?.asr ?? "—"}</b>
+    <a className="metric" href="#traffic">
+      <span className="label">应答率 ASR<ChevronRight size={15}/></span>
+      <b className="num">{totals?.asr ?? "—"}</b>
       <span className="meta">平均通话 {totals && totals.acd !== "—" ? totals.acd + " 秒" : "—"}</span>
-      <Spark totals={totals} field="rate"/>
     </a>
-    <a className="ov-card metric earnings" href="#finance">
-      <span className="label"><CircleDollarSign size={18}/>呼出毛利<Change until={totals?.until} change={totals?.profitChange}/></span>
-      <b className={"num" + (f && micros(f.profit)<0n ? " negative" : "")} key={profit} title={profit}
-        style={profit && profit.length > 12 ? { fontSize: `clamp(15px,${175 / profit.length}cqw,36px)` } : undefined}>
-        {profit ? <><span>¥</span>{profit.slice(1)}</> : "—"}
+    <a className="metric" href="#finance">
+      <span className="label">呼出毛利<ChevronRight size={15}/></span>
+      <b className={"num" + (f && micros(f.profit)<0n ? " negative" : "")} title={profit}
+        style={profit && profit.length > 8 ? { fontSize: `clamp(1rem,${175 / profit.length}cqw,1em)` } : undefined}>
+        {profit ?? "—"}
       </b>
-      <span className="meta">毛利率 {totals?.margin ?? "—"}</span>
-      <Spark totals={totals} field="profit"/>
+      <span className="meta"><span>毛利率 {totals?.margin ?? "—"}</span>
+        <Change until={totals?.until} change={totals?.profitChange}/></span>
     </a>
-  </>;
+  </section>;
 }
 
 type Issue = { label: string; detail: string; icon: typeof Cable; tone: "red" | "amber" | "blue"; href?: string };
@@ -76,7 +81,7 @@ type Issue = { label: string; detail: string; icon: typeof Cable; tone: "red" | 
 function Alerts({ data, totals, warning, review }: {
   data?: DashboardData; totals?: OverviewTotals; warning: string; review: () => void;
 }) {
-  const { data: alerts, error, retry } = useSnapshot(readAlerts,30);
+  const { data: alerts, error, retry, retrying } = useSnapshot(readAlerts,30);
   const issues: Issue[] = [];
   if (alerts?.failed) issues.push({ icon: Cable, tone:"red", href:"#trunks",
     label: alerts.failed + " 条中继探测失败", detail: alerts.trunks.join("、") + " · 出向 OPTIONS 异常" });
@@ -90,28 +95,35 @@ function Alerts({ data, totals, warning, review }: {
     href:"#carrierReport?losses",
     label: data.losses[0].total + " 条呼出中继毛利为负",
     detail: data.losses.map(t => t.carrier + " " + yuan(t.profit)).join("，") });
-  if (totals?.traffic.review) issues.push({ icon: ListChecks, tone:"blue", label: count(totals.traffic.review) + " 通话单待核对",
+  if (totals?.traffic.review) issues.push({ icon: ListChecks, tone:"blue", label: count(totals.traffic.review) + " 条话单待核对",
     detail:"检查应答事件、通话时间与核算结果" });
   const checked = data?.status.checkedAt;
+  const pending = data?.status.pending;
+  const ready = !warning && !pending && !!totals;
+  const progress = warning ? "查看汇总进度" : pending ? count(pending) + " 个发起分钟待更新" :
+    totals ? "汇总正常" : checked ? "等待今日汇总" : "读取进度中…";
   return <section className="ov-card alerts">
     <div className="heading"><h2 className="inline">待处理事项{issues.length > 0 && <span className="badge">{issues.length} 类</span>}</h2>
-      <small>运营与账务</small></div>
+      <small>余额与中继每 30 秒刷新</small></div>
     <div className="issues">
-      {error && <button className="issue" onClick={retry}><RefreshCw size={16}/>告警读取失败，点击重试</button>}
+      {error && <button className="issue negative" onClick={retry} aria-disabled={retrying} title={error}>
+        <RefreshCw size={16}/>{retrying ? "正在重试…" : "告警读取失败，重试"}</button>}
       {issues.map(({label,detail,icon:Icon,tone,href}) => {
         const content = <><span className="mark" style={{ color:"var(--"+tone+")" }}><Icon size={18}/></span>
           <span><strong>{label}</strong><small>{detail}</small></span><ChevronRight size={16}/></>;
-        return href ? <a key={label} className="issue" title={detail} href={href}>{content}</a> :
-          <button key={label} className="issue" title={detail} onClick={review}>{content}</button>;
+        return href ? <a key={href} className="issue" title={detail} href={href}>{content}</a> :
+          <button key="review" className="issue" title={detail} aria-haspopup="dialog" onClick={review}>{content}</button>;
       })}
-      {!issues.length && !error && <div className="ov-empty">{!alerts ? "正在检查告警…" : warning || !totals ?
-        "当前未发现账户或中继告警，报表待确认" : <><CircleCheckBig size={28} className="ok"/>暂无待处理事项</>}</div>}
-      {!!alerts?.unknown && <a className="probe-unknown" href="#trunks">{alerts.unknown} 条出向中继暂无探测结果</a>}
+      {!issues.length && !error && !alerts?.unknown && <div className="ov-empty">{!alerts ? "正在检查告警…" : !ready ?
+        "暂无余额或中继告警，报表待确认" : <><CircleCheckBig size={22} className="ok"/>暂无待处理事项</>}</div>}
+      {!!alerts?.unknown && <a className="probe-unknown inline" href="#trunks"><Clock3 size={16}/>
+        {alerts.unknown} 条出向中继暂无探测结果<ChevronRight size={15}/></a>}
     </div>
     <a className="job" href={warning ? "#reportManagement" : "#auditLogs?reports"}>
-      <span className={warning ? "negative inline" : "ok inline"}>{warning ? <TriangleAlert size={16}/> : <CircleCheckBig size={16}/>}
-        {warning ? "检查汇总" : totals ? "汇总正常" : checked ? "等待今日汇总" : "读取进度中"}</span>
-      <span>{checked && "已检查至 " + clock.format(new Date(checked)) + " 前"} <ChevronRight size={15}/></span>
+      <span className={warning ? "unavailable inline" : ready ? "ok inline" : "inline"}>
+        {warning ? <TriangleAlert size={16}/> : ready ? <CircleCheckBig size={16}/> : <Clock3 size={16}/>}
+        {progress}</span>
+      <span>{checked && "已检查至 " + timestamp.format(new Date(checked)) + " 前"} <ChevronRight size={15}/></span>
     </a>
   </section>;
 }
@@ -149,10 +161,10 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
     setDark(!dark);
     try { localStorage.setItem("openvos-overview-theme",dark ? "light" : "dark"); } catch { /* 本次访问仍可切换 */ }
   }
-  const { data, error, retry } = useSnapshot(readOverview,60);
+  const { data, error, retry, retrying } = useSnapshot(readOverview,60);
   const totals = useMemo(() => data && summarize(data),[data]);
   const [drill, setDrill] = useState<{ title: string; query: string }>();
-  const warning = error || (data ? reportWarning(data.status) : "");
+  const warning = error ? "报表读取失败，" + error : data ? reportWarning(data.status) : "";
   const empty = error ? "报表暂时不可用" : data ? "等待可用汇总" : "正在加载…";
   function records(row?: ReportRow) {
     if (!data) return;
@@ -167,12 +179,14 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
         <div className="heading">{menu}<h1>运营总览</h1></div>
         <div className="toolbar">
           <Health/>
-          <small className="inline"><Clock3 size={16}/>北京时间 {data ? data.day.slice(5)+" "+clock.format(new Date(data.observedAt)) : "—"}</small>
-          <Tools logout={logout} dark={dark} toggleTheme={toggleTheme}/>
+          <small className="inline"><Clock3 size={16}/>报表读取于 {data ?
+            <time dateTime={data.observedAt}>{timestamp.format(new Date(data.observedAt))}（北京时间）</time> : "—"}</small>
         </div>
+        <Tools logout={logout} dark={dark} toggleTheme={toggleTheme}/>
       </header>
       {warning && <div className="ov-warning" role="status"><TriangleAlert size={17}/>{warning}
-        {error ? <button onClick={retry}>重试</button> : <a href="#reportManagement">查看汇总进度</a>}</div>}
+        {error ? <button onClick={retry} aria-disabled={retrying}>{retrying ? "正在重试…" : "重试"}</button> :
+          <a href="#reportManagement">查看汇总进度</a>}</div>}
       <div className="ov-grid">
         <Metrics totals={totals}/>
         <OverviewTrend totals={totals} empty={empty}/>

@@ -120,8 +120,14 @@ export function groupLabel(group: RateGroup) {
   return group.name + (group.enabled ? "" : "（已停用）");
 }
 type Numbers = { caller: string; called: string };
+export type DialResult = { number: string; line: number; rule: string };
 export type Match = { code: string; prefix: string; priority: number; account: string;
-  original: Numbers; route: Numbers; sent: Numbers; costAfter: boolean };
+  original: Numbers; route: Numbers; sent: Numbers; costAfter: boolean;
+  details?: {
+    received?: Numbers; mapCaller?: boolean; callerMappingId?: string; mappedCaller?: string; billExtension?: boolean;
+    useExtension?: boolean; mapCalled?: boolean; calledMappingId?: string; mappedCalled?: string;
+  };
+};
 export type Session = { username: string; mustChange: boolean };
 export type Captcha = { id: string; image: string };
 export type ServiceStatus = { opensips: boolean; rtpengine: boolean; database: boolean };
@@ -139,10 +145,10 @@ export type LiveCalls = {
     status: "connected" | "ringing"; startedAt?: string; answeredAt?: string }[];
 };
 
-export function request(path: "auth/session"): Promise<Session>;
+export function request(path: "auth/session"): Promise<Session | null>;
 export function request(path: "auth/captcha"): Promise<Captcha>;
 export function request(path: "auth/login" | "auth/password", method: "POST", body: object): Promise<Session>;
-export function request(path: "access", method?: "GET"): Promise<Access>;
+export function request(path: "access", method?: "GET", body?: undefined, signal?: AbortSignal): Promise<Access>;
 export function request(path: `${Removable}/${string}/delete-check`, method: "GET", body: undefined, signal: AbortSignal): Promise<RemovalCheck>;
 export function request(path: `${Removable}/${string}`, method: "DELETE"): Promise<void>;
 export function request(path: "extensions/online", method: "GET", body: undefined, signal: AbortSignal): Promise<string[]>;
@@ -160,6 +166,7 @@ export function request(path: "system/notifications"): Promise<NotificationSetti
 export function request(path: "system/log-settings"): Promise<{ retentionDays: number }>;
 export function request(path: `calls/live?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<LiveCalls>;
 export function request(path: "preview?numbers=1", method: "POST", body: object): Promise<Match>;
+export function request(path: "preview/dial", method: "POST", body: { rules: string; number: string }, signal: AbortSignal): Promise<DialResult>;
 export function request(path: "quote", method: "POST", body: object): Promise<Quote>;
 export function request(path: `calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<HistoryPage<CallRecord> & { totals?: CallTotals }>;
 export function request(path: `reports/calls?${string}`, method: "GET", body: undefined, signal: AbortSignal): Promise<{ rows: import("./reports").ReportRow[]; status: ReportStatus }>;
@@ -174,14 +181,29 @@ export function request(path: `system/logs?${string}`, method: "GET", body: unde
 export function request(path: "recharges", method: "POST", body: object): Promise<{ entry: Recharge; replayed: boolean }>;
 export function request(path: string, method: "POST" | "PATCH" | "PUT", body: object): Promise<void>;
 export async function request(path: string, method = "GET", body?: object, signal?: AbortSignal): Promise<unknown> {
-  const response = await fetch("/api/" + path, {
-    method, signal, cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-OpenVOS": "1" },
-    body: body && JSON.stringify(body),
-  });
+  // 读请求超时后允许下一轮轮询。写请求可能已在服务器执行，不自动重发。
+  const live = path.startsWith("calls/live?") || path === "extensions/online" || path === "trunks/options";
+  const timeout = method === "GET" ? AbortSignal.timeout(live ? 8000 : 30000) : undefined;
+  const readSignal = timeout && signal ? AbortSignal.any([signal, timeout]) : timeout ?? signal;
+  let response: Response;
+  let info;
+  try {
+    response = await fetch("/api/" + path, {
+      method, signal: readSignal, cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-OpenVOS": "1" },
+      body: body && JSON.stringify(body),
+    });
+    if (response.status === 401 && path === "auth/session") return null;
+    if (response.status === 200 || response.status === 202) return await response.json();
+    if (!response.ok) info = await response.json().catch(() => null);
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    if (timeout?.aborted) throw new Error("读取超时，请稍后重试");
+    if (err instanceof SyntaxError) throw new Error("管理接口返回异常，请检查服务状态");
+    throw new Error(method === "GET" ? "无法连接管理服务，请检查网络后重试" : "连接中断，操作结果未知，请先核对记录");
+  }
   if (!response.ok) {
-    const info = await response.json().catch(() => null);
-    if (response.status === 401 && path !== "auth/login" && path !== "auth/session") {
+    if (response.status === 401 && path !== "auth/login") {
       window.dispatchEvent(new Event("session-expired"));
     }
     if (info?.retryAfter) {
@@ -190,5 +212,4 @@ export async function request(path: string, method = "GET", body?: object, signa
     }
     throw new Error(info?.error || "管理接口不可用，请检查服务和登录状态");
   }
-  return response.status === 200 || response.status === 202 ? response.json() : undefined;
 }

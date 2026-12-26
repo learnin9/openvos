@@ -1,4 +1,6 @@
 .boot, .login-screen { display: grid; place-items: center; margin: 0; min-height: 100dvh; }
+.boot .boot-error { display: grid; justify-items: start; gap: 12px; padding: 24px; }
+.boot .boot-error .button { text-decoration: none; }
 .login-screen { padding: 24px; background: radial-gradient(ellipse at 14% 80%, #dbeeea, transparent 52%), #eef3f8; }
 .login-panel { width: min(920px, 100%); display: grid; grid-template-columns: .95fr 1.05fr; background: white; border-radius: 22px; overflow: hidden; box-shadow: 0 24px 70px #102d421c; }
 .identity { color: white; background: radial-gradient(ellipse at 20% 105%, #076058, transparent 60%), var(--navy); padding: 54px 44px; position: relative; overflow: hidden; }

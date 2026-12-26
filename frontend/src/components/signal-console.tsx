@@ -23,6 +23,7 @@ function hotkey(e: KeyboardEvent) {
 
 function LiveTerminal({ target, finish }: { target: Target; finish: (message: string) => void }) {
   const screen = useRef<HTMLDivElement>(null);
+  const fullButton = useRef<HTMLButtonElement>(null);
   const socket = useRef<WebSocket | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -88,19 +89,31 @@ function LiveTerminal({ target, finish }: { target: Target; finish: (message: st
     setHint("");
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify({ key }));
   }
-  return <div className={expanded ? "signal-shell expanded" : "signal-shell"}>
+  return <div className={expanded ? "signal-shell expanded" : "signal-shell"} role={expanded ? "dialog" : undefined}
+    aria-modal={expanded || undefined} aria-label="信令跟踪" onKeyDown={event => {
+      if (!expanded || event.key !== "Tab" || event.defaultPrevented) return;
+      const last = event.currentTarget.querySelector<HTMLButtonElement>(".signal-keys button:last-child");
+      if (event.shiftKey && event.target === fullButton.current) { event.preventDefault(); last?.focus(); }
+      if (!event.shiftKey && event.target === last) { event.preventDefault(); fullButton.current?.focus(); }
+    }}>
     <header>
       <SquareTerminal size={18} aria-hidden /><b>sngrep</b>
       <span>{kinds[target.kind]} · {target.label}</span>
       <small>{connected ? "实时跟踪中" : "正在连接…"}</small>
-      <button aria-label={expanded ? "退出全屏" : "全屏显示"} onClick={() => {
-        setExpanded(!expanded); screen.current?.focus();
+      <button ref={fullButton} aria-label={expanded ? "退出全屏" : "全屏显示"} onClick={() => {
+        setExpanded(!expanded);
+        if (!expanded) screen.current?.focus();
       }}>{expanded ? <Minimize size={17} /> : <Maximize size={17} />}</button>
       <button onClick={() => finish("信令跟踪已停止")}><Square size={13} />停止跟踪</button>
     </header>
     <div className="signal-screen" tabIndex={0} role="application" aria-label="sngrep 实时信令终端，Shift 加 Tab 移出终端"
       ref={screen} onPasteCapture={event => event.preventDefault()}
       onKeyDownCapture={event => {
+        if (event.altKey && event.key === "ArrowDown") {
+          event.preventDefault();
+          event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(".signal-keys button")?.focus();
+          return;
+        }
         if (event.shiftKey && event.key === "Tab") return;
         const key = hotkey(event);
         if (key) { event.preventDefault(); event.stopPropagation(); send(key); }
@@ -114,7 +127,7 @@ function LiveTerminal({ target, finish }: { target: Target; finish: (message: st
           <kbd>{label}</kbd>{action}
         </button>)}
     </div>
-    <p role="status">{hint || "流程图中按 F2 查看 SDP，s 压缩流程，t 切换报文预览。Shift + Tab 移出终端。文件保存和程序设置已禁用。"}</p>
+    <p role="status">{hint || "流程图中按 F2 查看 SDP，s 压缩流程，t 切换报文预览。Shift + Tab 移出终端，Alt + ↓ 进入快捷键区。文件保存和程序设置已禁用。"}</p>
   </div>;
 }
 
@@ -123,6 +136,7 @@ export function SignalConsole({ access, busy, refresh }: { access: Access; busy:
   const [kind, setKind] = useState<Kind>("carrier");
   const [id, setID] = useState("");
   const [active, setActive] = useState<Target>();
+  const objectSelect = useRef<HTMLSelectElement>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const load = useCallback(async () => {
@@ -130,8 +144,10 @@ export function SignalConsole({ access, busy, refresh }: { access: Access; busy:
     catch (err) { setError((err as Error).message); setStatus(undefined); }
   }, []);
   useEffect(() => {
-    if (!active) void load();
-  }, [active, load]);
+    if (active) return;
+    if (message) objectSelect.current?.focus();
+    void load();
+  }, [active, load, message]);
   useEffect(() => {
     if (active || !status?.busy) return;
     const timer = window.setTimeout(load, 2000);
@@ -157,7 +173,7 @@ export function SignalConsole({ access, busy, refresh }: { access: Access; busy:
         <label>跟踪类型<select value={kind} onChange={event => { setKind(event.target.value as Kind); setID(""); }}>
           {Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
-        <label>跟踪对象<select value={id} onChange={event => setID(event.target.value)}>
+        <label>跟踪对象<select ref={objectSelect} value={id} onChange={event => setID(event.target.value)}>
           <option value="">请选择{kinds[kind]}</option>
           {options.map(item => <option key={item.id} value={item.id} disabled={item.disabled}>{item.label}</option>)}
         </select></label>
@@ -170,8 +186,11 @@ export function SignalConsole({ access, busy, refresh }: { access: Access; busy:
       </form>
       {error && <div role="alert">{error}</div>}
       {message && <p role="status">{message}</p>}
-      {status && (!status.enabled ? <p>信令跟踪已关闭。请前往<a href="#settings">系统设置</a>，在「信令跟踪」中启用。</p> :
-        status.busy ? <p>已有终端正在运行，结束后将自动刷新状态。</p> : null)}
+      {status && (!status.enabled ? <p>信令跟踪已关闭。请前往<a href="#settings?tab=sngrep">系统设置</a>启用信令跟踪。</p> :
+        !status.available ? <p role="status">信令终端不可用，请检查服务器上的 sngrep 安装和运行权限后刷新。</p> :
+        status.busy ? <p>已有终端正在运行，结束后将自动刷新状态。</p> :
+        !options.length ? <p role="status">还没有可选对象，请先在接入管理中添加{kinds[kind]}。</p> :
+        options.every(item => item.disabled) ? <p role="status">没有在线话机。请等待话机注册后刷新。</p> : null)}
       <p>按对端 IP、端口和协议过滤。共享同一对端的会话可能同时显示。原始报文可能含敏感信息，请妥善保护。</p>
       <p>单次最长 10 分钟，循环保留最近 200 个对话。离开页面即停止，关闭后无法回放。</p>
     </div>}

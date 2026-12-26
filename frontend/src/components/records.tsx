@@ -1,7 +1,9 @@
-import { Inbox, Search } from "lucide-react";
+import { Dropdown } from "@heroui/react";
+import { ChevronDown, Inbox, RotateCcw, Search } from "lucide-react";
 import { ReactNode, useId, useRef, useState } from "react";
 import { Access, AccessSection, Account, Binding, Rate, Trunk, TrunkOptionsStatus, titles, groupLabel } from "../lib/access";
 import { AmountComparison, amountInMicros, matchesAmount, normalizeIP } from "../lib/record-filters";
+import { callerSetup } from "../lib/dial";
 import type { EditItem } from "./editor";
 import type { RemovalTarget } from "./removal-dialog";
 import { PageControls, PageSizeSelect, defaultPageSize } from "./pagination";
@@ -16,12 +18,13 @@ type Props = {
   change: (id: string, body: object) => void;
   edit: (item: EditItem) => void;
   remove: (target: RemovalTarget) => void;
-  related: string | null;
+  related?: string;
+  statusFailed: boolean;
   trunkOptions?: TrunkOptionsStatus | null;
 };
-type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode; balanceHold?: boolean };
+type Row = { id: string; values: string[]; enabled: boolean; controls: ReactNode; balanceHold?: boolean; needsReview?: boolean };
 const headings = {
-  mappings: ["客户中继", "呼入主叫", "平台话机", "所属账户", "呼出被叫", "备注"],
+  mappings: ["编号", "客户中继", "接收后主叫", "平台话机", "话机账户", "映射后被叫", "主叫映射条件", "备注"],
   accounts: ["账户编码", "账户名称", "余额（元）", "欠费额度（元）", "付费模式", "话机数", "客户中继数", "销售费率组", "联系信息", "本期月最低消费（元）"],
   extensions: ["话机号码", "SIP 域名", "所属账户", "注册状态", "并发上限"],
   trunks: ["中继编码", "角色 / 接入", "所属账户", "对端地址", "中继状态", "最近注册 / 到期", "并发上限", "费率组", "结算账户"],
@@ -54,25 +57,44 @@ function optionsLabel(trunk: Trunk, statuses: Props["trunkOptions"]) {
   return status?.inbound === "ok" ? "仅应答正常" : "待探测";
 }
 
-function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, editRate, bind, recharge, remove }: Props): Row[] {
+type RowAction = { label: string; run: () => void; danger?: boolean };
+
+function MoreActions({ label, pending, actions }: { label: string; pending: boolean; actions: RowAction[] }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <Dropdown>
+    <Dropdown.Trigger ref={trigger} className="row-edit more-trigger" isDisabled={pending} aria-label={label + " 的更多操作"}>
+      更多<ChevronDown size={14} aria-hidden />
+    </Dropdown.Trigger>
+    <Dropdown.Popover placement="bottom end" className="more-popover">
+      <Dropdown.Menu aria-label={label + " 的更多操作"}>
+        {actions.map(action => <Dropdown.Item key={action.label} id={action.label} textValue={action.label}
+          className={action.danger ? "menu-danger" : undefined} onAction={() => requestAnimationFrame(() => {
+            // 等待菜单退出焦点范围，让原生对话框记住当前行的触发按钮。
+            if (!trigger.current || trigger.current.disabled) return;
+            trigger.current.focus({ preventScroll: true });
+            action.run();
+          })}>{action.label}</Dropdown.Item>)}
+      </Dropdown.Menu>
+    </Dropdown.Popover>
+  </Dropdown>;
+}
+
+function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, editRate, bind, recharge, remove, statusFailed }: Props): Row[] {
   const groups = new Map(data.rateGroups.map(g => [g.id, groupLabel(g)]));
   const defaults = new Map(data.accounts.map(a => [a.id, groups.get(a.rateGroupId ?? "")]));
   const carrierAccounts = new Map(data.carrierAccounts.map(a => [a.id, a]));
-  function binding(target: Binding) {
-    return <button type="button" disabled={pending} className="row-edit" aria-label={"绑定费率 " + target.code}
-      onClick={() => bind(target)}>绑定费率</button>;
-  }
   const accounts = new Map(data.accounts.map(a => [a.id, a.name + " · " + a.code]));
   const trunks = new Map(data.trunks.map(t => [t.id, t.code]));
   const extensions = new Map(data.extensions.map(e => [e.id, e.username + "@" + e.domain]));
-  function toggle(id: string, key: string, active: boolean, label: string) {
+  function toggle(id: string, key: string, active: boolean, label: string, name: string) {
     return <button type="button" role="switch" aria-checked={active} disabled={pending}
+      aria-label={name + " " + (key === "enabled" ? "启用状态" : label)}
       onClick={() => change(id, { [key]: !active })} className="toggle">
       <span />{label}
     </button>;
   }
   function row(item: { id: string; enabled: boolean }, ...values: string[]): Row {
-    return { ...item, values, controls: toggle(item.id, "enabled", item.enabled, item.enabled ? "启用" : "停用") };
+    return { ...item, values, controls: toggle(item.id, "enabled", item.enabled, item.enabled ? "启用" : "停用", titles[section] + " " + values[0] + " #" + item.id) };
   }
   function deletion(id: string, name: string) {
     if (section === "rates" || section === "carrierAccounts") return null;
@@ -83,18 +105,31 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
     return { ...record, controls: <div className="directions">
       {record.controls}
       <button type="button" className="row-edit" disabled={pending} aria-label={"编辑" + label} onClick={onClick}>编辑</button>
+      {section === "extensions" && <a className="row-edit" href={"#mappings?related=extensions/" + record.id}
+        aria-label={label + " 的号码变换"}>号码变换</a>}
       {deletion(record.id, label)}
     </div> };
   }
   switch (section) {
-    case "mappings":
+    case "mappings": {
+      const devices = new Map(data.trunks.map(t => [t.id, t]));
+      const phones = new Map(data.extensions.map(e => [e.id, e]));
       return data.mappings.map(m => {
-        const record = row(m, trunks.get(m.customerId) ?? "—", m.caller,
+        const trunk = devices.get(m.customerId);
+        const missing = trunk && callerSetup(trunk);
+        const status = m.needsReview ? "需重新核对" : !m.enabled ? "映射停用" : !phones.get(m.extensionId)?.enabled ? "话机停用，命中拒呼" :
+          !trunk || trunk.kind !== "customer" ? "中继不可用" : missing ? "未开启「" + missing + "」" :
+          trunk.plan?.billExtension ? "按话机账户计费" : "按中继账户计费";
+        const record = row(m, "#" + m.id, trunks.get(m.customerId) ?? "—", m.caller,
           m.needsReview ? m.username : extensions.get(m.extensionId) ?? m.username,
-          accounts.get(m.accountId) ?? "—", m.called, m.note || "—");
+          accounts.get(m.accountId) ?? "—", m.called, status, m.note || "—");
         if (m.needsReview) record.controls = <span className="offline">待核对</span>;
-        return editable(record, "号码变换 " + m.caller, () => edit({ mode: "mappings", mapping: m }));
+        else record.controls = <>{record.controls}
+          <button type="button" className="row-edit" disabled={pending} aria-label={"预览号码映射 " + m.caller}
+            onClick={() => edit({mode: "preview", previewMapping: m})}>预览</button></>;
+        return editable(record, "号码映射 " + m.caller, () => edit({ mode: "mappings", mapping: m }));
       });
+    }
     case "accounts": {
       const phones = new Map<string, number>(), gateways = new Map<string, number>();
       for (const e of data.extensions) phones.set(e.accountId, (phones.get(e.accountId) || 0) + 1);
@@ -117,18 +152,20 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
             onClick={() => edit({ mode: "accounts", accountProfile: a })}>编辑</button>
           <button type="button" className="row-edit" disabled={pending} aria-label={"调整欠费额度 " + a.code}
             onClick={() => edit({ mode: "accounts", creditAccount: a })}>额度</button>
-          {minimum}
           <button type="button" className="row-edit" disabled={pending} aria-label={"充值 " + a.code} onClick={() => recharge(a.id)}>充值</button>
-          {binding({ ...a, kind: "account" })}
-          {!a.enabled && <button type="button" className="row-edit" disabled={pending} aria-label={"注销账户 " + a.code}
-            onClick={() => remove({ section, id: a.id, action: "close" })}>注销</button>}
-          {deletion(a.id, "账户 " + a.code)}
+          <MoreActions label={"账户 " + a.code} pending={pending} actions={[
+            { label: "绑定费率", run: () => bind({ ...a, kind: "account" }) },
+            { label: "月最低消费", run: () => edit({ mode: "accounts", minimumAccount: a }) },
+            { label: "查看号码映射", run: () => { window.location.hash = "mappings?related=accounts/" + a.id; } },
+            ...(!a.enabled ? [{ label: "注销账户", danger: true, run: () => remove({ section, id: a.id, action: "close" }) }] : []),
+            { label: "删除账户", danger: true, run: () => remove({ section, id: a.id, action: "delete" }) },
+          ]} />
         </div> };
       });
     }
     case "extensions":
       return data.extensions.map(e => {
-        const record = row(e, e.username, e.domain, accounts.get(e.accountId)!, e.online ? "在线" : "离线", callLimit(e.maxCalls));
+        const record = row(e, e.username, e.domain, accounts.get(e.accountId)!, statusFailed ? "状态不可用" : e.online ? "在线" : "离线", callLimit(e.maxCalls));
         return editable(record, `话机 ${e.username}@${e.domain}`, () => edit({ mode: "extensions", extension: e }));
       });
     case "trunks":
@@ -150,14 +187,18 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
             groups.get(t.rateGroupId ?? "") ?? (inherited ? "继承 · " + inherited : "未绑定"),
             carrierAccount ? carrierAccount.name + " · " + carrierAccount.number : t.kind === "carrier" ? "未绑定" : "—"],
           controls: <div className="directions">
-            {toggle(t.id, "allowReceive", t.allowReceive, "接收")}
-            {toggle(t.id, "allowSend", t.allowSend, "送话")}
+            {toggle(t.id, "allowReceive", t.allowReceive, "接收", t.code)}
+            {toggle(t.id, "allowSend", t.allowSend, "送话", t.code)}
             <button type="button" className="row-edit" disabled={pending}
               aria-label={`编辑中继 ${t.code}`} onClick={() => edit({ mode: "trunks", trunk: t })}>编辑</button>
-            {binding(t)}
-            {t.kind === "carrier" && <button type="button" className="row-edit" disabled={pending}
-              aria-label={`绑定结算账户 ${t.code}`} onClick={() => edit({ mode: "carrierBinding", trunk: t })}>绑定结算账户</button>}
-            {deletion(t.id, "中继 " + t.code)}
+            {t.kind === "customer" ? <a className="row-edit" href={"#mappings?related=trunks/" + t.id} aria-label={t.code + " 的号码变换"}>号码变换</a> :
+              <button type="button" className="row-edit" disabled={pending} aria-label={t.code + " 的拨号规则"}
+                onClick={() => edit({ mode: "trunks", trunk: t, openPlan: true })}>拨号规则</button>}
+            <MoreActions label={"中继 " + t.code} pending={pending} actions={[
+              { label: "绑定费率", run: () => bind(t) },
+              ...(t.kind === "carrier" ? [{ label: "绑定结算账户", run: () => edit({ mode: "carrierBinding", trunk: t }) }] : []),
+              { label: "删除中继", danger: true, run: () => remove({ section, id: t.id, action: "delete" }) },
+            ]} />
           </div>,
         };
       });
@@ -202,6 +243,7 @@ function rowsFor({ section, data, pending, change, edit, trunkOptions, groupId, 
 }
 
 function cell(title: string, text: string) {
+  if (title === "主叫映射条件" && /未开|拒呼|核对|不可用/.test(text)) return <span className="mapping-issue">{text}</span>;
   if (title === "注册状态") return <span className={text === "在线" ? "online" : "offline"}>{text}</span>;
   if (title === "余额（元）" && text.startsWith("-")) return <span className="debt">{text}</span>;
   if (title === "中继状态" && text !== "—") {
@@ -214,30 +256,14 @@ function cell(title: string, text: string) {
   return text;
 }
 
-function relatedRecords(data: Access, section: AccessSection, relation: string): Access {
-  const [from, id] = relation.split("/");
-  const account = from === "accounts" ? id : "";
-  const trunk = from === "trunks" ? id : "";
-  const phone = from === "extensions" ? id : "";
-  switch (section) {
-    case "extensions":
-      return { ...data, extensions: data.extensions.filter(e => e.accountId === account) };
-    case "trunks":
-      return { ...data, trunks: data.trunks.filter(t => t.accountId === account) };
-    case "inbound":
-      return { ...data, inbound: data.inbound.filter(r => r.accountId === account || r.extensionId === phone ||
-        r.sourceTrunkId === trunk || r.targetTrunkId === trunk) };
-    case "outbound":
-      return { ...data, outbound: data.outbound.filter(r => r.accountId === account || r.targetTrunkId === trunk) };
-    case "mappings": {
-      const phones = new Set(data.extensions.filter(e => e.accountId === account).map(e => e.id));
-      const trunks = new Set(data.trunks.filter(t => t.accountId === account).map(t => t.id));
-      return { ...data, mappings: data.mappings.filter(m => m.accountId === account || m.customerId === trunk ||
-        m.extensionId === phone || phones.has(m.extensionId) || trunks.has(m.customerId)) };
-    }
-    default:
-      return data;
+function recordValue(section: AccessSection, row: Row, title: string, value: string) {
+  if (section === "accounts" && value !== "0" && (title === "话机数" || title === "客户中继数")) {
+    const phones = title === "话机数";
+    const target = phones ? "extensions" : "trunks";
+    return <a className="count-link" href={"#" + target + "?related=accounts/" + row.id}
+      aria-label={"查看 " + row.values[0] + " 的 " + value + (phones ? " 部话机" : " 条客户中继")}>{value}</a>;
   }
+  return cell(title, value);
 }
 
 type AmountFilter = { comparison: AmountComparison; value: string };
@@ -284,17 +310,27 @@ export function Records(props: Props) {
   const credit = amountInMicros(creditFilter.value);
   const ip = normalizeIP(peerIP);
   const invalidIP = peerIP.trim() !== "" && ip === null;
+  const invalidBalance = balanceFilter.value.trim() !== "" && balance === null;
+  const invalidCredit = creditFilter.value.trim() !== "" && credit === null;
+  const invalid = invalidIP || invalidBalance || invalidCredit;
   const ipErrorId = useId();
   const keyword = search.trim().toLowerCase();
-  const isFiltered = Boolean(keyword || filter || billingMode) || balance !== null || credit !== null || ip !== null;
+  const isFiltered = Boolean(keyword || filter || billingMode || peerIP || balanceFilter.value || creditFilter.value);
+  function clearFilters() {
+    setSearch("");
+    setFilter("");
+    setBillingMode("");
+    setBalanceFilter(emptyAmountFilter);
+    setCreditFilter(emptyAmountFilter);
+    setPeerIP("");
+    goToPage(1);
+  }
   let { data } = props;
   if (section === "accounts") {
     data = { ...data, accounts: data.accounts.filter(a => Boolean(a.closed) === (filter === "closed")) };
   }
-  const relation = related && /^(accounts|extensions|trunks)\/[1-9]\d*$/.test(related) ? related : "";
-  if (relation) data = relatedRecords(data, section, relation);
   const accountList = section === "accounts" || section === "carrierAccounts";
-  const filterCount = [filter, billingMode, balanceFilter.value, creditFilter.value, pageSize !== defaultPageSize].filter(Boolean).length;
+  const filterCount = [filter, billingMode, balanceFilter.value, creditFilter.value, peerIP].filter(Boolean).length;
   if (accountList && (billingMode || balance !== null || credit !== null)) {
     data = { ...data, [section]: data[section].filter(account =>
       (!billingMode || account.billingMode === billingMode) &&
@@ -305,26 +341,32 @@ export function Records(props: Props) {
     data = { ...data, trunks: data.trunks.filter(trunk => trunk.accessMode === "dynamic"
       ? props.trunkOptions?.[trunk.id]?.registration?.ip === ip : trunk.sourceIp === ip || trunk.gatewayIp === ip) };
   }
-  const rows = rowsFor({ ...props, data }).filter(row =>
-    (!filter || filter === "closed" || String(row.enabled) === filter) &&
+  const rows = invalid ? [] : rowsFor({ ...props, data }).filter(row =>
+    (filter === "review" ? row.needsReview :
+      !filter || filter === "closed" || String(row.enabled) === filter) &&
     row.values.join(" ").toLowerCase().includes(keyword));
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const current = Math.min(pages, page);
   const controlsHeading = "操作";
   const columns = headings[section];
-  return <section className={"records record-list" + (section === "carrierAccounts" ? " carrier-list" : "")}>
+  return <section className="records record-list access-records">
+    {related && <div className="related-filter">
+      <span>仅看关联 · {related}</span>
+      <a className="row-edit" href={"#" + section}>查看全部{titles[section]}</a>
+    </div>}
     <div className={"tools record-filters" + (filtersOpen ? " filters-open" : "")}>
-      {relation && <a className="row-edit" href={"#" + section}>仅看关联 · 清除筛选</a>}
       <label className="search"><Search size={17} />
-        <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用…" : "搜索" + titles[section] + "…"}
+        <input type="search" aria-label="搜索记录" placeholder={section === "rates" ? "搜索前缀或费用" :
+          section === "mappings" ? "搜索编号、主被叫、话机或中继" : section === "accounts" ? "搜索账户编码、名称或联系方式" : "搜索" + titles[section]}
           value={search} onChange={e => { setSearch(e.target.value); goToPage(1); }} />
       </label>
-      {section === "carrierAccounts" && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
+      {(accountList || section === "trunks") && <button type="button" className="row-edit filter-toggle" aria-expanded={filtersOpen}
         onClick={() => setFiltersOpen(!filtersOpen)}>{filtersOpen ? "收起" : "筛选"}{filterCount ? " · " + filterCount : ""}</button>}
       <select aria-label="筛选状态" value={filter} onChange={e => { setFilter(e.target.value); goToPage(1); }}>
         <option value="">{section === "accounts" ? "未注销" : "全部状态"}</option>
         <option value="true">{section === "trunks" ? "有方向开启" : "已启用"}</option>
         <option value="false">{section === "trunks" ? "双向关闭" : "已停用"}</option>
+        {section === "mappings" && <option value="review">待核对</option>}
         {section === "accounts" && <option value="closed">已注销</option>}
       </select>
       {accountList && <>
@@ -333,9 +375,9 @@ export function Records(props: Props) {
           <option value="prepaid">预付费</option>
           <option value="postpaid">后付费</option>
         </select>
-        <AmountFilterInput label="余额" filter={balanceFilter} invalid={balanceFilter.value.trim() !== "" && balance === null}
+        <AmountFilterInput label="余额" filter={balanceFilter} invalid={invalidBalance}
           onChange={value => { setBalanceFilter(value); goToPage(1); }} />
-        <AmountFilterInput label="欠费额度" filter={creditFilter} invalid={creditFilter.value.trim() !== "" && credit === null}
+        <AmountFilterInput label="欠费额度" filter={creditFilter} invalid={invalidCredit}
           onChange={value => { setCreditFilter(value); goToPage(1); }} />
       </>}
       {section === "trunks" && <div className="record-ip-filter">
@@ -346,7 +388,9 @@ export function Records(props: Props) {
         </label>
         {invalidIP && <small id={ipErrorId} className="record-filter-error" role="status">请输入完整的 IPv4 或 IPv6 地址</small>}
       </div>}
-      <PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); goToPage(1); }} />
+      {isFiltered && <button type="button" className="row-edit clear-filters" onClick={clearFilters}>
+        <RotateCcw size={14} aria-hidden />清空筛选
+      </button>}
     </div>
     <RecordScroll ref={results} label={titles[section] + "列表滚动区"}>
       <table className={"access-list " + section} aria-label={titles[section] + "列表"}>
@@ -354,16 +398,18 @@ export function Records(props: Props) {
         <tbody>{rows.slice((current - 1) * pageSize, current * pageSize).map(row =>
           <tr key={row.id}>
             {columns.map((title, i) => <td key={title} data-label={title} title={singleLine ? row.values[i] : undefined}>
-              {cell(title, row.values[i])}
+              {recordValue(section, row, title, row.values[i])}
               {row.balanceHold && title === "余额（元）" && <small className="balance-hold">余额停服</small>}
             </td>)}
             <td data-label={controlsHeading}>{row.controls}</td>
           </tr>)}</tbody>
       </table>
-      {!rows.length && <div className="empty"><Inbox size={38} strokeWidth={1.4} />
-        {isFiltered ? "没有符合条件的记录" : "暂无" + (section === "rates" ? "费率" : titles[section]) + "，可通过右上方按钮新增"}
+      {!rows.length && <div className="empty" role="status"><Inbox size={32} strokeWidth={1.5} />
+        {invalid ? "请修正或清空筛选条件后查看记录" : isFiltered ? "没有符合条件的记录" : related ? "当前对象没有关联记录" :
+          "暂无" + (section === "rates" ? "费率" : section === "mappings" ? "号码映射" : titles[section]) + "，请使用上方的新增按钮"}
       </div>}
     </RecordScroll>
-    <PageControls pagination={{ page: current, pages, total: rows.length }} go={goToPage} label={titles[section] + "分页"} />
+    {!invalid && <PageControls pagination={{ page: current, pages, total: rows.length }} go={goToPage} label={titles[section] + "分页"}
+      sizeSelect={<PageSizeSelect size={pageSize} onChange={size => { setPageSize(size); goToPage(1); }} />} />}
   </section>;
 }

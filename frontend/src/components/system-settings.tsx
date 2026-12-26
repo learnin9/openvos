@@ -1,7 +1,10 @@
 import { Button, Tabs } from "@heroui/react";
 import { FormEvent, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { NotificationSettings, request, ServiceStatus, SngrepStatus } from "../lib/access";
+import { retentionCutoff } from "../lib/reports";
 import { ServiceConfigPanel } from "./service-config";
+import { useDialog } from "./use-dialog";
 
 function useSubmit() {
   const [busy, setBusy] = useState(false);
@@ -100,12 +103,40 @@ function AdminPassword() {
   </section>;
 }
 
+function RetentionConfirm({ current, days, cancel, save }: {
+  current: number; days: number; cancel: () => void; save: () => void;
+}) {
+  const { dialog, close } = useDialog(cancel);
+  return createPortal(<dialog ref={dialog} aria-labelledby="retention-title" aria-describedby="retention-impact"
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <form onSubmit={event => { event.preventDefault(); if (!dialog.current?.inert) save(); }}>
+      <header><h2 id="retention-title">缩短系统日志保留期限？</h2></header>
+      <div className="dialog-body" id="retention-impact">
+        <strong>保留期限将从 {current} 天缩短为 {days} 天。</strong>
+        <p>按北京时间计算，保存后将无法查询 {retentionCutoff(days)} 之前的日志。后台会永久删除这些日志，请先备份需要保留的记录。</p>
+      </div>
+      <footer>
+        <Button type="button" variant="tertiary" onPress={close}>取消</Button>
+        <Button type="submit" variant="danger">确认缩短</Button>
+      </footer>
+    </form>
+  </dialog>, document.body);
+}
+
 function LogSettings() {
   const [retentionDays, setRetentionDays] = useState<number>();
+  const [pendingDays, setPendingDays] = useState<number>();
   const load = useSubmit();
   const save = useSubmit();
   function refresh() {
     void load.run(async () => setRetentionDays((await request("system/log-settings")).retentionDays), "");
+  }
+  function update(days: number) {
+    setPendingDays(undefined);
+    void save.run(async () => {
+      await request("system/log-settings", "PUT", { retentionDays: days });
+      setRetentionDays(days);
+    }, `系统日志保留期限已设为 ${days} 天`);
   }
   useEffect(refresh, []);
   return <section className="records settings-card">
@@ -118,13 +149,16 @@ function LogSettings() {
       : <form onSubmit={event => {
         event.preventDefault();
         const days = Number(new FormData(event.currentTarget).get("retentionDays"));
-        void save.run(() => request("system/log-settings", "PUT", { retentionDays: days }), "系统日志保留天数已保存");
+        if (days < retentionDays) setPendingDays(days);
+        else update(days);
       }}>
         <label>保留天数<input name="retentionDays" type="number" min={1} max={3650} step={1}
-          defaultValue={retentionDays} required /></label>
+          defaultValue={retentionDays} readOnly={save.busy} required /></label>
         <Feedback {...save} />
-        <div className="actions"><Button type="submit" isDisabled={save.busy}>保存</Button></div>
+        <div className="actions"><Button type="submit" isDisabled={save.busy}>{save.busy ? "正在保存…" : "保存"}</Button></div>
       </form>}
+    {pendingDays !== undefined && retentionDays !== undefined && <RetentionConfirm current={retentionDays} days={pendingDays}
+      cancel={() => setPendingDays(undefined)} save={() => update(pendingDays)} />}
   </section>;
 }
 
@@ -206,7 +240,7 @@ function WeComPanel({ settings, refresh }: { settings: NotificationSettings["wec
   </section>;
 }
 
-export function SystemSettings() {
+export function SystemSettings({ initialTab }: { initialTab?: "sngrep" }) {
   const [configVisited, setConfigVisited] = useState<string[]>([]);
   const [settings, setSettings] = useState<NotificationSettings>();
   const [error, setError] = useState("");
@@ -219,7 +253,7 @@ export function SystemSettings() {
   const unavailable = error
     ? <div role="alert">{error} <button onClick={load}>重新加载</button></div>
     : <p role="status">正在加载通知设置…</p>;
-  return <Tabs className="settings-tabs" variant="secondary" defaultSelectedKey="status"
+  return <Tabs className="settings-tabs" variant="secondary" defaultSelectedKey={initialTab ?? "status"}
     onSelectionChange={key => {
       if (key === "opensips-config" || key === "rtpengine-config") {
         setConfigVisited(visited => visited.includes(key) ? visited : [...visited, key]);

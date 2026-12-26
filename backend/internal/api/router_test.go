@@ -143,6 +143,12 @@ func TestManagementBoundary(t *testing.T) {
 		{"POST", "/api/accounts", `{"code":"test","name":"甲","billingMode":"prepaid","balance":"1"}`, true, false, 400},
 		{"GET", "/api/calls?direction=other", "", true, false, 400},
 		{"POST", "/api/quote", "{}", false, false, 401},
+		{"POST", "/api/preview/dial", "{}", false, false, 401},
+		{"POST", "/api/preview/dial", "{}", true, true, 403},
+		{"POST", "/api/preview/dial", `{"rules":"9:","number":"9001"}`, true, false, 200},
+		{"POST", "/api/preview/dial", `{"rules":"9:","number":"9"}`, true, false, 400},
+		{"POST", "/api/preview/dial", `{"rules":"9:","number":100}`, true, false, 400},
+		{"POST", "/api/preview/dial", `{"rules":null,"number":""}`, true, false, 400},
 		{"POST", "/api/mappings", "{}", false, false, 401},
 		{"PUT", "/api/mappings/1", "{}", false, false, 401},
 		{"PATCH", "/api/mappings/1", "{}", false, false, 401},
@@ -182,6 +188,26 @@ func TestManagementBoundary(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		if w.Code != test.want {
 			t.Errorf("%s %s: got %d, want %d", test.method, test.path, w.Code, test.want)
+		}
+	}
+}
+
+func TestDialPreviewReadOnly(t *testing.T) {
+	// 不提供数据库，确保试验和审计中间件都不会写入数据。
+	s := server{log: zap.NewNop()}
+	r := gin.New()
+	r.POST("/api/preview/dial", s.auditRequest, s.previewDial)
+	for _, tc := range []struct{ body, want string }{
+		{`{"rules":"\n9:","number":"9001"}`, `{"number":"001","line":2,"rule":"9:"}`},
+		{`{"rules":"9:","number":"001"}`, `{"number":"001","line":0,"rule":""}`},
+		{`{"rules":"9:","number":""}`, `{"number":"","line":0,"rule":""}`},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/preview/dial", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Body.String() != tc.want {
+			t.Errorf("试验 %s 返回 %d %s，预期 %s", tc.body, w.Code, w.Body, tc.want)
 		}
 	}
 }

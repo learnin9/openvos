@@ -1,3 +1,5 @@
+import type { Access, Section } from "./access";
+
 export type AmountComparison = "gt" | "lt";
 
 export function amountInMicros(value: string): bigint | null {
@@ -34,4 +36,47 @@ export function normalizeIP(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+export type RecordDefaults = { accountId?: string; customerId?: string; extensionId?: string };
+
+// 列表和计数使用同一关联范围。编辑器始终拿全量数据，避免遗漏跨账户冲突。
+export function relatedRecords(data: Access, section: Section, relation: string | null): {
+  data: Access; label?: string; defaults?: RecordDefaults;
+} {
+  const match = relation?.match(/^(accounts|extensions|trunks)\/([1-9]\d*)$/);
+  if (!match) return { data };
+  const [, from, id] = match;
+  const account = from === "accounts" && data.accounts.find(a => a.id === id);
+  const trunk = from === "trunks" && data.trunks.find(t => t.id === id);
+  const phone = from === "extensions" && data.extensions.find(e => e.id === id);
+  const label = from === "accounts" ? "账户 " + (account ? account.code : "#" + id) :
+    from === "trunks" ? "中继 " + (trunk ? trunk.code : "#" + id) :
+    "话机 " + (phone ? phone.username + "@" + phone.domain : "#" + id);
+  const defaults = account && !account.closed ? { accountId: id } : undefined;
+  if (section === "extensions" && from === "accounts") {
+    return { label, defaults, data: { ...data, extensions: data.extensions.filter(e => e.accountId === id) } };
+  }
+  if (section === "trunks" && from === "accounts") {
+    return { label, defaults, data: { ...data, trunks: data.trunks.filter(t => t.accountId === id) } };
+  }
+  if (section === "inbound") {
+    const inbound = data.inbound.filter(r => from === "accounts" ? r.accountId === id :
+      from === "extensions" ? r.extensionId === id : r.sourceTrunkId === id || r.targetTrunkId === id);
+    return { label, defaults, data: { ...data, inbound } };
+  }
+  if (section === "outbound" && from !== "extensions") {
+    const outbound = data.outbound.filter(r => from === "accounts" ? r.accountId === id : r.targetTrunkId === id);
+    return { label, defaults, data: { ...data, outbound } };
+  }
+  if (section === "mappings") {
+    const phones = new Set(data.extensions.filter(e => e.accountId === id).map(e => e.id));
+    const trunks = new Set(data.trunks.filter(t => t.accountId === id).map(t => t.id));
+    const mappings = data.mappings.filter(m => from === "accounts"
+      ? m.accountId === id || phones.has(m.extensionId) || trunks.has(m.customerId)
+      : from === "extensions" ? m.extensionId === id : m.customerId === id);
+    return { label, data: { ...data, mappings },
+      defaults: phone ? { extensionId: id } : trunk && trunk.kind === "customer" ? { customerId: id } : undefined };
+  }
+  return { data };
 }

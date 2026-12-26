@@ -186,6 +186,7 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.PUT("/outbound/:id", s.update(func() updater { return &telephony.OutboundRoute{} }))
 	g.PATCH("/:resource/:id", s.switchState)
 	g.POST("/preview", s.preview)
+	g.POST("/preview/dial", s.previewDial)
 	g.POST("/mappings", s.create(func() creator { return &telephony.NumberMapping{} }))
 	g.PUT("/mappings/:id", s.update(func() updater { return &telephony.NumberMapping{} }))
 	g.POST("/rateGroups", s.create(func() creator { return &billing.RateGroup{} }))

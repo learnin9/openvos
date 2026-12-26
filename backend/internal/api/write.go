@@ -272,6 +272,11 @@ func (s server) preview(c *gin.Context) {
 	}
 	result, err := p.Lookup(s.db.WithContext(c.Request.Context()))
 	if err != nil {
+		var miss telephony.PreviewMiss
+		if errors.As(err, &miss) {
+			c.JSON(http.StatusNotFound, gin.H{"error": miss.Error()})
+			return
+		}
 		s.failure(c, err)
 		return
 	}
@@ -280,4 +285,24 @@ func (s server) preview(c *gin.Context) {
 		return
 	}
 	c.JSON(200, result)
+}
+
+func (s server) previewDial(c *gin.Context) {
+	var input struct {
+		Rules  *string `json:"rules"`
+		Number *string `json:"number"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	if input.Rules == nil || input.Number == nil {
+		s.failure(c, validation.Error("请提供拨号规则和测试号码，仅校验规则时号码可传空字符串"))
+		return
+	}
+	result, err := telephony.PreviewDial(*input.Rules, *input.Number)
+	if err != nil {
+		s.failure(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, result)
 }

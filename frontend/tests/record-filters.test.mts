@@ -1,7 +1,43 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { amountInMicros, matchesAmount, normalizeIP } from "../src/lib/record-filters.ts";
+import { amountInMicros, matchesAmount, normalizeIP, relatedRecords } from "../src/lib/record-filters.ts";
+import type { Access } from "../src/lib/access.ts";
+
+const data = {
+  accounts: [{ id: "1", code: "A01" }, { id: "2", code: "A02", closed: true }],
+  trunks: [{ id: "3", code: "PBX", kind: "customer", accountId: "1" }, { id: "4", code: "GW", kind: "carrier" }],
+  extensions: [{ id: "5", username: "001", domain: "example.test", accountId: "1" }],
+  mappings: [
+    { id: "6", accountId: "9", customerId: "3", extensionId: "7" },
+    { id: "7", accountId: "9", customerId: "8", extensionId: "5", needsReview: true },
+    { id: "8", accountId: "1", customerId: "8", extensionId: "9" },
+    { id: "9", accountId: "9", customerId: "8", extensionId: "9" },
+  ],
+} as Access;
+
+test("关联视图包含跨账户和待核对映射，保留全量数据供编辑器查重", () => {
+  const account = relatedRecords(data, "mappings", "accounts/1");
+  assert.deepEqual(account.data.mappings.map(m => m.id), ["6", "7", "8"]);
+  assert.equal(account.label, "账户 A01");
+  assert.equal(account.defaults, undefined);
+  const phone = relatedRecords(data, "mappings", "extensions/5");
+  assert.deepEqual(phone.data.mappings.map(m => m.id), ["7"]);
+  assert.equal(phone.label, "话机 001@example.test");
+  assert.deepEqual(phone.defaults, { extensionId: "5" });
+  assert.deepEqual(relatedRecords(data, "mappings", "trunks/3").defaults, { customerId: "3" });
+  assert.equal(data.mappings.length, 4);
+});
+
+test("只有有效关联才预填新增表单，不预选已注销账户或运营商中继", () => {
+  assert.deepEqual(relatedRecords(data, "extensions", "accounts/1").defaults, { accountId: "1" });
+  assert.deepEqual(relatedRecords(data, "trunks", "accounts/1").data.trunks.map(t => t.id), ["3"]);
+  assert.equal(relatedRecords(data, "extensions", "accounts/2").defaults, undefined);
+  assert.equal(relatedRecords(data, "mappings", "trunks/4").defaults, undefined);
+  assert.equal(relatedRecords(data, "mappings", "extensions/99").defaults, undefined);
+  assert.equal(relatedRecords(data, "trunks", "accounts/1/2").data, data);
+  assert.equal(relatedRecords(data, "rates", "accounts/1").data, data);
+});
 
 test("金额条件支持负数和六位小数，拒绝空值和无效格式", () => {
   assert.equal(amountInMicros(" -.5 "), -500_000n);

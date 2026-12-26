@@ -142,6 +142,34 @@ test("request 对登录接口的 401 不触发会话过期", async () => {
   }
 });
 
+test("登录检查仅把 401 视为未登录，服务异常允许重试", async () => {
+  let status = 401;
+  const ctx = withFetch(async () => jsonResponse({ error: "暂不可用" }, status));
+  try {
+    assert.equal(await request("auth/session"), null);
+    status = 503;
+    await assert.rejects(() => request("auth/session"), /暂不可用/);
+    assert.deepEqual(ctx.dispatched, []);
+  } finally {
+    ctx.restore();
+  }
+});
+
+test("主动取消读取时保留取消信号，写入中断时提示先核对且不自动重发", async () => {
+  const ctx = withFetch(async (_, init) => {
+    init?.signal?.throwIfAborted();
+    throw new TypeError("Failed to fetch");
+  });
+  try {
+    await assert.rejects(() => request("access", "GET", undefined, AbortSignal.abort()), { name: "AbortError" });
+    await assert.rejects(() => request("access"), /请检查网络/);
+    await assert.rejects(() => request("recharges", "POST", {}), /结果未知.*先核对/);
+    assert.equal(ctx.calls.length, 3);
+  } finally {
+    ctx.restore();
+  }
+});
+
 test("request 在响应无错误体时使用默认提示", async () => {
   const ctx = withFetch(async () => new Response("gateway down", { status: 503 }));
   try {
