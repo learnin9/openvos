@@ -149,13 +149,8 @@ aside .brand-mark { width: 40px; height: 40px; }
   letter-spacing: .4px; overflow-wrap: anywhere;
 }
 .brand-mark { flex: none; }
-.nav-search { --field-active-border: #82efd2; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #40536a; border-radius: 6px; min-height: 36px; color: #b6c7d8; background: #192b40; }
-.nav-search input { min-width: 0; width: 100%; color: white; caret-color: white; outline: none; color-scheme: dark; }
-.nav-search input::placeholder { color: #b6c7d8; }
-aside nav p { padding: 6px 12px; color: #b6c7d8; font-size: 13px; }
-aside nav h2 :is(button, span), aside nav .overview-link { font-size: 16px; font-weight: 600; }
-aside nav h2 :is(button, span) { color: #e4edf7; }
-aside nav h2 span { display: block; padding: 4px 12px; }
+aside nav h2 button, aside nav .overview-link { font-size: 16px; font-weight: 600; }
+aside nav h2 button { color: #e4edf7; }
 aside nav .overview-link { min-height: 42px; padding-left: 12px; margin-bottom: 6px; }
 aside nav {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
@@ -531,7 +526,6 @@ tbody tr:is(:hover, :focus-within) { background: var(--highlight); }
   .bar { padding: 0 8px; gap: 4px; height: 58px; }
   .bar small { font-size: 12px; }
   .workspace { padding: 20px 14px; }
-  .nav-search { min-height: 44px; font-size: 16px; }
   .tools { padding: 12px; }
   .tools select { padding: 0 5px; }
   th, td { padding: 0 14px; }

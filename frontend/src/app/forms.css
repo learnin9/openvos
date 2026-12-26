@@ -177,9 +177,8 @@ select { accent-color: var(--accent); text-overflow: ellipsis; }
 }
 input::placeholder { color: var(--muted); opacity: 1; }
 form input:disabled { color: var(--muted); }
-:is(input:not(:where([type=checkbox], [type=radio], [type=hidden], [type=range], .search input, .nav-search input)), textarea:not(:where(.sip-config-editor textarea)), select, .call-time-trigger):enabled:is(:hover, :focus),
-:is(.search, .sip-config-editor):has(:enabled):is(:hover, :focus-within),
-.nav-search:focus-within {
+:is(input:not(:where([type=checkbox], [type=radio], [type=hidden], [type=range], .search input)), textarea:not(:where(.sip-config-editor textarea)), select, .call-time-trigger):enabled:is(:hover, :focus),
+:is(.search, .sip-config-editor):has(:enabled):is(:hover, :focus-within) {
   border-color: var(--field-active-border, var(--accent));
   /* 轮廓覆盖原有的 1px 边框，聚焦时保持单圈且不挤动布局。 */
   &:focus-within {
@@ -193,7 +192,7 @@ form input:disabled { color: var(--muted); }
   border-color: var(--field-active-border);
 }
 @media (forced-colors: active) {
-  :is(input, textarea, select, .call-time-trigger, .search, .sip-config-editor, .nav-search):focus-within { --field-active-border: Highlight; }
+  :is(input, textarea, select, .call-time-trigger, .search, .sip-config-editor):focus-within { --field-active-border: Highlight; }
   :is(input[type=checkbox], input[type=radio], button:not(.call-time-trigger)):focus-visible { outline-color: Highlight; }
 }
 form fieldset, form label { min-width: 0; }
