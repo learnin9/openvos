@@ -29,6 +29,7 @@ import (
 	"openvos/internal/config"
 	"openvos/internal/report"
 	"openvos/internal/schema"
+	"openvos/internal/systemstats"
 	"openvos/internal/telephony"
 )
 
@@ -57,6 +58,7 @@ func TestManagement(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := server{db: db, log: zap.NewNop(), guard: auth.NewGuard(), exports: newCallExports(ctx, db, zap.NewNop())}
+	s.systemStats = systemstats.Start(ctx)
 	defer func() { cancel(); <-s.exports.done }()
 	const ip = "127.0.0.1"
 	cfg.Admin.TrustedProxies = []string{ip}
@@ -106,6 +108,7 @@ func TestManagement(t *testing.T) {
 	}
 	first := login("openvos")
 	call("access", nil, first, 403)
+	call("dashboard/system", nil, first, 403)
 	call("auth/password", map[string]string{"password": "Local!8"}, first, 400)
 	const newPassword = "Local!83"
 	res := call("auth/password", map[string]string{"password": newPassword}, first, 200)
@@ -173,6 +176,22 @@ func TestManagement(t *testing.T) {
 	t.Run("系统日志保留", func(t *testing.T) { checkAuditRetention(t, db, h, cookie) })
 	call("dashboard", nil, cookie, http.StatusOK)
 	call("dashboard/alerts", nil, cookie, http.StatusOK)
+	system := call("dashboard/system", nil, cookie, http.StatusOK)
+	defer system.Body.Close()
+	var stats struct {
+		ObservedAt time.Time
+		CPUPercent *float64
+		Memory     *struct{ Total uint64 }
+		Disk       *struct{ Total uint64 }
+		Process    struct{ ResidentBytes *uint64 }
+		Go         struct{ Goroutines uint64 }
+	}
+	if err := json.NewDecoder(system.Body).Decode(&stats); err != nil || stats.ObservedAt.IsZero() ||
+		stats.CPUPercent == nil || *stats.CPUPercent < 0 || *stats.CPUPercent > 100 ||
+		stats.Memory == nil || stats.Memory.Total == 0 || stats.Disk == nil || stats.Disk.Total == 0 ||
+		stats.Process.ResidentBytes == nil || *stats.Process.ResidentBytes == 0 || stats.Go.Goroutines == 0 {
+		t.Fatalf("系统指标不完整 %+v，%v", stats, err)
+	}
 	// 单独验证封禁边界。复用临时库中的测试账号，不对外部节点发起请求。
 	if err := db.Model(&auth.LoginIP{}).Where("ip=?", ip).Update("failures", 4).Error; err != nil {
 		t.Fatal(err)

@@ -97,7 +97,7 @@ apt-config dump | grep 'Unattended-Upgrade::Package-Blacklist'
 
 ```text
 OpenVOS3000/
-├── install.bat               Windows 构建入口，默认交叉编译 Linux amd64 管理端
+├── build.bat                 Windows 构建入口，默认交叉编译 Linux amd64 管理端
 ├── install.sh                Debian 13 基础服务与双库安装入口
 ├── dev/                      Debian 13 软件包镜像与隔离联调入口
 ├── opensips/                 OpenSIPS 入口配置、节点模板和模块参数
@@ -138,14 +138,14 @@ OpenVOS3000/
 
 ### 在 Windows x64 上构建
 
-在仓库根目录打开 PowerShell，执行 **`.\install.bat` 即可生成 Linux 版管理端**。整个构建在 Windows 本机完成，无需安装 WSL、Ubuntu、Docker 或 Linux 交叉编译工具链。
+在仓库根目录打开 PowerShell，执行 **`.\build.bat` 即可生成 Linux 版管理端**。整个构建在 Windows 本机完成，无需安装 WSL、Ubuntu、Docker 或 Linux 交叉编译工具链。
 
 | PowerShell 命令 | 目标平台 | 输出文件 |
 | --- | --- | --- |
-| `.\install.bat` 或 `.\install.bat linux` | Linux amd64，部署到 Debian 13 | `backend/openvos` |
-| `.\install.bat windows` | Windows x64，本机开发 | `backend/openvos.exe` |
+| `.\build.bat` 或 `.\build.bat linux` | Linux amd64，部署到 Debian 13 | `backend/openvos` |
+| `.\build.bat windows` | Windows x64，本机开发 | `backend/openvos.exe` |
 
-[`install.bat`](build.bat) 调用 [PowerShell 构建脚本](./scripts/build.ps1)，按锁文件安装前端依赖，运行前端测试并导出页面。Go 单元测试在 Windows 上运行，通过后才根据目标平台编译。默认使用 `GOOS=linux`、`GOARCH=amd64`、`CGO_ENABLED=0` 和 `-tags web` 将网页嵌入程序。两种产物都由 Windows 版 UPX 压缩并通过 `upx -t` 校验。
+`build.bat` 按锁文件安装前端依赖，运行前端测试并导出页面。Go 单元测试在 Windows 上运行，通过后按目标平台编译，并写入运营总览展示的编译时间。默认使用 `GOOS=linux`、`GOARCH=amd64`、`CGO_ENABLED=0` 和 `-tags web`。两种产物都由 Windows 版 UPX 压缩并通过 `upx -t` 校验。[PowerShell 构建脚本](./scripts/build.ps1)
 
 看到 `Build complete` 后，将 `backend/openvos` 上传到 Debian 服务器，确认文件有执行权限，再按 [systemd 部署说明](./docs/management.md#使用-systemd-启动)启动。Linux 专用测试和[隔离联调](./docs/management.md#隔离测试)在 Linux 环境单独执行。
 
@@ -161,7 +161,8 @@ Go 最低版本由 [backend/go.mod](./backend/go.mod) 指定，当前为 1.26.10
 
 ```sh
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
-(cd backend && go build -tags web -o openvos ./cmd/openvos)
+build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+(cd backend && go build -tags web -ldflags "-X openvos/internal/systemstats.buildTime=$build_time" -o openvos ./cmd/openvos)
 upx --best --lzma backend/openvos
 upx -t backend/openvos
 ```

@@ -29,6 +29,19 @@ export type DashboardAccess = {
   dynamicCarriers: number;
 };
 
+export type SystemCapacity = { total: number; used: number; available: number };
+export type DashboardSystem = {
+  observedAt: string;
+  system: { name: string; kernel: string; arch: string; hostname: string; logicalCpus: number };
+  cpuPercent: number | null;
+  load: [number, number, number] | null;
+  memory: SystemCapacity | null;
+  disk: (SystemCapacity & { path: string }) | null;
+  network: { name: string; rxBitsPerSec: number | null; txBitsPerSec: number | null }[] | null;
+  process: { builtAt: string | null; startedAt: string; uptimeSeconds: number; residentBytes: number | null };
+  go: { version: string; heapBytes: number; heapGoal: number; gcCycles: number; goroutines: number };
+};
+
 // 由服务端的北京时间日期及检查边界决定横轴，不把尚未到来的小时补成零。
 export function dayHours(day: string, checkedAt: string) {
   const start = Date.parse(day + "T00:00:00+08:00");

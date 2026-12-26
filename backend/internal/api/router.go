@@ -19,6 +19,7 @@ import (
 	"openvos/internal/notification"
 	"openvos/internal/opensips"
 	"openvos/internal/serviceconfig"
+	"openvos/internal/systemstats"
 	"openvos/internal/telephony"
 	"openvos/internal/webui"
 )
@@ -35,12 +36,14 @@ type server struct {
 	monitor          telephony.Monitor
 	notifications    notification.Store
 	terminal         *signalTerminal
+	systemStats      *systemstats.Monitor
 }
 
 func New(ctx context.Context, db *gorm.DB, log *zap.Logger, cfg config.Config) (http.Handler, func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	s := server{db: db, log: log, guard: auth.NewGuard(), secure: cfg.Admin.SecureCookie, exports: newCallExports(ctx, db, log)}
 	s.terminal = &signalTerminal{parent: ctx}
+	s.systemStats = systemstats.Start(ctx)
 	noticesDone := make(chan struct{})
 	go func() {
 		defer close(noticesDone)
@@ -157,6 +160,7 @@ func (s server) router(cfg config.Config) http.Handler {
 	g.GET("/dashboard/live", s.dashboardLive)
 	g.GET("/dashboard/access", s.dashboardAccess)
 	g.GET("/dashboard/alerts", s.dashboardAlerts)
+	g.GET("/dashboard/system", s.dashboardSystem)
 	g.GET("/reports/calls", s.callStatistics)
 	g.GET("/reports/calls/records", s.reportRecords)
 	g.GET("/reports/status", s.reportStatus)

@@ -174,7 +174,9 @@ try {
     $filename = if ($Target -eq "windows") { "openvos.exe" } else { "openvos" }
     $output = Join-Path $backend $filename
     Write-Host "[6/7] Building Go binary for $Target/amd64 on Windows"
-    Invoke-Checked $go @("-C", $backend, "build", "-mod=readonly", "-trimpath", "-tags", "web", "-o", $output, "./cmd/openvos")
+    $buildTime = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", [Globalization.CultureInfo]::InvariantCulture)
+    Invoke-Checked $go @("-C", $backend, "build", "-mod=readonly", "-trimpath", "-tags", "web",
+        "-ldflags", "-X openvos/internal/systemstats.buildTime=$buildTime", "-o", $output, "./cmd/openvos")
     Write-Host "[7/7] Compressing and verifying the binary with UPX"
     Invoke-Checked $upx @("--best", "--lzma", $output)
     Invoke-Checked $upx @("-t", $output)

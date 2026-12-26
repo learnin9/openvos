@@ -8,6 +8,7 @@ import { reportWarning } from "./report-management";
 import { count, readAccess, readAlerts, readLive, readOverview, readServices, summarize, useSnapshot, yuan, type OverviewTotals } from "./overview-data";
 import { CustomerTree, FailureRing, FinanceCard } from "./overview-distribution";
 import { OverviewTrend } from "./overview-trend";
+import { OverviewSystem } from "./overview-system";
 import { ThemeToggle } from "./theme-toggle";
 
 const timestamp = new Intl.DateTimeFormat("zh-CN", {
@@ -218,6 +219,7 @@ export function Overview({ menu, logout }: { menu: ReactNode; logout: () => void
       </div>
       <footer><span>按北京时间发起日统计 · 并发每 3 秒刷新 · 分机与中继每 15 秒刷新 · 报表每分钟更新</span>
         <span>较昨日变化按相同完整小时计算 · 金额单位为元</span></footer>
+      <OverviewSystem/>
     </div>
     {drill && <ReportRecords {...drill} onClose={() => setDrill(undefined)}/>}
   </div>;

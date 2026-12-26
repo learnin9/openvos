@@ -233,6 +233,11 @@ Reason: SIP;cause=480;text="over limit"
 | 服务状态 | 15 秒 | `GET /api/system/status` 检查 OpenSIPS、RTPengine 和 MariaDB |
 | 余额及中继告警 | 30 秒 | `GET /api/dashboard/alerts` 读取启用账户的余额及出向运营商中继的 OPTIONS 探测结果 |
 | 话务、收支及核算异常 | 60 秒 | `GET /api/dashboard` 读取已发布的小时和日汇总及任务进度，与呼叫报表共用查询限额 |
+| 系统运行状态 | 5 秒 | `GET /api/dashboard/system` 读取进程内共享的系统采样 |
+
+总览底部的「系统运行状态」分为操作系统、CPU 负载、物理内存、硬盘容量、网卡流量、OpenVOS 进程和 Go 运行时七张卡片。CPU 和网卡显示最近 60 秒趋势，网卡可切换，收发速率以 bit/s 和对应的十进制单位显示。Linux 同时提供 1、5、15 分钟平均负载，磁盘容量来自根文件系统，Windows 显示系统盘容量。
+
+OpenVOS 进程卡片显示北京时间的编译和启动时间、以天为单位的运行时长及常驻内存。Go 运行时卡片单独显示堆占用、堆目标、GC 次数和协程数量。采不到的指标显示横线。直接运行 `go build` 时如未传入文档中的链接参数，编译时间显示「未写入」。
 
 **分机与中继**卡片可直接打开对应的明细列表。点击「查看全部」退出当前范围。注册状态会随设备上下线变化，明细按最新状态显示。
 
@@ -368,7 +373,7 @@ Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enab
 
 构建使用 [backend/go.mod](../backend/go.mod) 指定的 Go 版本或更高版本、Node.js 22.13+ 和 pnpm 12.30.1。
 
-**Windows x64** 在仓库根目录打开 PowerShell，运行 `.\install.bat` 或 `.\install.bat linux`。脚本在 Windows 本机运行测试并交叉编译出 `backend/openvos`，无需 WSL 或 Ubuntu。把该文件上传到 Debian 13 amd64 主机即可使用，无需在服务器上重新构建。本机开发可运行 `.\install.bat windows` 生成 `backend/openvos.exe`。详见[构建步骤与工具下载](../README.md#在-windows-x64-上构建)。
+**Windows x64** 在仓库根目录打开 PowerShell，运行 `.\build.bat` 或 `.\build.bat linux`。脚本在 Windows 本机运行测试并交叉编译出 `backend/openvos`，可部署到 Debian 13 amd64 主机。本机开发可运行 `.\build.bat windows` 生成 `backend/openvos.exe`。[构建步骤与工具下载](../README.md#在-windows-x64-上构建)
 
 **Debian 13** 如需在服务器上从源码构建，在仓库根目录运行以下命令。
 
@@ -376,7 +381,8 @@ Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enab
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
 cd backend
 go test ./...
-go build -tags web -o openvos ./cmd/openvos
+build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+go build -tags web -ldflags "-X openvos/internal/systemstats.buildTime=$build_time" -o openvos ./cmd/openvos
 ```
 
 启动前按[初始化指南](./database.md)准备本机 MariaDB。Go 使用配置文件指定的账号执行[业务库自动升级](./database.md#业务库自动升级)。
@@ -530,7 +536,7 @@ proxy_ip_header = "X-Forwarded-For"
 
 Windows 构建时的 Go 单元测试会跳过仅适用于 Linux 的用例，例如 OpenSIPS 的 Unix 数据报套接字测试。在 Linux amd64 测试机上执行 `(cd backend && go test ./...)` 可验证这些用例。
 
-以下隔离联调独立于 `install.bat`。在有 Docker 的 Linux amd64 环境中从仓库根目录运行，可直接使用 Windows 交叉编译的 `backend/openvos`。已具备 `openvos-db:trixie` 镜像时可跳过前两条构建命令。
+以下隔离联调在有 Docker 的 Linux amd64 环境中从仓库根目录运行，可直接使用 `build.bat` 交叉编译的 `backend/openvos`。已具备 `openvos-db:trixie` 镜像时可跳过前两条构建命令。
 
 ```sh
 bash dev/test.sh build
