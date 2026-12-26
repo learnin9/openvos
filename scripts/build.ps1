@@ -101,47 +101,13 @@ function Find-ToolVersion {
     return $null
 }
 
-function Invoke-GoTests {
-    $wsl = (Get-Command "wsl.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-    if ($wsl) {
-        Write-Host "Running Go tests in WSL (native Linux, matching the production target)."
-        # Stream both WSL notices and Go diagnostics directly in UTF-8.
-        $savedEncoding = [Console]::OutputEncoding
-        $savedWslUtf8 = $env:WSL_UTF8
-        try {
-            $env:WSL_UTF8 = "1"
-            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-            & $wsl --cd $backend --exec env "GOTOOLCHAIN=$env:GOTOOLCHAIN" "GOPROXY=$env:GOPROXY" `
-                bash -lec "go version`ngo test ./..."
-            $code = $LASTEXITCODE
-        } finally {
-            [Console]::OutputEncoding = $savedEncoding
-            $env:WSL_UTF8 = $savedWslUtf8
-        }
-        if ($code -ne 0) {
-            throw "Go tests failed under WSL (exit code $code)."
-        }
-        return
-    }
-
-    Write-Host "WSL not available; running Go tests natively on Windows (GOOS=windows)."
-    $savedGoos = $env:GOOS
-    try {
-        $env:GOOS = "windows"
-        Push-Location -LiteralPath $backend
-        try {
-            Invoke-Checked $go @("test", "./...")
-        } finally {
-            Pop-Location
-        }
-    } finally {
-        $env:GOOS = $savedGoos
-    }
-}
-
 try {
-    # Let Go select the required toolchain from backend/go.mod on both hosts.
+    # Run tests on the Windows host even when go env defaults to a cross-compilation target.
     $env:GOTOOLCHAIN = "auto"
+    $env:GOOS = "windows"
+    $env:GOARCH = "amd64"
+    $env:GOAMD64 = "v1"
+    $env:CGO_ENABLED = "0"
     if (!$env:GOPROXY) { $env:GOPROXY = "https://goproxy.cn,https://proxy.golang.org,direct" }
     $env:npm_config_registry = $registry
 
@@ -201,22 +167,14 @@ try {
         Pop-Location
     }
 
-    Write-Host "[5/7] Running Go tests (gate: all tests must pass before build)"
-    Invoke-GoTests
+    Write-Host "[5/7] Running Go tests on windows/amd64"
+    Invoke-Checked $go @("-C", $backend, "test", "-mod=readonly", "./...")
 
     $env:GOOS = $Target
-    $env:GOARCH = "amd64"
-    $env:GOAMD64 = "v1"
-    $env:CGO_ENABLED = "0"
     $filename = if ($Target -eq "windows") { "openvos.exe" } else { "openvos" }
     $output = Join-Path $backend $filename
-    Push-Location -LiteralPath $backend
-    try {
-        Write-Host "[6/7] Building Go binary for $Target/amd64"
-        Invoke-Checked $go @("build", "-mod=readonly", "-trimpath", "-tags", "web", "-o", $output, "./cmd/openvos")
-    } finally {
-        Pop-Location
-    }
+    Write-Host "[6/7] Building Go binary for $Target/amd64 on Windows"
+    Invoke-Checked $go @("-C", $backend, "build", "-mod=readonly", "-trimpath", "-tags", "web", "-o", $output, "./cmd/openvos")
     Write-Host "[7/7] Compressing and verifying the binary with UPX"
     Invoke-Checked $upx @("--best", "--lzma", $output)
     Invoke-Checked $upx @("-t", $output)

@@ -366,7 +366,11 @@ Debian 13 节点可以在 `openvos.toml` 的 `[opensips_config]` 中设置 `enab
 
 ## 构建与启动
 
-构建使用 [backend/go.mod](../backend/go.mod) 指定的 Go 版本或更高版本、Node.js 22.13+ 和 pnpm 12.30.1。Windows 可以运行 `install.bat` 进行[一键构建](../README.md#管理端单二进制发布)。启动前按[初始化指南](./database.md)准备本机 MariaDB。Go 使用配置文件指定的账号执行[业务库自动升级](./database.md#业务库自动升级)。在 Debian 13 的仓库根目录运行以下命令。
+构建使用 [backend/go.mod](../backend/go.mod) 指定的 Go 版本或更高版本、Node.js 22.13+ 和 pnpm 12.30.1。
+
+**Windows x64** 在仓库根目录打开 PowerShell，运行 `.\install.bat` 或 `.\install.bat linux`。脚本在 Windows 本机运行测试并交叉编译出 `backend/openvos`，无需 WSL 或 Ubuntu。把该文件上传到 Debian 13 amd64 主机即可使用，无需在服务器上重新构建。本机开发可运行 `.\install.bat windows` 生成 `backend/openvos.exe`。详见[构建步骤与工具下载](../README.md#在-windows-x64-上构建)。
+
+**Debian 13** 如需在服务器上从源码构建，在仓库根目录运行以下命令。
 
 ```sh
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
@@ -374,6 +378,8 @@ cd backend
 go test ./...
 go build -tags web -o openvos ./cmd/openvos
 ```
+
+启动前按[初始化指南](./database.md)准备本机 MariaDB。Go 使用配置文件指定的账号执行[业务库自动升级](./database.md#业务库自动升级)。
 
 首次运行 `./openvos` 时，如果当前目录没有 `openvos.toml`，程序会生成模板并提示填写后退出。使用 `-config` 可以指定其他文件路径，父目录需已存在。按下表填写后再次运行，敏感值勿提交。[配置模板](../backend/internal/config/openvos.example.toml)
 
@@ -522,7 +528,9 @@ proxy_ip_header = "X-Forwarded-For"
 
 ## 隔离测试
 
-在 Linux amd64 或 WSL 的仓库根目录运行。需要 Docker 和上述带 `web` 标签的 Linux amd64 程序。已具备 `openvos-db:trixie` 镜像时可跳过前两条构建命令。
+Windows 构建时的 Go 单元测试会跳过仅适用于 Linux 的用例，例如 OpenSIPS 的 Unix 数据报套接字测试。在 Linux amd64 测试机上执行 `(cd backend && go test ./...)` 可验证这些用例。
+
+以下隔离联调独立于 `install.bat`。在有 Docker 的 Linux amd64 环境中从仓库根目录运行，可直接使用 Windows 交叉编译的 `backend/openvos`。已具备 `openvos-db:trixie` 镜像时可跳过前两条构建命令。
 
 ```sh
 bash dev/test.sh build

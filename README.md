@@ -97,6 +97,7 @@ apt-config dump | grep 'Unattended-Upgrade::Package-Blacklist'
 
 ```text
 OpenVOS3000/
+├── install.bat               Windows 构建入口，默认交叉编译 Linux amd64 管理端
 ├── install.sh                Debian 13 基础服务与双库安装入口
 ├── dev/                      Debian 13 软件包镜像与隔离联调入口
 ├── opensips/                 OpenSIPS 入口配置、节点模板和模块参数
@@ -135,15 +136,28 @@ OpenVOS3000/
 
 发布前修改仓库根目录 [version.json](./version.json) 中的 `version` 字段，填写含 `V` 前缀的完整版本号。重新构建前端和 Go 程序后，管理端左侧 OpenVOS 名称下方会显示该版本号。
 
-在 Windows x64 的仓库根目录执行 `install.bat`，产物为 Debian 13 amd64 的 `backend/openvos`。执行 `install.bat windows` 可生成本机开发用的 `backend/openvos.exe`。两种产物均使用 UPX 压缩并通过 `upx -t` 校验。
+### 在 Windows x64 上构建
 
-Go 最低版本由 [backend/go.mod](./backend/go.mod) 指定，当前为 1.26.10。脚本在 Windows 构建和 WSL 测试时启用 `GOTOOLCHAIN=auto`。本机 Go 1.21 及以上可自动下载并缓存所需的工具链。使用 WSL 测试时，发行版内也需安装支持自动切换的 Go。
+在仓库根目录打开 PowerShell，执行 **`.\install.bat` 即可生成 Linux 版管理端**。整个构建在 Windows 本机完成，无需安装 WSL、Ubuntu、Docker 或 Linux 交叉编译工具链。
+
+| PowerShell 命令 | 目标平台 | 输出文件 |
+| --- | --- | --- |
+| `.\install.bat` 或 `.\install.bat linux` | Linux amd64，部署到 Debian 13 | `backend/openvos` |
+| `.\install.bat windows` | Windows x64，本机开发 | `backend/openvos.exe` |
+
+[`install.bat`](build.bat) 调用 [PowerShell 构建脚本](./scripts/build.ps1)，按锁文件安装前端依赖，运行前端测试并导出页面。Go 单元测试在 Windows 上运行，通过后才根据目标平台编译。默认使用 `GOOS=linux`、`GOARCH=amd64`、`CGO_ENABLED=0` 和 `-tags web` 将网页嵌入程序。两种产物都由 Windows 版 UPX 压缩并通过 `upx -t` 校验。
+
+看到 `Build complete` 后，将 `backend/openvos` 上传到 Debian 服务器，确认文件有执行权限，再按 [systemd 部署说明](./docs/management.md#使用-systemd-启动)启动。Linux 专用测试和[隔离联调](./docs/management.md#隔离测试)在 Linux 环境单独执行。
+
+Go 最低版本由 [backend/go.mod](./backend/go.mod) 指定，当前为 1.26.10。脚本在构建进程内启用 `GOTOOLCHAIN=auto`，本机 Go 1.21 及以上可自动下载并缓存所需的工具链。
 
 脚本还检查 Node.js 22.13+ 和前端锁定的 pnpm 12.30.1。Windows 缺少可用工具时，使用 `curl.exe` 和 `tar.exe` 下载并校验安装包，解压到 `.local/toolchains/`。Go 安装包优先使用阿里云镜像，失败时切换到 Go 中文下载站。Node.js、pnpm 及前端依赖使用 npmmirror，Go 模块默认优先使用 goproxy.cn。后续构建可复用工具，工具路径只在本次构建进程生效。
 
 构建时优先使用 PATH 中的 UPX 5.2.0 或更新版本。需要补齐时，脚本会从 UPX 官方发布下载 Windows 压缩包，通过 SHA-256 校验后放入项目的工具目录。
 
-在 Debian 上预先准备构建工具和 UPX，然后在仓库根目录构建。
+### 在 Debian 13 上构建
+
+预先准备构建工具和 UPX，然后在仓库根目录构建。
 
 ```sh
 (cd frontend && pnpm install --frozen-lockfile && pnpm run build)
@@ -151,6 +165,8 @@ Go 最低版本由 [backend/go.mod](./backend/go.mod) 指定，当前为 1.26.10
 upx --best --lzma backend/openvos
 upx -t backend/openvos
 ```
+
+### 前端嵌入与首次启动
 
 ```text
 frontend/ → Next.js 静态导出 → frontend/out/
@@ -163,6 +179,8 @@ backend/internal/webui/dist/ → go:embed → Go 编译 → openvos
 3. Gin 从嵌入文件系统提供页面与资源。页面刷新应解析到对应的静态 HTML，未知 API 返回 API 错误。部署后无需 Node.js 或独立前端目录。OpenSIPS 调用的内部授权接口仅对受信服务开放。
 
 首次在部署目录运行 `./openvos` 时，程序会在当前目录生成缺失的 `openvos.toml` 并退出。填写 `[database]` 的 `password` 后再次运行。可以用 `-config` 指定其他路径。配置模板随二进制内置，真实凭据不嵌入前端。[配置示例](./backend/internal/config/openvos.example.toml)
+
+在支持 ANSI 的交互终端启动时，OpenVOS 字符画会以青绿色扫亮一次。使用 `NO_COLOR=1 ./openvos` 可关闭动画和颜色。通过 systemd 启动、重定向标准输出或终端空间不足时，只输出一次静态字符画。字符画不写入 JSON 业务日志，`-h` 和 `-reset_passwd` 均跳过显示。
 
 ### 管理界面字体
 

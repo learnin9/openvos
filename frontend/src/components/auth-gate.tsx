@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Captcha, request, Session } from "../lib/access";
+import { LoginWave } from "./login-wave";
 import { useDialog } from "./use-dialog";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -127,11 +128,7 @@ function Login({ change, expired, success, logout }: {
       <section className="identity" aria-label="OpenVOS 系统">
         <div className="brand"><img className="brand-mark" src="/openvos-badge.svg" alt="" width="56" height="56" />OpenVOS</div>
         <div className="identity-title">语音虚拟运营商管理系统</div>
-        <svg viewBox="0 0 480 340" aria-hidden="true">
-          {Array.from({ length: 36 }, (_, i) => <path key={i}
-            d={`M -10 ${180 + i * 3} C 100 ${400 - i * 7} 175 ${-180 + i * 14} 310 ${160 + i * 3} S 475 ${345 - i * 9} 510 82`}
-            fill="none" stroke="currentColor" strokeWidth="1.25" opacity={0.24 + i / 65} />)}
-        </svg>
+        <LoginWave />
       </section>
       <form onSubmit={submit} aria-labelledby="login-title">
         <div>

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -26,7 +27,13 @@ func main() {
 	path := flag.String("config", "openvos.toml", "TOML 配置文件")
 	reset := flag.Bool("reset_passwd", false, "交互式重置 admin 密码")
 	flag.Parse()
-	if err := run(*path, *reset); err != nil {
+	var banner sync.WaitGroup
+	if !*reset {
+		banner.Go(func() { showStartupBanner(os.Stdout) })
+	}
+	err := run(*path, *reset)
+	banner.Wait() // 避免动画刷新覆盖启动错误。
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

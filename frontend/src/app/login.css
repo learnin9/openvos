@@ -7,7 +7,11 @@
 .identity { color: white; background: radial-gradient(ellipse at 20% 105%, #076058, transparent 60%), var(--navy); padding: 54px 44px; position: relative; overflow: hidden; }
 .identity .brand { padding: 0; font-size: 28px; }
 .identity-title { position: relative; z-index: 1; font-size: 18px; color: #b6cdd6; letter-spacing: .15em; margin-top: 18px; }
-.identity > svg { position: absolute; width: 124%; left: -10%; bottom: -3%; color: #59e4c6; }
+.identity > svg { position: absolute; width: 124%; left: -10%; bottom: -3%; color: #59e4c6; pointer-events: none; }
+/* 首次修改密码的面板较矮，为品牌和标题留出固定空间。 */
+@media (min-width: 821px) {
+  .identity > svg { max-height: calc(100% - 150px); }
+}
 .login-panel form { padding: 54px; gap: 20px; min-width: 0; }
 .login-panel form h1 { margin-bottom: 6px; }
 .login-panel form input { height: 46px; }
